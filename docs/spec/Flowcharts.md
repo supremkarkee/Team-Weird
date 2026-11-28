@@ -22,6 +22,8 @@ Three rules hold everywhere and are not redrawn in each chart:
 
 One new parameter is introduced here: **CFG-16, reconciliation threshold**, proposed at 10 minutes (used in F/C-6 and F/C-8). It needs adding to the Configuration table.
 
+**Change, 28 Nov 2026:** every "403 + audit entry" end now reads "403 + security event", to match NFR-SEC-01 and ERD §7, where access denied is a SECURITY\_EVENT (`ACCESS_DENIED`). The shared error handler writes it for every 403. Business actions still go to the audit log (BR-44). No flow changed.
+
 ## F/C-1 Booking, hold, allocation and deposit
 
 The booking is created as a hold in transaction 1, the card is charged outside any transaction, and the booking is confirmed in transaction 2 only if the hold and the technician are still valid. Covers US-BK-01 to US-BK-03, and US-BK-19 for a garage admin booking on a customer's behalf.
@@ -34,7 +36,7 @@ flowchart TD
     V1 -- No --> E1(["400 + reason"])
     V1 -- Yes --> AC{"Who is booking?"}
     AC -- Customer --> V2{"SEC1: customer owns vehicle?"}
-    V2 -- No --> E2(["403 + audit entry"])
+    V2 -- No --> E2(["403 + security event"])
     V2 -- Yes --> V3{"BR-08: under hold and booking caps?<br/>BR-07: vehicle free in window?"}
     V3 -- No --> E3(["409 + reason"])
     V3 -- Yes --> L1
@@ -85,7 +87,7 @@ The slot is freed the moment the cancellation commits; the refund follows separa
 ```mermaid
 flowchart TD
     S(["Customer clicks Cancel"]) --> V1{"SEC1: customer owns booking?"}
-    V1 -- No --> E1(["403 + audit entry"])
+    V1 -- No --> E1(["403 + security event"])
     V1 -- Yes --> V2{"BR-23: status CONFIRMED or<br/>REASSIGNMENT_REQUIRED?"}
     V2 -- No --> E2(["409: cannot be cancelled"])
     V2 -- Yes --> V3{"BR-23: now minus confirmed_at<br/>within CFG-12?"}
@@ -113,7 +115,7 @@ The admin chooses the refund percentage and must give a reason; the refund then 
 ```mermaid
 flowchart TD
     S(["Garage admin enters reason and refund %"]) --> V1{"MS-BK-09: role = GARAGE_ADMIN?"}
-    V1 -- No --> E1(["403 + audit entry"])
+    V1 -- No --> E1(["403 + security event"])
     V1 -- Yes --> V2{"BR-26: status CONFIRMED or<br/>REASSIGNMENT_REQUIRED?"}
     V2 -- No --> E2(["409: cannot be cancelled"])
     V2 -- Yes --> V3{"BR-26: reason given and<br/>refund % a whole number 0 to 100?"}
@@ -144,7 +146,7 @@ One refund screen serves completed jobs, no-shows and unresolved bookings. A boo
 ```mermaid
 flowchart TD
     S(["Garage admin opens refund screen,<br/>enters refund % and reason"]) --> V1{"MS-BK-09: role = GARAGE_ADMIN?"}
-    V1 -- No --> E1(["403 + audit entry"])
+    V1 -- No --> E1(["403 + security event"])
     V1 -- Yes --> V2{"BR-27: status COMPLETED, NO_SHOW<br/>or UNRESOLVED?"}
     V2 -- No --> E2(["409: use cancellation instead"])
     V2 -- Yes --> V3{"Reason given and refund %<br/>a whole number 1 to 100?"}
@@ -234,7 +236,7 @@ The work is recorded as done before the balance is charged, so a failed charge o
 ```mermaid
 flowchart TD
     S(["Assigned technician submits work notes,<br/>clicks Complete"]) --> V1{"BR-37: booking technician = me?"}
-    V1 -- No --> E1(["403 + audit entry"])
+    V1 -- No --> E1(["403 + security event"])
     V1 -- Yes --> V2{"BR-37: status = CONFIRMED<br/>and now at or after start?"}
     V2 -- No --> E2(["409: not yet started or not active"])
     V2 -- Yes --> U1
@@ -257,7 +259,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     S(["Garage admin collects balance outside the system,<br/>enters reference"]) --> V1{"MS-BK-09: role = GARAGE_ADMIN?"}
-    V1 -- No --> E1(["403 + audit entry"])
+    V1 -- No --> E1(["403 + security event"])
     V1 -- Yes --> V2{"BR-39: balance_status = OUTSTANDING?"}
     V2 -- No --> E2(["409: nothing outstanding"])
     V2 -- Yes --> V3{"BR-39: external reference provided?"}
@@ -280,7 +282,7 @@ A booking the customer never turns up for is closed as NO\_SHOW: the deposit is 
 ```mermaid
 flowchart TD
     S(["Garage admin marks booking as no-show"]) --> V1{"MS-BK-09: role = GARAGE_ADMIN?"}
-    V1 -- No --> E1(["403 + audit entry"])
+    V1 -- No --> E1(["403 + security event"])
     V1 -- Yes --> V2{"BR-40: status = CONFIRMED?"}
     V2 -- No --> E2(["409: not active"])
     V2 -- Yes --> V3{"BR-40: now at or after<br/>start + CFG-15?"}
@@ -351,7 +353,7 @@ Not built in this iteration: late cancellations go through the garage by phone o
 ```mermaid
 flowchart TD
     S(["Customer clicks Request cancellation"]) --> V1{"SEC1: customer owns booking?"}
-    V1 -- No --> E1(["403 + audit entry"])
+    V1 -- No --> E1(["403 + security event"])
     V1 -- Yes --> V2{"BR-25: status CONFIRMED or REASSIGNMENT_REQUIRED<br/>and self-cancel window closed?"}
     V2 -- No --> E2(["409: use Cancel instead, or not active"])
     V2 -- Yes --> V3{"Open cancellation request<br/>already exists for this booking?"}
