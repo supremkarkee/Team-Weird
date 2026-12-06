@@ -1,4 +1,4 @@
-# Entity relationship diagram v0.2
+# Entity relationship diagram v0.1
 
 The project's data model, built section by section and agreed with the team before each section is written here. The database is PostgreSQL. Every table uses a UUID primary key, and every rule the database can enforce is noted beside the entity.
 
@@ -51,11 +51,12 @@ erDiagram
     EMAIL_TOKEN {
         uuid id PK
         uuid user_id FK
-        enum purpose "EMAIL_VERIFICATION, STAFF_ACTIVATION, PASSWORD_RESET, SIGN_IN_CODE"
+        enum purpose "EMAIL_VERIFICATION, EMAIL_CHANGE, STAFF_ACTIVATION, PASSWORD_RESET, SIGN_IN_CODE"
         string token_hash UK "hash only; the raw value exists only in the email"
         timestamp expires_at
         timestamp used_at
         int failed_attempts "sign-in codes"
+        string pending_email "EMAIL_CHANGE only: the new address until confirmed"
         timestamp created_at
     }
 ```
@@ -75,6 +76,8 @@ erDiagram
 **Change log, 25 Nov 2026:** after the team chose email-based MFA and email verification, `mfa_secret_encrypted` was removed from USER, `email_verified_at` was added, and the EMAIL\_TOKEN table was added. The check constraint requiring an MFA secret for staff was replaced by the EMAIL\_TOKEN rules above. Nothing else in the ERD changed.
 
 **Change log, 25 Nov 2026 (sessions):** the team approved storing session state in SESSION. `user_id` may now be null, because visitors need a session (and a CSRF token) before they sign in, and a `data` jsonb column holds non-secret state: the CSRF token, whether a staff member has still to enter their emailed code, and flash messages. Secrets never go in `data`: passwords and emailed codes live only as hashes elsewhere. The session ID itself is stored only as a hash in `token_hash`.
+
+**Change log, 28 Nov 2026 (email change):** the team approved a way to hold a new email address until it is confirmed (US-ACC-02). EMAIL\_TOKEN gets an `EMAIL_CHANGE` purpose and a nullable `pending_email` column, set only on EMAIL\_CHANGE tokens. Opening the link copies `pending_email` into USER.email and marks the token used; until then the old address keeps working. Nothing else in the ERD changed.
 
 ## Section 2 · Customers and vehicles
 
@@ -189,7 +192,7 @@ erDiagram
 | Decision | Agreed | Why |
 | --- | --- | --- |
 | Bays | A BAY table; CFG-08 = number of active bays | A specific bay can be retired (e.g. bay 2's lift breaks). Allocation picks the lowest active free bay (BR-10). |
-| Closed days | A flag on CALENDAR\_DAY, the same row bookings lock | Closing a day and booking that day queue on one lock, so BR-31's check cannot race. Rows are created on first use. |
+| Closed days | A flag on CALENDAR\_DAY, the same row bookings lock | Closing a day and booking that day queue on one lock, so BR-31's check cannot race. Rows are created on first use, by the same step that locks them: insert the row if it is missing, then lock it. |
 | Engineering timings | Application config, not editable in the app | An admin cannot set a hold or reconciliation time that breaks checkout. |
 | Unavailability reason | Category only, no free text | Avoids storing employee health details; sickness counts as LEAVE. |
 | Money | Whole pence (integers) | No floating-point rounding errors; BR-19 rounding stays exact. |
@@ -199,6 +202,8 @@ erDiagram
 **Lock order:** every transaction that allocates takes the calendar\_day row first, then the chosen bay's row. Retiring a bay locks that bay's row before checking its future bookings, so a booking cannot slip into a bay as it is retired. When a transaction needs several rows (a reschedule locks the old and new date), calendar\_day rows are locked in ascending date order and bay rows in ascending bay number. One fixed order means two transactions can never deadlock waiting for each other.
 
 **Database-enforced rules:** GARAGE\_CONFIG has exactly one row (id = 1); closing\_time later than opening\_time; duration\_minutes in (60, 120, 180); price\_pence greater than 0; bay\_number greater than 0; unavailability end\_at later than start\_at; service name unique.
+
+**Change log, 28 Nov 2026:** the team approved one way to lock a day. `SELECT … FOR UPDATE` locks only rows that exist, so locking a date with no CALENDAR\_DAY row yet locks nothing and two bookings for that date could both pass (the EC-10 problem). Every transaction that books, moves or closes a day calls one shared function, `garage.lockDays(dates)`, which first inserts any missing rows (`INSERT … ON CONFLICT DO NOTHING`) and then locks them in ascending date order. Nothing else in the ERD changed.
 
 ## Section 4 · Bookings
 
@@ -298,7 +303,7 @@ erDiagram
         enum type "DEPOSIT, BALANCE, MANUAL_SETTLEMENT, DEPOSIT_REFUND, SERVICE_REFUND"
         enum status "PENDING, SUCCEEDED, FAILED"
         int amount_pence "greater than 0"
-        string idempotency_key UK "booking + type (+ sequence)"
+        string idempotency_key UK "booking + type (+ sequence); null when no gateway call is made"
         string gateway_tx_ref UK "null when settled or refunded outside the system"
         string gateway_payment_token_encrypted "DEPOSIT rows only"
         uuid refunds_transaction_id FK "refund rows: the charge being refunded"
@@ -331,7 +336,7 @@ erDiagram
 | No retries | Each charge or refund is attempted once | Simpler logic. A failed deposit expires the booking (the customer may book again); a failed balance becomes OUTSTANDING (F/C-4.1); a failed refund is completed outside the system and recorded as a new refund row with an external reference (F/C-8). |
 | Idempotency key | Unique column | Stops accidental duplicates (double-click, network resend) at the data layer, and lets F/C-8 look up an unknown outcome without a new attempt. |
 | Refund link | Every refund points to the charge it refunds; a refund larger than one charge is split into one row per charge, balance first, then deposit (G-1) | Money only goes back to the original card (MS-BK-08); BR-27 gets an exact running total. |
-| Gateway token | On the DEPOSIT row, encrypted; purged on account deletion | It can charge the card, so it is protected like a secret. For admin bookings it is the garage's backup payment method. |
+| Gateway token | On the DEPOSIT row, encrypted; purged on account deletion | It can charge the card, so it is protected like a secret. For admin bookings it is the garage's backup payment method: a card the admin enters at checkout, usually the garage's business card. As for any booking, only the gateway's token is kept (encrypted, on the DEPOSIT row), and the balance is charged to it. |
 | Invoices | One per successful transaction, with name, billing address, registration and service copied in | Later edits never rewrite an issued invoice. Snapshots are kept for 6 years, including after account deletion, per the team's data research. |
 | Invoice numbers | Sequential and human-readable | Invoices need a running number. Safe because records are always looked up by UUID. |
 | Admin booking invoices | Customer reference taken from the admin's note; address shown as "paid at counter, see note" | The customer pays at the counter outside the system (BP-02). |
@@ -351,9 +356,11 @@ The gateway is a separate Node simulation, but it behaves like a real one so the
 | 6 | Simulates failures and timeouts on demand | Testing F/C-1, F/C-4, F/C-8 |
 | 7 | Authenticates server-to-server calls with a secret and signs any callbacks | Stops anyone faking a "payment succeeded" message |
 
-**Database-enforced rules:** idempotency\_key unique; gateway\_tx\_ref unique when present; amount\_pence greater than 0; MANUAL\_SETTLEMENT and external refunds have external\_reference and processed\_by and no gateway\_tx\_ref; refund rows have refunds\_transaction\_id, other rows do not; replaces\_transaction\_id appears only on refunds completed outside the system and is unique, so a failed refund is replaced at most once (G-3); gateway\_payment\_token\_encrypted only on DEPOSIT rows; INVOICE.transaction\_id unique; invoice\_number unique.
+**Database-enforced rules:** idempotency\_key unique when present, and null only for MANUAL\_SETTLEMENT rows and refunds completed outside the system; gateway\_tx\_ref unique when present; amount\_pence greater than 0; MANUAL\_SETTLEMENT and external refunds have external\_reference and processed\_by and no gateway\_tx\_ref; refund rows have refunds\_transaction\_id, other rows do not; replaces\_transaction\_id appears only on refunds completed outside the system and is unique, so a failed refund is replaced at most once (G-3); gateway\_payment\_token\_encrypted only on DEPOSIT rows; INVOICE.transaction\_id unique; invoice\_number unique.
 
 Checked in the application, under a lock on the booking row: total successful refunds never exceed the amount collected (BR-27).
+
+**Change log, 28 Nov 2026:** the team approved two changes. (1) `idempotency_key` may be null for rows that never call the gateway (manual settlements and refunds completed outside the system), because the key exists only to stop duplicate gateway calls; without this, the row that replaces a failed DEPOSIT\_REFUND would repeat its key and break the unique rule (F/C-8). Rows that call the gateway still always have a key. (2) For admin bookings, the admin enters a card at checkout exactly as a customer does, usually the garage's business card; nothing about that card is kept in config. The customer pays the garage at the counter (BP-02), and refunds on that booking go back to the same card (BR-27). Nothing else in the ERD changed.
 
 ## Section 6 · Customer support (deferred)
 
@@ -374,8 +381,8 @@ erDiagram
         enum actor_type "USER, SYSTEM"
         uuid actor_user_id FK "null for the scheduler"
         string actor_role_snapshot "role at the time"
-        string action "e.g. BOOKING_CONFIRMED, REFUND_ISSUED"
-        string entity_type "BOOKING, PAYMENT_TRANSACTION, USER, BAY..."
+        enum action "see the audit action list below"
+        enum entity_type "BOOKING, PAYMENT_TRANSACTION, INVOICE, USER, BAY, CALENDAR_DAY, SERVICE_TYPE, GARAGE_CONFIG, TECHNICIAN_UNAVAILABILITY"
         uuid entity_id
         string from_state
         string to_state
@@ -386,8 +393,8 @@ erDiagram
     SECURITY_EVENT {
         uuid id PK
         timestamp occurred_at
-        enum event_type "LOGIN_SUCCESS, LOGIN_FAILED, LOCKOUT, MFA_FAILED, ..."
-        uuid user_id FK "null if the account is unknown"
+        enum event_type "LOGIN_SUCCESS, LOGIN_FAILED, LOCKOUT, MFA_FAILED, PASSWORD_CHANGED, EMAIL_CHANGED, SESSION_REVOKED, ACCESS_DENIED, RATE_LIMITED, BREAK_GLASS_LOGIN, PASSWORD_RESET_SENT, REAUTH_FAILED"
+        uuid user_id FK "account concerned; the actor for staff actions on another account; null if unknown"
         string attempted_identifier_hash "unknown accounts only"
         enum portal "APP, STAFF"
         string ip_address
@@ -416,6 +423,24 @@ erDiagram
 | Deferred | Hash chain for tamper detection; in-app break-glass alerts | Later iterations. Break-glass logins are still logged as security events. |
 
 **Database-enforced rules:** INSERT and SELECT only for the application role on both tables; a trigger rejects UPDATE and DELETE; occurred\_at defaults to the database clock (BR-45).
+
+**Audit actions.** AUDIT\_EVENT.action takes only these values. Anything not listed is refused by audit.js, and a new value needs a change-log note here.
+
+| Area | Actions | Notes |
+| --- | --- | --- |
+| Booking status (one per transition) | `BOOKING_HELD` (TR-01), `BOOKING_CONFIRMED` (TR-02), `BOOKING_EXPIRED` (TR-03), `BOOKING_FLAGGED` (TR-04), `BOOKING_RESOLVED` (TR-05), `BOOKING_COMPLETED` (TR-06), `BOOKING_NO_SHOW` (TR-07), `BOOKING_CANCELLED_BY_CUSTOMER` (TR-08, TR-09), `BOOKING_CANCELLED_BY_ADMIN` (TR-10), `BOOKING_UNRESOLVED` (TR-11) | from\_state and to\_state always set |
+| Booking changes without a status change | `BOOKING_TECHNICIAN_MOVED` (automatic move, BR-33), `BOOKING_REASSIGNED`, `BOOKING_RESCHEDULED` (BR-35, BR-47), `BOOKING_REALLOCATED` (late payment, BR-16), `TRANSITION_CONFLICT` (guarded update changed no row: the 409 rule) | Old and new bay, technician or time go in `details` |
+| Money | `TRANSACTION_STARTED` (PENDING row), `TRANSACTION_SUCCEEDED`, `TRANSACTION_FAILED`, `MANUAL_SETTLEMENT_RECORDED`, `EXTERNAL_REFUND_RECORDED`, `BALANCE_OUTSTANDING`, `INVOICE_ISSUED` | Transaction type and amount go in `details`; never tokens |
+| Garage settings | `CONFIG_CHANGED`, `SERVICE_CREATED`, `SERVICE_CHANGED`, `BAY_RETIRED`, `BAY_REACTIVATED`, `DAY_CLOSED`, `DAY_REOPENED`, `UNAVAILABILITY_RECORDED`, `UNAVAILABILITY_REMOVED` | Changed fields go in `details` |
+| Staff accounts | `STAFF_CREATED`, `STAFF_DISABLED`, `STAFF_ENABLED`, `STAFF_ROLE_CHANGED`, `PASSWORD_RESET_SENT` | entity = the target USER; actor = the tech admin or super admin |
+
+entity\_type takes only: BOOKING, PAYMENT\_TRANSACTION, INVOICE, USER, BAY, CALENDAR\_DAY, SERVICE\_TYPE, GARAGE\_CONFIG, TECHNICIAN\_UNAVAILABILITY.
+
+**Staff actions on another account** write two rows: a SECURITY\_EVENT whose `user_id` is the actor, and an AUDIT\_EVENT whose actor is the same person and whose entity is the target user. Together they show who did it and to whom.
+
+**Change log, 28 Nov 2026:** the team approved listing every SECURITY\_EVENT event type in place of "...". There are ten, one for each row of the table above: `LOGIN_SUCCESS`, `LOGIN_FAILED`, `LOCKOUT`, `MFA_FAILED`, `PASSWORD_CHANGED`, `EMAIL_CHANGED`, `SESSION_REVOKED`, `ACCESS_DENIED`, `RATE_LIMITED` and `BREAK_GLASS_LOGIN`. The shared error handler writes `ACCESS_DENIED` for every 403. The team also decided to keep a `details` column (for the 403 reason) out of scope for now, so SECURITY\_EVENT does not record why access was denied. Nothing else in the ERD changed.
+
+**Change log, 28 Nov 2026 (audit list and staff actions):** this updates the note above. A check against the user stories found two security events with no type, so the list now has twelve: `PASSWORD_RESET_SENT` (US-STF-04, MS-APP-10) and `REAUTH_FAILED` (a wrong current password, US-ACC-02) were added. For staff actions on another account, SECURITY\_EVENT.user\_id is the actor, and a matching AUDIT\_EVENT records the target, so no new column is needed. AUDIT\_EVENT.action and entity\_type changed from open examples to the fixed lists above. Nothing else in the ERD changed.
 
 ## Full diagram and flowchart walkthrough
 

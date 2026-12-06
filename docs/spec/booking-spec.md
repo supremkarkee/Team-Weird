@@ -144,7 +144,7 @@ Service types carry their own `price` and `duration_minutes` (60, 120 or 180). B
 
 A booking has nine states and eleven allowed transitions; anything else is refused. Money is tracked separately, so a payment problem never changes where the booking is in its lifecycle.
 
-&#91;embedded content: booking lifecycle · 8 states, 10 transitions\]
+&#91;embedded content: booking lifecycle · 9 states, 11 transitions\]
 
 Every transition is a conditional update on the expected from-state (`UPDATE … WHERE id = ? AND status = 'CONFIRMED'`). If zero rows change, someone else got there first: return 409 Conflict and log it. This one rule settles races such as a customer cancelling while the technician completes, or two admins acting on the same booking.
 
@@ -170,7 +170,7 @@ Your draft has `COMPLETED_PAYMENT_FAILED`, which mixes two questions in one fiel
 
 | Record | Field | Values |
 | --- | --- | --- |
-| Booking | balance\_status | DEPOSIT\_PAID → SETTLED, or DEPOSIT\_PAID → OUTSTANDING → SETTLED |
+| Booking | balance\_status | AWAITING\_DEPOSIT → DEPOSIT\_PAID → SETTLED, or AWAITING\_DEPOSIT → DEPOSIT\_PAID → OUTSTANDING → SETTLED (a hold that expires stays AWAITING\_DEPOSIT) |
 | Transaction | type | DEPOSIT, BALANCE, MANUAL\_SETTLEMENT, DEPOSIT\_REFUND, SERVICE\_REFUND |
 | Transaction | status | PENDING → SUCCEEDED, or PENDING → FAILED |
 | Transaction | idempotency\_key | booking ID + type (+ sequence for repeat refunds) |
@@ -336,7 +336,7 @@ The review found 25 issues in the current draft; five are high severity because 
 | EC-20 | Medium | Nothing happens if a flagged booking is still unresolved when it starts: the customer arrives to no technician. | The admin resolves it before the start time; otherwise the booking becomes UNRESOLVED (D-09). | BR-36, D-09 |
 | EC-21 | Medium | A technician can complete a job before its date (wrong job tapped), which charges the customer. | Only at or after start. | BR-37 |
 | EC-22 | Medium | A customer can delete their account while holding active bookings or an unpaid balance. | Block deletion while bookings are active or a balance is owed; new bookings stay allowed. | BR-41, BR-42, D-05 |
-| EC-23 | Medium | F/C-1's error E2 and the same-day rule point customers to a "manual slot" from the garage admin, but no story lets an admin create a booking. | Admin books through the same flow on the garage account, with no overrides (BR-46). | D-10 |
+| EC-23 | Medium | F/C-1's error E2 and the same-day rule point customers to a "manual slot" from the garage admin, but no story lets an admin create a booking. | Admin books through the same flow under their own staff login (there is no shared garage account), with no overrides (BR-46). | D-10 |
 | EC-24 | Low | If an unavailability window is deleted after its bookings were flagged, they stay flagged. | The original technician becomes a valid choice again through TR-05. | BR-35 |
 | EC-25 | Low | A browser tab put to sleep pauses a locally counted timer, so the UI countdown can drift from the server. | The UI counts down to the server's expires\_at, not from page load. | US-BK-02 |
 
@@ -376,7 +376,7 @@ Ten choices were the team's to make; all ten are now decided, and the spec follo
 | D-07 | Can two accounts register the same number plate? | Allow, unique per account; flag duplicates to the garage admin | Global uniqueness lets anyone block a real owner (MS-BK-10); allowing duplicates keeps the car sellable | MS-BK-10 | Agreed |
 | D-08 | Keep the 17:30 grace? | Drop it, or rename it an overrun buffer and say no booking may use it | It currently has no effect (EC-01) | CFG-05 | Agreed: dropped; CFG-05 is now 17:00 |
 | D-09 | What happens to a flagged booking still unresolved 24 h before its start? | Cancel automatically with full refund and tell the customer in-app | Prevents a customer arriving to no technician | BR-36 | Changed: no automatic cancel. The admin resolves it before the start time (move other bookings, agree a new slot, or cancel with full refund); otherwise it becomes UNRESOLVED (TR-11, BR-36) |
-| D-10 | Should garage admins create bookings by hand (same-day, outside hours)? | Not in this iteration; change E2's message to "call the garage" | Admin booking reopens every rule above for a second actor | F/C-1 E2 | Changed: yes, through the same flow on the garage account, with no overrides (BR-46, US-BK-19) |
+| D-10 | Should garage admins create bookings by hand (same-day, outside hours)? | Not in this iteration; change E2's message to "call the garage" | Admin booking reopens every rule above for a second actor | F/C-1 E2 | Changed: yes, through the same flow under the admin's own staff login (there is no shared garage account), with no overrides (BR-46, US-BK-19) |
 
 ### Business policies (outside the system)
 
@@ -385,7 +385,7 @@ Some situations are deliberately handled by garage staff rather than by software
 | ID | Policy | Relied on by |
 | --- | --- | --- |
 | BP-01 | For bookings made on a customer's behalf, the garage admin collects and records in the note the customer's name, phone number, registration, make, model and fuel type. Fuel type is needed for workshop safety. | BR-46, US-BK-19 |
-| BP-02 | Customers booked by the garage admin pay at the counter; the garage reconciles this against the deposit it paid. | BR-46 |
+| BP-02 | Customers booked by the garage admin pay at the counter; the garage reconciles this against what it paid by card for that booking (usually its business card). Keeping these accounts straight is the garage's job, not the system's. | BR-46 |
 | BP-03 | The garage admin resolves flagged bookings with the customer before the start time, by moving other bookings, agreeing a new slot, or cancelling with a full refund (optionally offering out-of-hours service). | BR-36, BR-47 |
 | BP-04 | Outstanding balances are collected by the garage through its own channels. | BR-38, BR-41 |
 | BP-05 | Before removing a bay, closing a day or shortening opening hours, the garage moves or cancels the affected bookings with the customers. | BR-31 |
@@ -402,9 +402,8 @@ Add a row the moment you spot something while drawing, then carry on; triage it 
 
 ### Deferred to later iterations
 
-Your existing out-of-scope list stands. The review adds four items, so they are recorded as decisions rather than gaps:
+Your existing out-of-scope list stands. The review adds three items, so they are recorded as decisions rather than gaps:
 
-- Garage-admin-created bookings, including same-day and outside-hours slots (D-10)
 - Bay out of service: only technicians have unavailability windows today
 - Jobs that overrun their slot and collide with the next booking
 - Technician working hours and breaks (already deferred as "dynamic working hours")
