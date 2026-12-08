@@ -1,0 +1,16 @@
+﻿{# W-46 Session expired: portal is APP or STAFF #}
+{% extends "layouts/base.njk" %}
+
+{% block title %}
+  {% if portal == 'STAFF' %}Staff session expired{% else %}Session expired{% endif %}
+{% endblock %}
+
+{% block content %}
+  {% if portal == 'STAFF' %}
+    <h1>Staff session expired</h1>
+  {% else %}
+    <h1>Session expired</h1>
+  {% endif %}
+  <p>You were signed out after inactivity.</p>
+  <a href="/login">Sign in again</a>
+{% endblock %}
