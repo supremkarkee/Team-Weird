@@ -20,7 +20,7 @@
 | Gateway install/audit | Passed | `gateway/npm ci` and `gateway/npm audit --omit=dev` passed; the package has no dependencies. |
 | Gateway lint/test | Unavailable | `npm run lint` and `npm test` report missing scripts in `gateway/package.json`. |
 | Docker Compose deployment | Skipped | Docker is not installed on this host, so no containers, fictional `.env`, or local services were started. |
-| Commit/push/PR update | Planned, approval required | No commit, push, merge, or remote PR update was performed. |
+| Commit/push/PR update | Completed after approval | Commit `d6951c8` was pushed to the feature branch and existing draft PR #41 was updated. |
 
 ## Initial CI result
 
@@ -55,7 +55,7 @@ npm audit --omit=dev  [after fix]
   found 0 vulnerabilities.
 ```
 
-The affected lockfile version was `cross-spawn` `7.0.6`. The available compatible fix selected by npm was `7.1.2`; the patched 7.x line is compatible with the existing `^7.0.6` ranges. The lockfile also refreshed the dev-only `minimatch` entry from `11.0.9` to `11.0.12` and added the root package license metadata. No application source was changed.
+The affected lockfile version was `cross-spawn` `7.0.6`. The available compatible fix selected by npm was `7.1.2`; the patched 7.x line is compatible with the existing `^7.0.6` ranges. The lockfile also refreshed the dev-only `minimatch` entry from `11.0.9` to `11.0.12`. No application source was changed.
 
 `npm ci` still reports two moderate vulnerabilities when all development dependencies are included. They are in the development migration/tooling graph (`glob`/`minimatch`); the required runtime-only audit with `--omit=dev` is clean. They should be reassessed when the development toolchain is next upgraded, without weakening CI.
 
@@ -87,7 +87,7 @@ No public deployment was attempted. No `.env` file or real credential was read o
 
 ## Files modified by this verification
 
-- `package-lock.json`: dependency remediation from `cross-spawn` 7.0.6 to 7.1.2 and npm lock metadata refresh.
+- `package-lock.json`: dependency remediation from `cross-spawn` 7.0.6 to 7.1.2 and the related dev-only minimatch refresh.
 - `docs/development/ci-foundation-verification.md`: this evidence log.
 
 The formatter briefly produced mechanical changes in unrelated documentation and application files. Those changes were reviewed and removed; they are not part of this verification change.
@@ -99,7 +99,7 @@ The formatter briefly produced mechanical changes in unrelated documentation and
 - The production Dockerfile line `RUN npm cli --omit=dev` was reviewed but not changed or executed; it should be confirmed by the team before using the production image.
 - The gateway has no lint/test scripts and is not independently exercised by CI.
 - Issue #23's repository settings are still outstanding: branch protection for `main`, required pull request approval and required CI checks, CODEOWNERS, pair labels, and `.gitattributes` for LF line endings were not created by this branch.
-- Draft PR #41 remains the existing PR to update after approval; no duplicate PR was created.
+- Existing draft PR #41 was updated after approval; no duplicate PR was created.
 
 ## AI assistance declaration
 
