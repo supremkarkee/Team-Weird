@@ -110,7 +110,11 @@ describe('shared authentication guards', () => {
 
   test('old session ID cannot access a protected resource after rotation', async () => {
     const agent = request.agent(guardApp);
-    const initial = await agent.post('/test-login').type('form').send({ role: 'CUSTOMER' }).expect(204);
+    const initial = await agent
+      .post('/test-login')
+      .type('form')
+      .send({ role: 'CUSTOMER' })
+      .expect(204);
     const oldCookie = initial.headers['set-cookie']?.[0]?.split(';')[0];
     assert.ok(oldCookie);
 
@@ -203,7 +207,13 @@ describe('temporary development sign-in', () => {
 
     process.env.DEV_SIGN_IN_ENABLED = originalDevSignInEnabled;
     const { isDevelopmentSignInEnabled } = await import('../src/shared/auth.js');
-    assert.equal(isDevelopmentSignInEnabled({ hostname: 'app.localhost', socket: { remoteAddress: '192.0.2.1' } }), false);
+    assert.equal(
+      isDevelopmentSignInEnabled({
+        hostname: 'app.localhost',
+        socket: { remoteAddress: '192.0.2.1' },
+      }),
+      false,
+    );
     assert.equal(isDevelopmentSignInEnabled({ hostname: 'app.localhost', socket: {} }), false);
   });
 });
