@@ -1,0 +1,18 @@
+{# Temporary local-development-only sign-in stub. #}
+{% extends "layouts/base.njk" %}
+{% block title %}Development sign in{% endblock %}
+{% block content %}
+<h1>Development sign in</h1>
+<p>This temporary sign-in is available only on an explicitly enabled local development server.</p>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/__dev/sign-in">
+  <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+  <label for="role">Development identity</label>
+  <select id="role" name="role" required>
+    {% for identity in identities %}
+      <option value="{{ identity.role }}">{{ identity.label }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit">Sign in</button>
+</form>
+{% endblock %}
