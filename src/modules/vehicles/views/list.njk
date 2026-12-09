@@ -1,0 +1,28 @@
+{# W-08 My vehicles #}
+{% extends "layouts/base.njk" %}
+
+{% block title %}My vehicles{% endblock %}
+
+{% block content %}
+  <h1>My vehicles</h1>
+  <p><a href="/vehicles/new">Add a vehicle</a></p>
+  {% if vehicles and vehicles.length %}
+    <ul>
+      {% for vehicle in vehicles %}
+        <li>
+          <strong>{{ vehicle.registrationNumber }}</strong>
+          <span>{{ vehicle.make }} {{ vehicle.model }}</span>
+          <span>{{ vehicle.manufactureYear }}</span>
+          <span>{{ vehicle.fuelType }}</span>
+          <a href="/vehicles/{{ vehicle.id }}/edit">Edit</a>
+          <form method="post" action="/vehicles/{{ vehicle.id }}/archive">
+            <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+            <button type="submit">Remove</button>
+          </form>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p>You have no vehicles yet.</p>
+  {% endif %}
+{% endblock %}
