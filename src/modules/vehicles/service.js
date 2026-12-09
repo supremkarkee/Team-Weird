@@ -53,7 +53,7 @@ function ensureTransaction(withTransaction) {
   return withTransaction;
 }
 
-async function logForbidden(securityLog, ownerId, vehicleId) {
+async function logForbidden(securityLog, ownerId) {
   if (typeof securityLog?.record !== 'function') return;
   await securityLog.record({
     eventType: 'ACCESS_DENIED',
@@ -62,12 +62,12 @@ async function logForbidden(securityLog, ownerId, vehicleId) {
   });
 }
 
-async function assertOwned(vehicle, ownerId, securityLog, vehicleId) {
+async function assertOwned(vehicle, ownerId, securityLog) {
   if (!vehicle || vehicle.ownerId !== ownerId || vehicle.archivedAt) {
     // Logging is deliberately best-effort: a logging outage must not disclose
     // whether the requested ID exists.
     try {
-      await logForbidden(securityLog, ownerId, vehicleId);
+      await logForbidden(securityLog, ownerId);
     } catch {
       // Keep the same generic response if the shared logger is unavailable.
     }
@@ -105,7 +105,7 @@ export function createVehicleService({ repository, withTransaction, bookings, se
       const vehicle = transactionDb
         ? await repository.findByIdForUpdate(vehicleId, transactionDb)
         : await repository.findById(vehicleId);
-      return await assertOwned(vehicle, ownerId, securityLog, vehicleId);
+      return await assertOwned(vehicle, ownerId, securityLog);
     },
 
     async updateVehicle(ownerId, vehicleId, input) {

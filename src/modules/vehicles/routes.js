@@ -1,11 +1,7 @@
 import { Router } from 'express';
 import { ZodError } from 'zod';
 import { validateVehicleInput } from './validation.js';
-import {
-  VehicleForbiddenError,
-  VehicleIntegrationError,
-  VehicleValidationError,
-} from './service.js';
+import { VehicleIntegrationError, VehicleValidationError } from './service.js';
 
 const forbidden = () => Object.assign(new Error('Forbidden'), { status: 403 });
 
@@ -28,8 +24,9 @@ function fieldErrors(error) {
 }
 
 function formValues(body = {}) {
-  const { _csrf: _ignored, ownerId: _ignoredOwner, ...values } = body;
-  return values;
+  return Object.fromEntries(
+    Object.entries(body).filter(([key]) => key !== '_csrf' && key !== 'ownerId'),
+  );
 }
 
 function renderForm(res, status, { vehicle, values, errors }) {
