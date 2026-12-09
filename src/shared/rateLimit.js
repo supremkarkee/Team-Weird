@@ -1,4 +1,4 @@
-import { ipKeyGenerator, rateLimit } from "express-rate-limit";
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 
 export const RATE_LIMITS = Object.freeze({
   signInPerAccount: Object.freeze({ windowMs: 60_000, limit: 5 }),
@@ -15,45 +15,45 @@ function requestKey(req, fallback = req.ip) {
 
 function accountKey(req) {
   const email = req.body?.email;
-  return typeof email === "string" && email.trim() !== ""
+  return typeof email === 'string' && email.trim() !== ''
     ? `account:${email.trim().toLowerCase()}`
     : `ip:${ipKeyGenerator(req.ip)}`;
 }
 
 function logRateLimit(req, record) {
   void record({
-    eventType: "RATE_LIMITED",
+    eventType: 'RATE_LIMITED',
     userId: req.user?.id,
     attemptedIdentifier: req.body?.email,
     portal: req.portal,
     ipAddress: req.ip,
-    userAgent: req.get("user-agent"),
+    userAgent: req.get('user-agent'),
     requestId: req.id,
   }).catch((err) => console.error(err));
 }
 
 /** Create a limiter with the shared 429 response and security event hook. */
 export function createRateLimiter({ windowMs, limit, keyGenerator, record }) {
-  if (typeof record !== "function") {
-    throw new TypeError("rate limiter requires an injected security logger");
+  if (typeof record !== 'function') {
+    throw new TypeError('rate limiter requires an injected security logger');
   }
   return rateLimit({
     windowMs,
     limit,
     keyGenerator,
-    standardHeaders: "draft-8",
+    standardHeaders: 'draft-8',
     legacyHeaders: false,
     handler: (req, res) => {
       logRateLimit(req, record);
-      res.status(429).type("text").send("Too many requests");
+      res.status(429).type('text').send('Too many requests');
     },
   });
 }
 
 /** Build all AD-10 limiters with the shared security logger injected. */
 export function createRateLimiters({ securityLog }) {
-  if (!securityLog || typeof securityLog.record !== "function") {
-    throw new TypeError("rate limiters require an injected security logger");
+  if (!securityLog || typeof securityLog.record !== 'function') {
+    throw new TypeError('rate limiters require an injected security logger');
   }
   const record = securityLog.record.bind(securityLog);
   return {
