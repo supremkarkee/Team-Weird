@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: garage
+          POSTGRES_PASSWORD: ci-test-only
+          POSTGRES_DB: garage_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U garage -d garage_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      NODE_ENV: test
+      APP_BASE_URL: http://app.localhost:3000
+      STAFF_BASE_URL: http://staff.localhost:3000
+      DATABASE_URL: postgresql://garage:ci-test-only@127.0.0.1:5432/garage_test
+      TEST_DATABASE_URL: postgresql://garage:ci-test-only@127.0.0.1:5432/garage_test
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Generate ephemeral session configuration
+        run: echo "SESSION_SECRET=$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))")" >> "$GITHUB_ENV"
+      - name: Verify isolated test database
+        run: |
+          node --input-type=module -e "import pg from 'pg'; const c = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL }); await c.connect(); try { const r = await c.query('SELECT current_database() AS name'); if (r.rows[0].name !== 'garage_test') throw new Error('Wrong database'); } finally { await c.end(); }"
+      - name: Apply migrations when available
+        run: |
+          if find migrations -type f ! -name '.gitkeep' -print -quit | grep -q .; then
+            npm run migrate
+          else
+            echo "Foundation skeleton: no migrations yet."
+          fi
+      - run: npm test
+
+  dependency-audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - run: npm audit --omit=dev
+
+  secret-scan:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - name: Scan repository history with Gitleaks
+        run: docker run --rm -v "$GITHUB_WORKSPACE:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.24.2 git /repo --redact --no-banner
