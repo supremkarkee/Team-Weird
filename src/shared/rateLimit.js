@@ -1,0 +1,91 @@
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
+
+export const RATE_LIMITS = Object.freeze({
+  signInPerAccount: Object.freeze({ windowMs: 60_000, limit: 5 }),
+  signInPerIp: Object.freeze({ windowMs: 60_000, limit: 20 }),
+  registrationPerIp: Object.freeze({ windowMs: 60 * 60_000, limit: 5 }),
+  checkoutStartPerCustomer: Object.freeze({ windowMs: 60 * 60_000, limit: 10 }),
+  failedPaymentPerCustomer: Object.freeze({ windowMs: 10 * 60_000, limit: 5 }),
+  availabilityPerUser: Object.freeze({ windowMs: 60_000, limit: 60 }),
+});
+
+function requestKey(req, fallback = req.ip) {
+  return req.user?.id ?? fallback;
+}
+
+function accountKey(req) {
+  const email = req.body?.email;
+  return typeof email === "string" && email.trim() !== ""
+    ? `account:${email.trim().toLowerCase()}`
+    : `ip:${ipKeyGenerator(req.ip)}`;
+}
+
+function logRateLimit(req, record) {
+  void record({
+    eventType: "RATE_LIMITED",
+    userId: req.user?.id,
+    attemptedIdentifier: req.body?.email,
+    portal: req.portal,
+    ipAddress: req.ip,
+    userAgent: req.get("user-agent"),
+    requestId: req.id,
+  }).catch((err) => console.error(err));
+}
+
+/** Create a limiter with the shared 429 response and security event hook. */
+export function createRateLimiter({ windowMs, limit, keyGenerator, record }) {
+  if (typeof record !== "function") {
+    throw new TypeError("rate limiter requires an injected security logger");
+  }
+  return rateLimit({
+    windowMs,
+    limit,
+    keyGenerator,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    handler: (req, res) => {
+      logRateLimit(req, record);
+      res.status(429).type("text").send("Too many requests");
+    },
+  });
+}
+
+/** Build all AD-10 limiters with the shared security logger injected. */
+export function createRateLimiters({ securityLog }) {
+  if (!securityLog || typeof securityLog.record !== "function") {
+    throw new TypeError("rate limiters require an injected security logger");
+  }
+  const record = securityLog.record.bind(securityLog);
+  return {
+    signInPerAccount: createRateLimiter({
+      ...RATE_LIMITS.signInPerAccount,
+      keyGenerator: accountKey,
+      record,
+    }),
+    signInPerIp: createRateLimiter({
+      ...RATE_LIMITS.signInPerIp,
+      keyGenerator: (req) => ipKeyGenerator(req.ip),
+      record,
+    }),
+    registrationPerIp: createRateLimiter({
+      ...RATE_LIMITS.registrationPerIp,
+      keyGenerator: (req) => ipKeyGenerator(req.ip),
+      record,
+    }),
+    checkoutStartPerCustomer: createRateLimiter({
+      ...RATE_LIMITS.checkoutStartPerCustomer,
+      keyGenerator: (req) => requestKey(req),
+      record,
+    }),
+    failedPaymentPerCustomer: createRateLimiter({
+      ...RATE_LIMITS.failedPaymentPerCustomer,
+      keyGenerator: (req) => requestKey(req),
+      record,
+    }),
+    availabilityPerUser: createRateLimiter({
+      ...RATE_LIMITS.availabilityPerUser,
+      keyGenerator: (req) => requestKey(req),
+      record,
+    }),
+  };
+}
