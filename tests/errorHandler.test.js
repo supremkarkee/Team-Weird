@@ -19,10 +19,18 @@ function makeApp(securityLog) {
     req.user = { id: 'user-1' };
     next();
   });
-  app.get('/403', () => { throw new ForbiddenError('not_owner'); });
-  app.get('/400', () => { throw new ValidationError({ name: 'x' }); });
-  app.get('/409', () => { throw new ConflictError(); });
-  app.get('/boom', () => { throw new Error('secret detail'); });
+  app.get('/403', () => {
+    throw new ForbiddenError('not_owner');
+  });
+  app.get('/400', () => {
+    throw new ValidationError({ name: 'x' });
+  });
+  app.get('/409', () => {
+    throw new ConflictError();
+  });
+  app.get('/boom', () => {
+    throw new Error('secret detail');
+  });
   app.get('/status/:s', (req) => {
     const err = new Error('odd');
     err.status = req.params.s === 'x' ? 'x' : Number(req.params.s);
@@ -35,7 +43,12 @@ function makeApp(securityLog) {
 
 function fakeLog() {
   const calls = [];
-  return { calls, record: async (e) => { calls.push(e); } };
+  return {
+    calls,
+    record: async (e) => {
+      calls.push(e);
+    },
+  };
 }
 
 // Keep the test output clean: the handler logs 5xx errors on purpose.
@@ -62,7 +75,11 @@ test('403 renders W-47 and logs one ACCESS_DENIED event', async () => {
 });
 
 test('a failing security log still returns 403', async () => {
-  const log = { record: async () => { throw new Error('db down'); } };
+  const log = {
+    record: async () => {
+      throw new Error('db down');
+    },
+  };
   const res = await request(makeApp(log)).get('/403');
   assert.equal(res.status, 403);
   assert.match(res.text, /Access denied/);
@@ -74,7 +91,10 @@ test('404, 400 and 409 keep their status; only 403 is logged', async () => {
   const r404 = await request(app).get('/nope');
   assert.equal(r404.status, 404);
   assert.match(r404.text, /Page not found/);
-  for (const [url, status] of [['/400', 400], ['/409', 409]]) {
+  for (const [url, status] of [
+    ['/400', 400],
+    ['/409', 409],
+  ]) {
     const res = await request(app).get(url);
     assert.equal(res.status, status);
     assert.match(res.text, /Something went wrong/); // W-48

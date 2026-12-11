@@ -10,10 +10,10 @@ import { config } from './config/index.js';
 import { attachUser, developmentSignInRouter } from './shared/auth.js';
 import { resolvePortal, requirePortal } from './shared/portal.js';
 import { createSecurityLog } from './shared/securityLog.js';
-import { pool } from './shared/db.js'
-import { notFound, createErrorHandler } from "./shared/errorHandler.js";
+import { pool } from './shared/db.js';
+import { notFound, createErrorHandler } from './shared/errorHandler.js';
 // import { securityLog } from "./shared/securityLog.js";                // Do not remove
-import { formatPence } from "./shared/money.js";
+import { formatPence } from './shared/money.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 

@@ -24,7 +24,21 @@ test('poundsToPence rejects zero and out-of-range amounts', () => {
 });
 
 test('poundsToPence rejects bad formats', () => {
-  for (const v of ['-5', '12.505', '1.005', '12,50', '1,20.00', '$12', '12.', '.50', '', ' 12', '012.50', '1e3', '£']) {
+  for (const v of [
+    '-5',
+    '12.505',
+    '1.005',
+    '12,50',
+    '1,20.00',
+    '$12',
+    '12.',
+    '.50',
+    '',
+    ' 12',
+    '012.50',
+    '1e3',
+    '£',
+  ]) {
     assert.throws(() => poundsToPence(v), TypeError, JSON.stringify(v));
   }
 });

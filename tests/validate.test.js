@@ -29,5 +29,8 @@ test('throws ValidationError keyed by field', () => {
 
 test('optional() treats blank strings as missing', () => {
   assert.equal(validate(schema, { name: 'Ana', phone: '   ' }).phone, undefined);
-  assert.deepEqual(validate(schema, { name: 'Ana', phone: '0123' }), { name: 'Ana', phone: '0123' });
+  assert.deepEqual(validate(schema, { name: 'Ana', phone: '0123' }), {
+    name: 'Ana',
+    phone: '0123',
+  });
 });
