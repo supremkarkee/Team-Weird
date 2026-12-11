@@ -221,7 +221,6 @@ test('security logging database failures do not replace a 429 response', async (
   }
 });
 
-
 test('T-10 Done when: a valid event is written, an unknown type and a bad portal are refused', async () => {
   const calls = [];
   const securityLog = createSecurityLog({
