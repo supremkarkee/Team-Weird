@@ -9,9 +9,10 @@ import { csrfSync } from 'csrf-sync';
 import { config } from './config/index.js';
 import { attachUser, developmentSignInRouter } from './shared/auth.js';
 import { resolvePortal, requirePortal } from './shared/portal.js';
-// import { notFound, errorHandler } from './shared/errorHandler.js';    // Do not uncomment - I (Tejas) will remove at PR
+import { createSecurityLog } from './shared/securityLog.js';
+import { pool } from './shared/db.js'
 import { notFound, createErrorHandler } from "./shared/errorHandler.js";
-// import { securityLog } from "./shared/securityLog.js";                // yet to be implemented by **Pair A // T 10.0**
+// import { securityLog } from "./shared/securityLog.js";                // Do not remove
 import { formatPence } from "./shared/money.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -98,7 +99,7 @@ export function createApp() {
 
   // 9. Not found, then errors (always last)
   app.use(notFound);
-  // app.use(createErrorHandler({ securityLog })); // will be fully functional after T 10.0 is finished by Pair A
+  app.use(createErrorHandler({ securityLog: createSecurityLog({ db: pool }) }));
 
   return app;
 }

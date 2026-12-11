@@ -39,7 +39,7 @@ export function createErrorHandler({ securityLog }) {
         userId: req.user?.id ?? null,
         attemptedIdentifierHash: null,
         portal: req.portal ?? null,
-        ip: req.ip,
+        ipAddress: req.ip,
         userAgent: req.get('user-agent') ?? null,
         requestId: req.id ?? null,
       });
