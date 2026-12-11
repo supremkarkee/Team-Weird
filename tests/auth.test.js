@@ -17,7 +17,7 @@ const { attachUser, requireCustomer, requireRole, requireStaff } =
 
 function createGuardApp() {
   const app = express();
-   const identities = {
+  const identities = {
     CUSTOMER: { id: 'customer-test-id', role: 'CUSTOMER' },
     TECHNICIAN: { id: 'technician-test-id', role: 'TECHNICIAN' },
     GARAGE_ADMIN: { id: 'garage-admin-test-id', role: 'GARAGE_ADMIN' },
@@ -219,7 +219,6 @@ describe('temporary development sign-in', () => {
     assert.equal(isDevelopmentSignInEnabled({ hostname: 'app.localhost', socket: {} }), false);
   });
 });
-
 
 describe('T-9 guard checks', () => {
   let guardApp;
