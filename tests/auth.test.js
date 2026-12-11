@@ -17,10 +17,12 @@ const { attachUser, requireCustomer, requireRole, requireStaff } =
 
 function createGuardApp() {
   const app = express();
-  const identities = {
+   const identities = {
     CUSTOMER: { id: 'customer-test-id', role: 'CUSTOMER' },
     TECHNICIAN: { id: 'technician-test-id', role: 'TECHNICIAN' },
+    GARAGE_ADMIN: { id: 'garage-admin-test-id', role: 'GARAGE_ADMIN' },
     TECH_ADMIN: { id: 'tech-admin-test-id', role: 'TECH_ADMIN' },
+    SUPPORT: { id: 'support-test-id', role: 'SUPPORT' },
   };
 
   app.use(express.urlencoded({ extended: false }));
@@ -215,5 +217,41 @@ describe('temporary development sign-in', () => {
       false,
     );
     assert.equal(isDevelopmentSignInEnabled({ hostname: 'app.localhost', socket: {} }), false);
+  });
+});
+
+
+describe('T-9 guard checks', () => {
+  let guardApp;
+
+  before(() => {
+    guardApp = createGuardApp();
+  });
+
+  test('T-9 Done when: a staff user is refused on a requireCustomer route', async () => {
+    for (const role of ['TECHNICIAN', 'GARAGE_ADMIN', 'TECH_ADMIN']) {
+      const staff = request.agent(guardApp);
+      await staff.post('/test-login').type('form').send({ role }).expect(204);
+      await staff.get('/customer').expect(403);
+    }
+  });
+
+  test('every staff role except SUPPORT reaches a requireStaff route', async () => {
+    for (const role of ['TECHNICIAN', 'GARAGE_ADMIN', 'TECH_ADMIN']) {
+      const staff = request.agent(guardApp);
+      await staff.post('/test-login').type('form').send({ role }).expect(204);
+      await staff.get('/staff').expect(200);
+    }
+  });
+
+  test('SUPPORT is reserved and refused by the staff guard', async () => {
+    const support = request.agent(guardApp);
+    await support.post('/test-login').type('form').send({ role: 'SUPPORT' }).expect(204);
+    await support.get('/staff').expect(403);
+  });
+
+  test('requireRole refuses a misspelt or missing role when routes are set up', () => {
+    assert.throws(() => requireRole('CUSTOMR'), TypeError);
+    assert.throws(() => requireRole(), TypeError);
   });
 });

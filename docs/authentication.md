@@ -1,6 +1,6 @@
 # Shared authentication guards
 
-`attachUser` reads a validated `{ id, role }` from `req.session.user` only when `req.session.portal` matches the resolved request portal. Authentication implementations must set both fields after regenerating the session. `requireRole(...roles)` returns 403 unless the attached user has an allowed role; mount it after portal resolution and `attachUser`. `requireCustomer` and `requireStaff` additionally require the APP and STAFF portal respectively. SUPPORT is reserved and has no staff access in this iteration. These guards do not check account status or ownership; those remain the responsibility of production authentication and services.
+`attachUser` reads a validated `{ id, role }` from `req.session.user` only when `req.session.portal` matches the resolved request portal. Authentication implementations must set both fields after regenerating the session. `requireRole(...roles)` returns 403 unless the attached user has an allowed role, and throws when the app starts if it is given no roles or an unknown role, so a misspelt role cannot silently lock a route; mount it after portal resolution and `attachUser`. `requireCustomer` and `requireStaff` additionally require the APP and STAFF portal respectively. SUPPORT is reserved and has no staff access in this iteration. These guards do not check account status or ownership; those remain the responsibility of production authentication and services.
 
 ## Temporary development sign-in
 

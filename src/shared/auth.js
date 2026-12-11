@@ -65,6 +65,13 @@ export function attachUser(req, res, next) {
  * or requireRole('CUSTOMER', 'TECHNICIAN').
  */
 export function requireRole(...roles) {
+  // Fail at start-up, not silently at request time, if a route is set up
+  // with no roles or a misspelt role (e.g. 'CUSTOMR').
+  if (roles.length === 0 || !roles.every(isKnownRole)) {
+    throw new TypeError(
+      `requireRole needs at least one known role, got: ${roles.join(', ') || 'none'}`,
+    );
+  }
   const allowedRoles = new Set(roles);
 
   return (req, res, next) => {
