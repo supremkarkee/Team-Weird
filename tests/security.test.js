@@ -220,3 +220,40 @@ test('security logging database failures do not replace a 429 response', async (
     console.error = originalError;
   }
 });
+
+
+test('T-10 Done when: a valid event is written, an unknown type and a bad portal are refused', async () => {
+  const calls = [];
+  const securityLog = createSecurityLog({
+    db: { query: async (...args) => calls.push(args) },
+  });
+
+  // A valid event is written with its values in the ERD §7 column order
+  await securityLog.record({
+    eventType: 'ACCESS_DENIED',
+    userId: '00000000-0000-4000-8000-000000000001',
+    portal: 'APP',
+  });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0][1].slice(0, 4), [
+    'ACCESS_DENIED',
+    '00000000-0000-4000-8000-000000000001',
+    null,
+    'APP',
+  ]);
+
+  // Unknown type, unknown portal and missing portal are all refused before any SQL runs
+  await assert.rejects(
+    securityLog.record({ eventType: 'NOT_A_SECURITY_EVENT', portal: 'APP' }),
+    /Unknown security event type/,
+  );
+  await assert.rejects(
+    securityLog.record({ eventType: 'LOGIN_FAILED', portal: 'ADMIN' }),
+    /Unknown security event portal/,
+  );
+  await assert.rejects(
+    securityLog.record({ eventType: 'LOGIN_FAILED' }),
+    /Unknown security event portal/,
+  );
+  assert.equal(calls.length, 1);
+});

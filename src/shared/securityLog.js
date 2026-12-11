@@ -29,7 +29,9 @@ function validateEvent(event) {
   if (!event || !eventTypeSet.has(event.eventType)) {
     throw new TypeError('Unknown security event type');
   }
-  if (event.portal !== undefined && event.portal !== null && !portalSet.has(event.portal)) {
+  // portal is NOT NULL in the security_event table (T-7), so it must be
+  // APP or STAFF; a missing or unknown portal is refused here with a clear error.
+  if (!portalSet.has(event.portal)) {
     throw new TypeError('Unknown security event portal');
   }
 }
@@ -69,7 +71,7 @@ export async function record(event, db) {
       event.eventType,
       event.userId ?? null,
       attemptedIdentifierHash,
-      event.portal ?? null,
+      event.portal,
       event.ipAddress ?? null,
       event.userAgent ?? null,
       event.requestId ?? null,
