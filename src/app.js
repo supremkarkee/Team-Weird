@@ -6,6 +6,7 @@ import nunjucks from 'nunjucks';
 import session from 'express-session';
 import { csrfSync } from 'csrf-sync';
 import { config } from './config/index.js';
+import { attachUser, developmentSignInRouter } from './shared/auth.js';
 import { resolvePortal, requirePortal } from './shared/portal.js';
 import { notFound, errorHandler } from './shared/errorHandler.js';
 
@@ -56,6 +57,9 @@ export function createApp() {
     }),
   );
 
+  // req.user is always a validated { id, role } derived from the session.
+  app.use(attachUser);
+
   // 7. CSRF: synchroniser token stored in the session, sent by forms as _csrf (NFR-SEC-08)
   const { csrfSynchronisedProtection, generateToken } = csrfSync({
     getTokenFromRequest: (req) => req.body?._csrf,
@@ -71,6 +75,10 @@ export function createApp() {
   app.get('/', (req, res) => {
     res.render(req.portal === 'STAFF' ? 'staff-home.njk' : 'home.njk');
   });
+
+  // Temporary, explicitly enabled local-development sign-in stub for the
+  // walking skeleton. It is protected by the CSRF middleware above.
+  app.use('/__dev/sign-in', developmentSignInRouter);
 
   // As modules arrive, mount them like this, never before their guards:
   // app.use(requirePortal('APP'), requireRole('CUSTOMER'), vehiclesRouter);
