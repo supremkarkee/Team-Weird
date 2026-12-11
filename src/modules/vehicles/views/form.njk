@@ -1,0 +1,57 @@
+{# W-09 Add or edit vehicle #}
+{% extends "layouts/base.njk" %}
+
+{% set editing = vehicle is defined and vehicle %}
+{% set values = values | default({}) %}
+{% set errors = errors | default({}) %}
+
+{% block title %}{{ "Edit vehicle" if editing else "Add a vehicle" }}{% endblock %}
+
+{% block content %}
+  <h1>{{ "Edit vehicle" if editing else "Add a vehicle" }}</h1>
+  <form method="post" action="{{ '/vehicles/' + vehicle.id if editing else '/vehicles' }}">
+    <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+    <label for="registrationNumber">Registration</label>
+    <input id="registrationNumber" name="registrationNumber" value="{{ values.registrationNumber | default('') }}" required>
+    {% if errors.registrationNumber %}<p role="alert">{{ errors.registrationNumber }}</p>{% endif %}
+
+    <label for="make">Make</label>
+    <input id="make" name="make" value="{{ values.make | default('') }}" required>
+    {% if errors.make %}<p role="alert">{{ errors.make }}</p>{% endif %}
+
+    <label for="model">Model</label>
+    <input id="model" name="model" value="{{ values.model | default('') }}" required>
+    {% if errors.model %}<p role="alert">{{ errors.model }}</p>{% endif %}
+
+    <label for="manufactureYear">Year of manufacture</label>
+    <input id="manufactureYear" name="manufactureYear" type="number" value="{{ values.manufactureYear | default('') }}" required>
+    {% if errors.manufactureYear %}<p role="alert">{{ errors.manufactureYear }}</p>{% endif %}
+
+    <label for="fuelType">Fuel type</label>
+    <select id="fuelType" name="fuelType" required>
+      {% for fuel in ['PETROL', 'DIESEL', 'HYBRID', 'ELECTRIC'] %}
+        <option value="{{ fuel }}"{% if values.fuelType == fuel %} selected{% endif %}>{{ fuel }}</option>
+      {% endfor %}
+    </select>
+    {% if errors.fuelType %}<p role="alert">{{ errors.fuelType }}</p>{% endif %}
+
+    <label for="transmission">Transmission (optional)</label>
+    <select id="transmission" name="transmission">
+      <option value="">Choose later</option>
+      {% for transmission in ['MANUAL', 'AUTOMATIC'] %}
+        <option value="{{ transmission }}"{% if values.transmission == transmission %} selected{% endif %}>{{ transmission }}</option>
+      {% endfor %}
+    </select>
+    {% if errors.transmission %}<p role="alert">{{ errors.transmission }}</p>{% endif %}
+
+    <label for="mileage">Mileage (optional)</label>
+    <input id="mileage" name="mileage" type="number" min="0" value="{{ values.mileage | default('') }}">
+    {% if errors.mileage %}<p role="alert">{{ errors.mileage }}</p>{% endif %}
+
+    <label for="vin">VIN (optional)</label>
+    <input id="vin" name="vin" maxlength="17" value="{{ values.vin | default('') }}">
+    {% if errors.vin %}<p role="alert">{{ errors.vin }}</p>{% endif %}
+
+    <button type="submit" data-disable-on-submit>Save vehicle</button>
+  </form>
+{% endblock %}
