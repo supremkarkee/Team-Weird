@@ -1,0 +1,35 @@
+# Bookings module
+
+## Purpose and ownership
+
+Bookings provides availability, checkout holds, allocation, booking transitions, customer
+cancellation, technician work and garage-admin booking operations. It is owned by Pair 2: Tejas
+and Calvin.
+
+Relevant stories are US-BK-01 to US-BK-19. Core rules include BR-01 to BR-48, especially BR-04,
+BR-07, BR-08, BR-12, BR-13, BR-17, BR-18, BR-23, BR-30, BR-31, BR-34, BR-37, BR-43 and BR-46;
+transitions are TR-01 to TR-11.
+
+## Scope and interfaces
+
+Bookings owns booking state, availability, holds, bay/technician allocation and booking-side
+locks. Payments owns gateway transactions and invoices; vehicles owns vehicle records; garage
+owns settings and capacity; staff owns role changes. Modules call these public `index.js`
+interfaces only.
+
+Issue #39 specifies the cross-module interface `hasActiveBookingForVehicle(vehicleId, { db })`.
+The stub/interface is pending on `origin/main`; it must be published through bookings' index.js
+before vehicle application wiring. Other booking exports are not yet published and must not be
+guessed.
+
+## Rules and testing
+
+Availability responses contain only permitted dates/times. Booking validation, allocation and
+insert run in one transaction with BR-12 lock order; vehicle checks must use a compatible
+vehicle lock and reject archived vehicles. Gateway calls stay outside database transactions,
+idempotency prevents duplicate charges, and all transitions use guarded updates and audit logs.
+
+Tests must cover every US-BK acceptance criterion, BR/TR transitions, ownership, rate limits,
+CSRF, concurrent booking/vehicle locking, payment boundaries and generic errors. Use injected
+clock/random/database/gateway dependencies where specified. Cross-pair review and CI are required;
+AI assistance must be declared.

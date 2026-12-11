@@ -1,0 +1,33 @@
+# Operations module
+
+## Purpose and ownership
+
+Operations provides garage-admin operational search, booking queues, schedules and administrative
+actions. It is owned by Pair 3: Meason and Alvan.
+
+Relevant stories are US-GAD-01, US-GAD-03, US-BK-12, US-BK-13, US-BK-14, US-BK-15 and US-BK-16.
+It must respect BR-26, BR-27, BR-31, BR-36, BR-39, BR-40 and BR-47, while booking and payment
+state changes remain in their owning modules.
+
+## Scope and interfaces
+
+Operations owns staff-facing searches, queues, schedule views and orchestration of admin actions.
+Bookings owns booking transitions and allocation; payments owns refunds, settlements and
+invoices; garage owns configuration; staff owns roles and logs. Operations communicates with
+each through public `index.js` interfaces and never imports internal repositories.
+
+No operations implementation or published `index.js` contract is present on `origin/main`.
+Implemented exports: none. Search, queue, schedule and action signatures remain proposed until
+Pair 3 publishes them; do not present names or arguments as agreed contracts.
+
+## Rules and testing
+
+Every search input is validated and parameterised. Staff role and record ownership are checked
+server-side, customer data is limited to the operational need, and portal/CSRF/error controls
+come from shared middleware. Admin cancellation requires a reason and permitted refund range;
+technician unavailability and flagged bookings invoke the booking module rather than changing
+booking state locally. Audit events follow ERD Section 7.
+
+Tests must cover US-GAD-01/03, the listed booking-admin stories, filters and SQL injection,
+ownership and role denial, guarded transitions, audit logging, CSRF, escaped output and generic
+errors. Cross-pair review and CI are required. AI assistance must be declared.
