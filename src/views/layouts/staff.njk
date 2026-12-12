@@ -1,0 +1,9 @@
+﻿{% extends "layouts/base.njk" %}
+
+{% block site_header %}
+  <nav aria-label="Staff navigation">
+    {% for item in staffNavigation | default([]) %}
+      <a href="{{ item.href }}">{{ item.label }}</a>
+    {% endfor %}
+  </nav>
+{% endblock %}

@@ -1,0 +1,42 @@
+﻿{% macro textField(name, label, values, errors) %}
+  {% set fieldId = "field-" + name %}
+  {% set error = errors[name] | default('') %}
+  <div class="form-field">
+    <label for="{{ fieldId }}">{{ label }}</label>
+    <input
+      type="text"
+      id="{{ fieldId }}"
+      name="{{ name }}"
+      value="{{ values[name] | default('') }}"
+      {% if error %}aria-invalid="true" aria-describedby="{{ fieldId }}-error"{% endif %}
+    >
+    {% if error %}
+      <p id="{{ fieldId }}-error" class="field-error">{{ error }}</p>
+    {% endif %}
+  </div>
+{% endmacro %}
+
+{% macro selectField(name, label, options, values, errors) %}
+  {% set fieldId = "field-" + name %}
+  {% set error = errors[name] | default('') %}
+  {% set selectedValue = values[name] | default('') %}
+  <div class="form-field">
+    <label for="{{ fieldId }}">{{ label }}</label>
+    <select
+      id="{{ fieldId }}"
+      name="{{ name }}"
+      {% if error %}aria-invalid="true" aria-describedby="{{ fieldId }}-error"{% endif %}
+    >
+      {% for option in options %}
+        {% if option == '' %}
+          <option value="" {% if selectedValue == option %}selected{% endif %}>Select an option</option>
+        {% else %}
+          <option value="{{ option }}" {% if selectedValue == option %}selected{% endif %}>{{ option | lower | capitalize }}</option>
+        {% endif %}
+      {% endfor %}
+    </select>
+    {% if error %}
+      <p id="{{ fieldId }}-error" class="field-error">{{ error }}</p>
+    {% endif %}
+  </div>
+{% endmacro %}
