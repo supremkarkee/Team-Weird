@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import helmet from 'helmet';
@@ -8,7 +9,11 @@ import { csrfSync } from 'csrf-sync';
 import { config } from './config/index.js';
 import { attachUser, developmentSignInRouter } from './shared/auth.js';
 import { resolvePortal, requirePortal } from './shared/portal.js';
-import { notFound, errorHandler } from './shared/errorHandler.js';
+import { createSecurityLog } from './shared/securityLog.js';
+import { pool } from './shared/db.js';
+import { notFound, createErrorHandler } from './shared/errorHandler.js';
+// import { securityLog } from "./shared/securityLog.js";                // Do not remove
+import { formatPence } from './shared/money.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -17,15 +22,22 @@ export function createApp() {
   // 'trust proxy' stays OFF: the app is never behind a proxy, so client-supplied
   // X-Forwarded-* headers must never be believed.
 
+  // 0. A request ID for logs (SECURITY_EVENT.request_id, AUDIT_EVENT.request_id)
+  app.use((req, res, next) => {
+    req.id = randomUUID();
+    next();
+  });
+
   // 1. Security headers on every response (NFR-SEC-10)
   app.use(helmet());
 
   // 2. Templates with automatic escaping (NFR-SEC-03)
-  nunjucks.configure(path.join(here, 'views'), {
+  const env = nunjucks.configure(path.join(here, 'views'), {
     autoescape: true,
     express: app,
     noCache: config.isDev,
   });
+  env.addFilter('pence', formatPence); // {{ amount | pence }} -> $1,200.50
   app.set('view engine', 'njk');
 
   // 3. Static files (CSS and the small shared script)
@@ -87,7 +99,7 @@ export function createApp() {
 
   // 9. Not found, then errors (always last)
   app.use(notFound);
-  app.use(errorHandler);
+  app.use(createErrorHandler({ securityLog: createSecurityLog({ db: pool }) }));
 
   return app;
 }

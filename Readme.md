@@ -22,11 +22,11 @@
 
 5. **Open:**
 
-   | What | Address |
-   | --- | --- |
-   | Customer portal | http://app.localhost:3000 |
-   | Staff portal | http://staff.localhost:3000 |
-   | Emails sent by the app (Mailpit) | http://localhost:8025 |
+   | What                             | Address                     |
+   | -------------------------------- | --------------------------- |
+   | Customer portal                  | http://app.localhost:3000   |
+   | Staff portal                     | http://staff.localhost:3000 |
+   | Emails sent by the app (Mailpit) | http://localhost:8025       |
 
    If your browser cannot open the `.localhost` addresses, add these two lines to your hosts file (`/etc/hosts` on macOS and Linux, `C:\Windows\System32\drivers\etc\hosts` on Windows):
 
@@ -37,16 +37,16 @@
 
 ## Everyday commands
 
-| Task | Command |
-| --- | --- |
-| Start | `docker compose up` |
-| Stop | `docker compose down` |
-| Wipe the database and start fresh | `docker compose down -v` then `docker compose up` |
-| Create a migration | `docker compose run --rm app npm run migrate:create -- <name>` |
-| Run migrations | `docker compose run --rm app npm run migrate` |
-| Seed development data | `docker compose run --rm app npm run seed` |
-| Run tests | `docker compose run --rm app npm test` |
-| Open a database shell | `docker compose exec db psql -U garage garage` |
+| Task                              | Command                                                        |
+| --------------------------------- | -------------------------------------------------------------- |
+| Start                             | `docker compose up`                                            |
+| Stop                              | `docker compose down`                                          |
+| Wipe the database and start fresh | `docker compose down -v` then `docker compose up`              |
+| Create a migration                | `docker compose run --rm app npm run migrate:create -- <name>` |
+| Run migrations                    | `docker compose run --rm app npm run migrate`                  |
+| Seed development data             | `docker compose run --rm app npm run seed`                     |
+| Run tests                         | `docker compose run --rm app npm test`                         |
+| Open a database shell             | `docker compose exec db psql -U garage garage`                 |
 
 ## After someone adds a dependency
 
