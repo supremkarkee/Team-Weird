@@ -33,7 +33,7 @@ export function createApp() {
   app.use(helmet());
 
   // 2. Templates with automatic escaping (NFR-SEC-03)
-   // Shared layouts and partials live in src/views; each module's screens live in
+  // Shared layouts and partials live in src/views; each module's screens live in
   // src/modules/<name>/views and are rendered as '<name>/views/<file>.njk'.
   const env = nunjucks.configure([path.join(here, 'views'), path.join(here, 'modules')], {
     autoescape: true,
@@ -95,7 +95,7 @@ export function createApp() {
   // walking skeleton. It is protected by the CSRF middleware above.
   app.use('/__dev/sign-in', developmentSignInRouter);
 
-    // US-VEH-01 to 03: customer portal only (NFR-SEC-01); the router itself requires CUSTOMER
+  // US-VEH-01 to 03: customer portal only (NFR-SEC-01); the router itself requires CUSTOMER
   app.use('/vehicles', requirePortal('APP'), vehiclesRouter);
 
   // As more modules arrive, mount them the same way, never before their guards:

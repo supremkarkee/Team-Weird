@@ -96,7 +96,12 @@ async function csrfToken(agent) {
 
 async function post(agent, path, fields, status) {
   const _csrf = await csrfToken(agent);
-  return agent.post(path).set('Host', APP).type('form').send({ _csrf, ...fields }).expect(status);
+  return agent
+    .post(path)
+    .set('Host', APP)
+    .type('form')
+    .send({ _csrf, ...fields })
+    .expect(status);
 }
 
 async function myList(agent) {
@@ -192,7 +197,10 @@ describe('vehicles reference feature', () => {
 
   test('US-VEH-02 AC3 [Sec]: a missing or badly formed vehicle ID gets the same 403', async () => {
     const me = await signedInCustomer(app);
-    await me.get('/vehicles/00000000-0000-4000-8000-0000000000ff/edit').set('Host', APP).expect(403);
+    await me
+      .get('/vehicles/00000000-0000-4000-8000-0000000000ff/edit')
+      .set('Host', APP)
+      .expect(403);
     await me.get('/vehicles/not-a-vehicle/edit').set('Host', APP).expect(403);
   });
 

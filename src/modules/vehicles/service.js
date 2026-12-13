@@ -38,9 +38,7 @@ export async function addVehicle(ownerId, input) {
  * With `db` (a transaction client) the row is also locked.
  */
 export async function getOwnedVehicle(ownerId, vehicleId, db) {
-  const vehicle = db
-    ? await repo.findByIdForUpdate(vehicleId, db)
-    : await repo.findById(vehicleId);
+  const vehicle = db ? await repo.findByIdForUpdate(vehicleId, db) : await repo.findById(vehicleId);
   if (!vehicle || vehicle.ownerId !== ownerId || vehicle.archivedAt) {
     throw new ForbiddenError('not_owner');
   }
