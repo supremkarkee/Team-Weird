@@ -1,0 +1,29 @@
+{# W-09 Add or edit vehicle #}
+{% extends "layouts/customer.njk" %}
+
+{% block title %}{{ "Edit vehicle" if vehicle and vehicle.id else "Add a vehicle" }}{% endblock %}
+
+{% block content %}
+{% from "partials/form.njk" import textField, selectField %}
+{% from "partials/errors.njk" import errorSummary %}
+{% set editing = vehicle and vehicle.id %}
+
+<h1>{{ "Edit vehicle" if editing else "Add a vehicle" }}</h1>
+
+{{ errorSummary(errors) }}
+
+<form method="post" action="{{ '/vehicles/' + vehicle.id if editing else '/vehicles' }}" novalidate>
+  <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+  {{ textField('registrationNumber', 'Registration', values, errors) }}
+  {{ textField('make', 'Make', values, errors) }}
+  {{ textField('model', 'Model', values, errors) }}
+  {{ textField('manufactureYear', 'Year of manufacture', values, errors) }}
+  {{ selectField('fuelType', 'Fuel type', fuelTypes, values, errors) }}
+  {{ selectField('transmission', 'Transmission (optional)', transmissions, values, errors) }}
+  {{ textField('mileage', 'Mileage (optional)', values, errors) }}
+  {{ textField('vin', 'VIN (optional)', values, errors) }}
+  <button type="submit" data-disable-on-submit>Save vehicle</button>
+</form>
+
+<p><a href="/vehicles">Back to my vehicles</a></p>
+{% endblock %}

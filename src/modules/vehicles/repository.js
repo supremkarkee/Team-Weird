@@ -1,0 +1,94 @@
+// SQL only (CONTRIBUTING 3). Every function takes an optional `db` so a service
+// can run it inside a transaction; otherwise it uses the shared pool.
+import { pool } from '../../shared/db.js';
+
+const COLUMNS = `id, owner_id, registration_number, make, model, manufacture_year,
+  fuel_type, transmission, last_known_mileage, vin, archived_at`;
+
+const toVehicle = (r) =>
+  r && {
+    id: r.id,
+    ownerId: r.owner_id,
+    registrationNumber: r.registration_number,
+    make: r.make,
+    model: r.model,
+    manufactureYear: r.manufacture_year,
+    fuelType: r.fuel_type,
+    transmission: r.transmission,
+    mileage: r.last_known_mileage,
+    vin: r.vin,
+    archivedAt: r.archived_at,
+  };
+
+export async function listActiveByOwner(ownerId, db = pool) {
+  const { rows } = await db.query(
+    `SELECT ${COLUMNS} FROM vehicle
+     WHERE owner_id = $1 AND archived_at IS NULL
+     ORDER BY created_at DESC`,
+    [ownerId],
+  );
+  return rows.map(toVehicle);
+}
+
+export async function findById(id, db = pool) {
+  const { rows } = await db.query(`SELECT ${COLUMNS} FROM vehicle WHERE id = $1`, [id]);
+  return toVehicle(rows[0]);
+}
+
+/** Locks the row until the transaction ends (BR-43: archive vs a new booking). */
+export async function findByIdForUpdate(id, db) {
+  const { rows } = await db.query(`SELECT ${COLUMNS} FROM vehicle WHERE id = $1 FOR UPDATE`, [id]);
+  return toVehicle(rows[0]);
+}
+
+export async function insert(v, db = pool) {
+  const { rows } = await db.query(
+    `INSERT INTO vehicle (owner_id, registration_number, make, model, manufacture_year,
+       fuel_type, transmission, last_known_mileage, vin)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+     RETURNING ${COLUMNS}`,
+    [
+      v.ownerId,
+      v.registrationNumber,
+      v.make,
+      v.model,
+      v.manufactureYear,
+      v.fuelType,
+      v.transmission ?? null,
+      v.mileage ?? null,
+      v.vin ?? null,
+    ],
+  );
+  return toVehicle(rows[0]);
+}
+
+export async function update(id, v, db = pool) {
+  const { rows } = await db.query(
+    `UPDATE vehicle
+     SET registration_number = $2, make = $3, model = $4, manufacture_year = $5,
+         fuel_type = $6, transmission = $7, last_known_mileage = $8, vin = $9,
+         updated_at = now()
+     WHERE id = $1 AND archived_at IS NULL
+     RETURNING ${COLUMNS}`,
+    [
+      id,
+      v.registrationNumber,
+      v.make,
+      v.model,
+      v.manufactureYear,
+      v.fuelType,
+      v.transmission ?? null,
+      v.mileage ?? null,
+      v.vin ?? null,
+    ],
+  );
+  return toVehicle(rows[0]);
+}
+
+export async function archive(id, db = pool) {
+  await db.query(
+    `UPDATE vehicle SET archived_at = now(), updated_at = now()
+     WHERE id = $1 AND archived_at IS NULL`,
+    [id],
+  );
+}
