@@ -40,7 +40,7 @@ function fakeDatabase({ failAt } = {}) {
 const developmentEnvironment = {
   NODE_ENV: 'development',
   SEED_DATABASE: 'true',
-  DATABASE_URL: 'postgres://user:password@localhost:5432/team_weird_dev',
+  DATABASE_URL: 'postgres://user:password@localhost:5432/garage',
 };
 
 function runSeed(options = {}) {
