@@ -1,0 +1,21 @@
+# Development module ownership (CONTRIBUTING.md section 2).
+# Owners need explicit write access to the repository.
+# Cross-pair review is separate from ownership review.
+
+/src/modules/identity/ @supremkarkee @ismail-sohail25
+/src/modules/accounts/ @supremkarkee @ismail-sohail25
+/src/modules/vehicles/ @supremkarkee @ismail-sohail25
+/src/modules/staff/ @supremkarkee @ismail-sohail25
+
+/src/modules/bookings/ @weird1826 @dsouzacalvin0-bot
+/src/modules/payments/ @weird1826 @dsouzacalvin0-bot
+/gateway/ @weird1826 @dsouzacalvin0-bot
+
+/src/modules/garage/ @meason02 @alvanchukwuani
+/src/modules/operations/ @meason02 @alvanchukwuani
+
+/.github/ @supremkarkee
+/.gitattributes @supremkarkee
+/eslint.config.js @supremkarkee
+/.prettierrc.json @supremkarkee
+/.prettierignore @supremkarkee

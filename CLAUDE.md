@@ -24,14 +24,14 @@ Node.js (ES modules, JavaScript), Express 5, Nunjucks (autoescape on), PostgreSQ
 
 Everything runs in Docker. From the repository root:
 
-| Task | Command |
-| --- | --- |
-| Start the stack | `docker compose up --build` |
-| Run tests | `docker compose run --rm app npm test` |
-| Lint | `docker compose run --rm app npm run lint` |
+| Task               | Command                                                        |
+| ------------------ | -------------------------------------------------------------- |
+| Start the stack    | `docker compose up --build`                                    |
+| Run tests          | `docker compose run --rm app npm test`                         |
+| Lint               | `docker compose run --rm app npm run lint`                     |
 | Create a migration | `docker compose run --rm app npm run migrate:create -- <name>` |
-| Run migrations | `docker compose run --rm app npm run migrate` |
-| Seed data | `docker compose run --rm app npm run seed` |
+| Run migrations     | `docker compose run --rm app npm run migrate`                  |
+| Seed data          | `docker compose run --rm app npm run seed`                     |
 
 Customer portal: http://app.localhost:3000. Staff portal: http://staff.localhost:3000. Emails: http://localhost:8025.
 
