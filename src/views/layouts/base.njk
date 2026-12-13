@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en-GB">
 <head>
   <meta charset="utf-8">
@@ -7,7 +7,10 @@
   <link rel="stylesheet" href="/static/site.css">
 </head>
 <body>
-  <main>
+  <header>
+    {% block site_header %}{% endblock %}
+  </header>
+  <main id="main-content">
     {% block content %}{% endblock %}
   </main>
 </body>
