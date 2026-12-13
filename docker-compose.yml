@@ -3,6 +3,8 @@
 
 services:
   app:
+    environment:
+      DEV_SIGN_IN_DOCKER: 'true'
     build:
       context: .
       target: dev
