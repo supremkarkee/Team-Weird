@@ -10,30 +10,28 @@ NFR-SEC-01, NFR-SEC-02, NFR-SEC-03 and NFR-SEC-08, and BR-43 when archiving.
 
 ## Scope and interfaces
 
-PR #46 implements and documents the module. Its public exports are:
+This module is the reference feature: it follows `docs/reference-feature-vehicles.md` and uses
+only the shared building blocks in `src/shared`.
 
-- `createVehiclesModule({ db, withTransaction, bookings, csrfProtection, requireCustomerGuard, securityLog })`.
-- `createVehicleRepository({ db })`, exposing `listActiveByOwner`, `findById`,
-  `findByIdForUpdate`, `insert`, `update` and `archive`.
-- `createVehicleService({ repository, withTransaction, bookings, securityLog })`, exposing
-  `listMyVehicles`, `addVehicle`, `getOwnedVehicle`, `updateVehicle` and `archiveVehicle`.
-- `createVehicleRouter({ service, csrfProtection, requireCustomerGuard })`.
-- `vehicleSchema`, `validateVehicleInput`, `normalizeRegistration`, `FUEL_TYPES`,
-  `TRANSMISSION_TYPES` and `vehicleFieldNames`.
+- `index.js` publishes `router` only. `app.js` mounts it at `/vehicles` behind
+  `requirePortal('APP')`; `routes.js` applies `requireRole('CUSTOMER')` to every route; the
+  app-wide CSRF check in `app.js` covers every POST.
+- `service.js` exposes `listMyVehicles`, `addVehicle`, `getOwnedVehicle`, `updateVehicle` and
+  `archiveVehicle`. Errors are the shared `ValidationError`, `ForbiddenError` and `ConflictError`.
+- `repository.js` exposes `listActiveByOwner`, `findById`, `findByIdForUpdate`, `insert`, `update`
+  and `archive`, each taking an optional `db` (the pool or a transaction client).
+- Templates are rendered as `vehicles/views/list.njk` and `vehicles/views/form.njk`.
 
-The repository accepts the shared #33 database/client interface. Archiving calls the #39 public
-booking contract `hasActiveBookingForVehicle(vehicleId, { db })`; if it is unavailable, the
-service fails closed. No migration belongs here; issue #27 owns the vehicle schema.
+Archiving calls the bookings contract `hasActiveBookingForVehicle(vehicleId, { db })` inside the
+transaction that locks the vehicle row. No migration belongs here; issue #27 owns the schema.
 
 ## Rules and testing
 
-The owner always comes from the session. Registrations are uppercase/no-whitespace, unique only
+The owner always comes from the session. Registrations are uppercase with no spaces, unique only
 among active vehicles for one customer, and archived registrations may be re-added. Missing,
-archived and foreign vehicles return the same generic 403. Every POST has CSRF protection and
-templates use autoescaping. Vehicle archive locks its row; booking creation must take a
-compatible lock and reject archived vehicles.
+archived and foreign vehicles, and badly formed IDs, return the same generic 403, which the shared
+error handler logs. Templates use autoescaping. Booking creation must take a compatible lock on
+the vehicle row and reject archived vehicles.
 
-Tests must cover every US-VEH acceptance criterion, ownership, duplicate scope, BR-43/409,
-transaction rollback, CSRF, portal/role guards, generic 403s and escaped output. Independent
-tests may inject repositories and bookings; PostgreSQL integration requires the actual #27
-migrations. AI assistance must be declared.
+Tests must cover every US-VEH acceptance criterion, ownership, duplicate scope, BR-43/409, CSRF,
+portal/role guards, generic 403s and escaped output. AI assistance must be declared.

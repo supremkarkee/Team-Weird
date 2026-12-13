@@ -1,28 +1,56 @@
-{# W-08 My vehicles #}
-{% extends "layouts/base.njk" %}
+{# W-08 My vehicles, with the W-10 remove confirmation #}
+{% extends "layouts/customer.njk" %}
 
 {% block title %}My vehicles{% endblock %}
 
 {% block content %}
-  <h1>My vehicles</h1>
-  <p><a href="/vehicles/new">Add a vehicle</a></p>
-  {% if vehicles and vehicles.length %}
-    <ul>
+<h1>My vehicles</h1>
+
+{% if blockedMessage %}
+  <p class="field-error" role="alert">{{ blockedMessage }}</p>
+{% endif %}
+
+<p><a href="/vehicles/new">Add a vehicle</a></p>
+
+{% if vehicles | length %}
+  {# Not the dataTable partial: these rows need Edit and Remove controls, which it cannot hold #}
+  <table>
+    <caption>Your vehicles</caption>
+    <thead>
+      <tr>
+        <th scope="col">Registration</th>
+        <th scope="col">Make</th>
+        <th scope="col">Model</th>
+        <th scope="col">Year</th>
+        <th scope="col">Fuel type</th>
+        <th scope="col"><span class="visually-hidden">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody>
       {% for vehicle in vehicles %}
-        <li>
-          <strong>{{ vehicle.registrationNumber }}</strong>
-          <span>{{ vehicle.make }} {{ vehicle.model }}</span>
-          <span>{{ vehicle.manufactureYear }}</span>
-          <span>{{ vehicle.fuelType }}</span>
-          <a href="/vehicles/{{ vehicle.id }}/edit">Edit</a>
-          <form method="post" action="/vehicles/{{ vehicle.id }}/archive">
-            <input type="hidden" name="_csrf" value="{{ csrfToken }}">
-            <button type="submit">Remove</button>
-          </form>
-        </li>
+        <tr>
+          <td>{{ vehicle.registrationNumber }}</td>
+          <td>{{ vehicle.make }}</td>
+          <td>{{ vehicle.model }}</td>
+          <td>{{ vehicle.manufactureYear }}</td>
+          <td>{{ vehicle.fuelType | lower | capitalize }}</td>
+          <td>
+            <a href="/vehicles/{{ vehicle.id }}/edit">Edit</a>
+            {# W-10: a confirmation step without JavaScript (the CSP blocks inline scripts) #}
+            <details>
+              <summary>Remove</summary>
+              <p>Remove {{ vehicle.registrationNumber }} from your vehicles? Its service history is kept.</p>
+              <form method="post" action="/vehicles/{{ vehicle.id }}/archive">
+                <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                <button type="submit" data-disable-on-submit>Yes, remove it</button>
+              </form>
+            </details>
+          </td>
+        </tr>
       {% endfor %}
-    </ul>
-  {% else %}
-    <p>You have no vehicles yet.</p>
-  {% endif %}
+    </tbody>
+  </table>
+{% else %}
+  <p>You have not added any vehicles yet.</p>
+{% endif %}
 {% endblock %}

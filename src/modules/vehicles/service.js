@@ -1,148 +1,72 @@
-import { validateVehicleInput } from './validation.js';
+// Business rules, ownership and transactions (CONTRIBUTING 3).
+// No audit event here: ERD 7 does not list vehicle changes.
+// No 403 logging here either: the shared errorHandler logs every 403.
+import * as repo from './repository.js';
+import { withTransaction } from '../../shared/db.js';
+import {
+  ForbiddenError,
+  ConflictError,
+  ValidationError,
+  isUniqueViolation,
+} from '../../shared/errors.js';
+import * as bookings from '../bookings/index.js'; // other modules only through index.js
 
-export class VehicleForbiddenError extends Error {
-  constructor() {
-    super('You cannot access that vehicle.');
-    this.name = 'VehicleForbiddenError';
-    this.status = 403;
+const DUPLICATE_PLATE = { registrationNumber: 'This vehicle is already on your account.' };
+
+function isDuplicatePlate(err) {
+  return isUniqueViolation(err, 'vehicle_owner_registration_active_uq');
+}
+
+/** US-VEH-02 AC1: only my own, non-archived vehicles. */
+export async function listMyVehicles(ownerId) {
+  return repo.listActiveByOwner(ownerId);
+}
+
+/** US-VEH-01: the owner always comes from the session, never from the form (AC3). */
+export async function addVehicle(ownerId, input) {
+  try {
+    return await repo.insert({ ...input, ownerId });
+  } catch (err) {
+    if (isDuplicatePlate(err)) throw new ValidationError(DUPLICATE_PLATE); // AC2
+    throw err;
   }
 }
 
-export class VehicleConflictError extends Error {
-  constructor(message = 'The vehicle cannot be changed right now.') {
-    super(message);
-    this.name = 'VehicleConflictError';
-    this.status = 409;
-  }
-}
-
-export class VehicleValidationError extends Error {
-  constructor(fields) {
-    super('Check the vehicle details and try again.');
-    this.name = 'VehicleValidationError';
-    this.status = 400;
-    this.fields = fields;
-  }
-}
-
-export class VehicleIntegrationError extends Error {
-  constructor(message) {
-    super(message);
-    this.name = 'VehicleIntegrationError';
-    this.status = 503;
-  }
-}
-
-function isDuplicateRegistration(error) {
-  return (
-    error?.code === '23505' &&
-    (!error.constraint || error.constraint === 'vehicle_owner_registration_active_uq')
-  );
-}
-
-function duplicateError() {
-  return new VehicleValidationError({
-    registrationNumber: 'This registration is already on your account.',
-  });
-}
-
-function ensureTransaction(withTransaction) {
-  if (typeof withTransaction !== 'function') {
-    throw new VehicleIntegrationError('The shared database transaction adapter is not wired.');
-  }
-  return withTransaction;
-}
-
-async function logForbidden(securityLog, ownerId) {
-  if (typeof securityLog?.record !== 'function') return;
-  await securityLog.record({
-    eventType: 'ACCESS_DENIED',
-    userId: ownerId,
-    portal: 'APP',
-  });
-}
-
-async function assertOwned(vehicle, ownerId, securityLog) {
+/**
+ * US-VEH-02 AC3: another customer's vehicle, an archived one, or a missing one
+ * all get the same 403, so the response never reveals which IDs exist.
+ * With `db` (a transaction client) the row is also locked.
+ */
+export async function getOwnedVehicle(ownerId, vehicleId, db) {
+  const vehicle = db
+    ? await repo.findByIdForUpdate(vehicleId, db)
+    : await repo.findById(vehicleId);
   if (!vehicle || vehicle.ownerId !== ownerId || vehicle.archivedAt) {
-    // Logging is deliberately best-effort: a logging outage must not disclose
-    // whether the requested ID exists.
-    try {
-      await logForbidden(securityLog, ownerId);
-    } catch {
-      // Keep the same generic response if the shared logger is unavailable.
-    }
-    throw new VehicleForbiddenError();
+    throw new ForbiddenError('not_owner');
   }
   return vehicle;
 }
 
-/**
- * Build the vehicle service. `withTransaction` and `bookings` are injected so
- * this module can be tested before the shared #33 database and #39 bookings
- * modules are integrated.
- */
-export function createVehicleService({ repository, withTransaction, bookings, securityLog } = {}) {
-  if (!repository) throw new TypeError('A vehicle repository must be injected');
-
-  const transaction = withTransaction ?? repository.withTransaction;
-
-  const service = {
-    async listMyVehicles(ownerId) {
-      return repository.listActiveByOwner(ownerId);
-    },
-
-    async addVehicle(ownerId, input) {
-      const clean = validateVehicleInput(input);
-      try {
-        return await repository.insert({ ...clean, ownerId });
-      } catch (error) {
-        if (isDuplicateRegistration(error)) throw duplicateError();
-        throw error;
-      }
-    },
-
-    async getOwnedVehicle(ownerId, vehicleId, transactionDb) {
-      const vehicle = transactionDb
-        ? await repository.findByIdForUpdate(vehicleId, transactionDb)
-        : await repository.findById(vehicleId);
-      return await assertOwned(vehicle, ownerId, securityLog);
-    },
-
-    async updateVehicle(ownerId, vehicleId, input) {
-      const clean = validateVehicleInput(input);
-      const run = ensureTransaction(transaction);
-      return run(async (transactionDb) => {
-        await service.getOwnedVehicle(ownerId, vehicleId, transactionDb);
-        try {
-          const updated = await repository.update(vehicleId, { ...clean, ownerId }, transactionDb);
-          if (!updated) throw new VehicleForbiddenError();
-          return updated;
-        } catch (error) {
-          if (isDuplicateRegistration(error)) throw duplicateError();
-          throw error;
-        }
-      });
-    },
-
-    async archiveVehicle(ownerId, vehicleId) {
-      const run = ensureTransaction(transaction);
-      if (typeof bookings?.hasActiveBookingForVehicle !== 'function') {
-        throw new VehicleIntegrationError(
-          'The bookings.hasActiveBookingForVehicle interface is not wired.',
-        );
-      }
-
-      return run(async (transactionDb) => {
-        const vehicle = await service.getOwnedVehicle(ownerId, vehicleId, transactionDb);
-        // BR-43. The vehicle row is locked by getOwnedVehicle before this check.
-        if (await bookings.hasActiveBookingForVehicle(vehicle.id, { db: transactionDb })) {
-          throw new VehicleConflictError('Cancel or complete this vehicle’s booking first.');
-        }
-        return repository.archive(vehicle.id, transactionDb);
-      });
-    },
-  };
-  return service;
+/** US-VEH-02 AC2: save edits; existing bookings keep their own snapshot (BR-30). */
+export async function updateVehicle(ownerId, vehicleId, input) {
+  return withTransaction(async (db) => {
+    const vehicle = await getOwnedVehicle(ownerId, vehicleId, db); // locks the vehicle row
+    try {
+      return await repo.update(vehicle.id, input, db);
+    } catch (err) {
+      if (isDuplicatePlate(err)) throw new ValidationError(DUPLICATE_PLATE);
+      throw err;
+    }
+  });
 }
 
-export { isDuplicateRegistration };
+/** US-VEH-03, BR-43: cannot archive a vehicle with an active booking. */
+export async function archiveVehicle(ownerId, vehicleId) {
+  await withTransaction(async (db) => {
+    const vehicle = await getOwnedVehicle(ownerId, vehicleId, db); // locks the vehicle row
+    if (await bookings.hasActiveBookingForVehicle(vehicle.id, { db })) {
+      throw new ConflictError('vehicle_has_active_booking');
+    }
+    await repo.archive(vehicle.id, db);
+  });
+}

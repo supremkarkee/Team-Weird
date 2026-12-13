@@ -1,43 +1,50 @@
+// US-VEH-01 to 03, ERD 2. The schema is the allowlist: any other field in the
+// form (ownerId, _csrf, role...) is dropped by validate() (NFR-SEC-02).
 import { z } from 'zod';
+import { optional } from '../../shared/validate.js'; // turns '' from forms into undefined
 
 const thisYear = new Date().getFullYear();
 
-export const FUEL_TYPES = Object.freeze(['PETROL', 'DIESEL', 'HYBRID', 'ELECTRIC']);
-export const TRANSMISSION_TYPES = Object.freeze(['MANUAL', 'AUTOMATIC']);
+export const FUEL_TYPES = ['PETROL', 'DIESEL', 'HYBRID', 'ELECTRIC'];
+export const TRANSMISSIONS = ['MANUAL', 'AUTOMATIC'];
 
-const optionalFormValue = (schema) =>
-  z.preprocess((value) => (value === '' || value === null ? undefined : value), schema.optional());
-
-/** Normalise a UK registration before checking or persisting it. */
-export function normalizeRegistration(value) {
-  return typeof value === 'string' ? value.trim().toUpperCase().replace(/\s+/g, '') : value;
-}
-
-/**
- * The object schema is an allowlist. Zod strips request-only fields such as
- * ownerId and _csrf before the service receives them (NFR-SEC-02).
- */
 export const vehicleSchema = z.object({
+  // Normalise before checking: "ab12 cde" and "AB12CDE" are the same plate (ERD 2)
   registrationNumber: z
-    .string()
-    .transform(normalizeRegistration)
+    .string({ message: 'Enter the registration' })
+    .trim()
+    .transform((s) => s.toUpperCase().replace(/\s+/g, ''))
     .pipe(z.string().regex(/^[A-Z0-9]{2,8}$/, 'Enter a valid UK registration')),
-  make: z.string().trim().min(1, 'Make is required').max(50, 'Make is too long'),
-  model: z.string().trim().min(1, 'Model is required').max(50, 'Model is too long'),
+  make: z
+    .string({ message: 'Enter the make' })
+    .trim()
+    .min(1, 'Enter the make')
+    .max(50, 'Make must be 50 characters or fewer'),
+  model: z
+    .string({ message: 'Enter the model' })
+    .trim()
+    .min(1, 'Enter the model')
+    .max(50, 'Model must be 50 characters or fewer'),
+  // The exact rule, "no later than next year", lives here; the database check is a wide safety net
   manufactureYear: z.coerce
-    .number()
-    .int()
-    .min(1900)
-    .max(thisYear + 1),
-  fuelType: z.enum(FUEL_TYPES),
-  transmission: optionalFormValue(z.enum(TRANSMISSION_TYPES)),
-  mileage: optionalFormValue(z.coerce.number().int().min(0)),
-  vin: optionalFormValue(z.string().trim().toUpperCase().length(17)),
+    .number({ message: 'Enter the year as 4 digits' })
+    .int('Enter the year as 4 digits')
+    .min(1900, 'Enter a year from 1900')
+    .max(thisYear + 1, `Enter a year no later than ${thisYear + 1}`),
+  fuelType: z.enum(FUEL_TYPES, { message: 'Choose a fuel type' }),
+  transmission: optional(z.enum(TRANSMISSIONS, { message: 'Choose manual or automatic' })),
+  mileage: optional(
+    z.coerce
+      .number({ message: 'Enter mileage as a whole number' })
+      .int('Enter mileage as a whole number')
+      .min(0, 'Mileage cannot be negative'),
+  ),
+  vin: optional(z.string().trim().toUpperCase().length(17, 'A VIN is exactly 17 characters')),
 });
 
-/** Validate and return only fields accepted by the vehicle contract. */
-export function validateVehicleInput(input) {
-  return vehicleSchema.parse(input);
-}
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export const vehicleFieldNames = Object.freeze(Object.keys(vehicleSchema.shape));
+/** True if the URL :id is shaped like a UUID. Anything else is treated as "not yours" (403). */
+export function isVehicleId(value) {
+  return typeof value === 'string' && UUID.test(value);
+}
