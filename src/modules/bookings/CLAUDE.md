@@ -17,9 +17,9 @@ locks. Payments owns gateway transactions and invoices; vehicles owns vehicle re
 owns settings and capacity; staff owns role changes. Modules call these public `index.js`
 interfaces only.
 
-Issue #39 specifies the cross-module interface `hasActiveBookingForVehicle(vehicleId, { db })`.
-The stub/interface is pending on `origin/main`; it must be published through bookings' index.js
-before vehicle application wiring. Other booking exports are not yet published and must not be
+Issue #39 publishes `hasActiveBookingForVehicle(vehicleId, { db })` in bookings' index.js
+as a stub that returns false (T-93). T-22 and T-43 replace it with the real check before
+any booking can be created. Other booking exports are not yet published and must not be
 guessed.
 
 ## Rules and testing
