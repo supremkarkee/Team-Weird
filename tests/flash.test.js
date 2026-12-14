@@ -16,10 +16,7 @@ test('setFlash queues messages and consumeFlash returns them once', () => {
 });
 
 test('setFlash requires a session', () => {
-  assert.throws(
-    () => setFlash({}, 'success', 'Vehicle added.'),
-    /session is required/i,
-  );
+  assert.throws(() => setFlash({}, 'success', 'Vehicle added.'), /session is required/i);
 });
 
 test('consumeFlash returns an empty list when there is no session', () => {

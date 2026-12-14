@@ -6,9 +6,7 @@
     throw new TypeError('Flash type and message must be strings.');
   }
 
-  const messages = Array.isArray(req.session.flashMessages)
-    ? req.session.flashMessages
-    : [];
+  const messages = Array.isArray(req.session.flashMessages) ? req.session.flashMessages : [];
 
   messages.push({ type, message });
   req.session.flashMessages = messages;
@@ -17,9 +15,7 @@
 export function consumeFlash(req) {
   if (!req.session) return [];
 
-  const messages = Array.isArray(req.session.flashMessages)
-    ? req.session.flashMessages
-    : [];
+  const messages = Array.isArray(req.session.flashMessages) ? req.session.flashMessages : [];
 
   delete req.session.flashMessages;
   return messages;
