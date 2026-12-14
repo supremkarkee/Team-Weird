@@ -4,7 +4,9 @@
 const required = ['APP_BASE_URL', 'STAFF_BASE_URL', 'DATABASE_URL', 'SESSION_SECRET'];
 const missing = required.filter((name) => !process.env[name]);
 if (missing.length > 0) {
-  throw new Error(`Missing environment variables: ${missing.join(', ')}. Copy .env.example to .env.`);
+  throw new Error(
+    `Missing environment variables: ${missing.join(', ')}. Copy .env.example to .env.`,
+  );
 }
 
 export const config = Object.freeze({

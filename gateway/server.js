@@ -11,10 +11,12 @@ const server = http.createServer((req, res) => {
     return res.end(JSON.stringify({ status: 'ok', placeholder: true }));
   }
   res.writeHead(501, { 'content-type': 'application/json' });
-  return res.end(JSON.stringify({
-    error: 'not_implemented',
-    message: 'Placeholder gateway: replace with the real mock gateway.',
-  }));
+  return res.end(
+    JSON.stringify({
+      error: 'not_implemented',
+      message: 'Placeholder gateway: replace with the real mock gateway.',
+    }),
+  );
 });
 
 server.listen(port, '0.0.0.0', () => {

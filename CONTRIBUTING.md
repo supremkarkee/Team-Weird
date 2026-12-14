@@ -14,22 +14,22 @@ Never invent a field, table, rule, status, route or screen that the spec does no
 
 ## 1. Stack
 
-| Concern | Choice |
-| --- | --- |
-| Runtime | Node.js, current LTS, ES modules (`"type": "module"`) |
-| Language | JavaScript (no TypeScript), with JSDoc on exported functions |
-| Web framework | Express 5 (errors thrown in async routes reach the shared error handler automatically) |
-| Pages | Server-rendered with **Nunjucks**, `autoescape: true` (proposed) |
-| Database | PostgreSQL, accessed with `pg` and hand-written parameterised SQL (no ORM) |
-| Migrations | `node-pg-migrate` (proposed) |
-| Validation | `zod` (proposed) |
-| Sessions | `express-session` with `connect-pg-simple` |
+| Concern             | Choice                                                                                  |
+| ------------------- | --------------------------------------------------------------------------------------- |
+| Runtime             | Node.js, current LTS, ES modules (`"type": "module"`)                                   |
+| Language            | JavaScript (no TypeScript), with JSDoc on exported functions                            |
+| Web framework       | Express 5 (errors thrown in async routes reach the shared error handler automatically)  |
+| Pages               | Server-rendered with **Nunjucks**, `autoescape: true` (proposed)                        |
+| Database            | PostgreSQL, accessed with `pg` and hand-written parameterised SQL (no ORM)              |
+| Migrations          | `node-pg-migrate` (proposed)                                                            |
+| Validation          | `zod` (proposed)                                                                        |
+| Sessions            | `express-session` with `connect-pg-simple`                                              |
 | Security middleware | `helmet` (headers), `csrf-sync` (synchroniser CSRF tokens, AD-11), `express-rate-limit` |
-| Passwords | `argon2` (Argon2id, AD-11) |
-| Email | `nodemailer`; a local mail catcher (e.g. Mailpit) in development |
-| Tests | `node:test` or Jest, plus `supertest` for HTTP tests (pick one, proposed) |
-| Style | ESLint + Prettier, enforced in CI |
-| Payment gateway | The team's Node mock gateway, a separate process in `/gateway` |
+| Passwords           | `argon2` (Argon2id, AD-11)                                                              |
+| Email               | `nodemailer`; a local mail catcher (e.g. Mailpit) in development                        |
+| Tests               | `node:test` or Jest, plus `supertest` for HTTP tests (pick one, proposed)               |
+| Style               | ESLint + Prettier, enforced in CI                                                       |
+| Payment gateway     | The team's Node mock gateway, a separate process in `/gateway`                          |
 
 Do not add a new dependency without a one-line justification in the PR description.
 
@@ -90,32 +90,32 @@ modules/<name>/
 
 Use these; never write your own version.
 
-| File | What it gives you |
-| --- | --- |
-| `db.js` | The connection pool, `query()`, `withTransaction(fn)` |
-| `auth.js` | `requireRole(...roles)`, `req.user` (id, role); `requireCustomer`, `requireStaff` |
-| `csrf.js` | The CSRF middleware; `csrfToken` is available in every template |
-| `validate.js` | `validate(schema, data)`: returns clean data or throws `ValidationError`; `optional()` turns empty form strings into `undefined` |
-| `errors.js` | `ValidationError` (400), `ForbiddenError` (403), `NotFoundError` (404), `ConflictError` (409) |
-| `errorHandler.js` | Renders error pages, logs 403s as security events, never shows stack traces |
-| `audit.js` | `audit.record({...})` for AUDIT_EVENT (ERD §7) |
-| `securityLog.js` | `securityLog.record({...})` for SECURITY_EVENT (ERD §7) |
-| `flash.js` | One-time messages after a redirect |
-| `rateLimit.js` | Pre-configured limiters with the AD-10 values |
-| `mail.js` | Sends security emails (verification, codes, reset, activation) |
-| `money.js` | Pence helpers and £ formatting; never use floats for money |
+| File              | What it gives you                                                                                                                |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `db.js`           | The connection pool, `query()`, `withTransaction(fn)`                                                                            |
+| `auth.js`         | `requireRole(...roles)`, `req.user` (id, role); `requireCustomer`, `requireStaff`                                                |
+| `csrf.js`         | The CSRF middleware; `csrfToken` is available in every template                                                                  |
+| `validate.js`     | `validate(schema, data)`: returns clean data or throws `ValidationError`; `optional()` turns empty form strings into `undefined` |
+| `errors.js`       | `ValidationError` (400), `ForbiddenError` (403), `NotFoundError` (404), `ConflictError` (409)                                    |
+| `errorHandler.js` | Renders error pages, logs 403s as security events, never shows stack traces                                                      |
+| `audit.js`        | `audit.record({...})` for AUDIT_EVENT (ERD §7)                                                                                   |
+| `securityLog.js`  | `securityLog.record({...})` for SECURITY_EVENT (ERD §7)                                                                          |
+| `flash.js`        | One-time messages after a redirect                                                                                               |
+| `rateLimit.js`    | Pre-configured limiters with the AD-10 values                                                                                    |
+| `mail.js`         | Sends security emails (verification, codes, reset, activation)                                                                   |
+| `money.js`        | Pence helpers and £ formatting; never use floats for money                                                                       |
 
 ## 5. Naming
 
-| Thing | Convention | Example |
-| --- | --- | --- |
-| JS variables and functions | camelCase | `archiveVehicle` |
-| Files | kebab-case or single word | `rate-limit.js`, `service.js` |
-| Database tables and columns | snake_case, singular, matching the ERD | `vehicle`, `owner_id` |
-| The users table | `app_user`, because `user` is a reserved word in PostgreSQL | |
-| Enum values | UPPER_SNAKE, exactly as in the ERD | `REASSIGNMENT_REQUIRED` |
-| URLs | lowercase, hyphens, UUIDs for IDs | `/bookings/:id/cancel` |
-| Form fields | camelCase, same as the validation schema | `registrationNumber` |
+| Thing                       | Convention                                                  | Example                       |
+| --------------------------- | ----------------------------------------------------------- | ----------------------------- |
+| JS variables and functions  | camelCase                                                   | `archiveVehicle`              |
+| Files                       | kebab-case or single word                                   | `rate-limit.js`, `service.js` |
+| Database tables and columns | snake_case, singular, matching the ERD                      | `vehicle`, `owner_id`         |
+| The users table             | `app_user`, because `user` is a reserved word in PostgreSQL |                               |
+| Enum values                 | UPPER_SNAKE, exactly as in the ERD                          | `REASSIGNMENT_REQUIRED`       |
+| URLs                        | lowercase, hyphens, UUIDs for IDs                           | `/bookings/:id/cancel`        |
+| Form fields                 | camelCase, same as the validation schema                    | `registrationNumber`          |
 
 ## 6. Database
 

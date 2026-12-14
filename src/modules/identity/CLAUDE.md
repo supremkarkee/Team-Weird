@@ -1,0 +1,39 @@
+# Identity module
+
+## Purpose and ownership
+
+Identity provides customer and staff authentication, sessions, email verification, MFA and
+password recovery. It is owned by Pair 1: Supreme and Ismail.
+
+Relevant stories are US-AUTH-01 to US-AUTH-08, with staff MFA and activation in US-AUTH-03 and
+US-AUTH-04. It also implements NFR-SEC-04, NFR-SEC-05, NFR-SEC-06, NFR-SEC-07, NFR-SEC-08,
+NFR-SEC-09 and NFR-SEC-10 where those controls concern authentication.
+
+## Scope and interfaces
+
+Identity owns credentials, session rotation and revocation, email-token flows, role attachment
+and sign-out. Accounts owns customer profile changes; staff owns staff administration. Other
+modules consume identity only through its public `index.js`.
+
+Implemented on PR #43 (authentication guards):
+
+- `attachUser(req, res, next)` attaches a validated session identity.
+- `requireRole(...roles)`, `requireCustomer` and `requireStaff` enforce role and portal access.
+- `isDevelopmentSignInEnabled(req)` checks explicit development enablement and loopback access.
+- `developmentSignInRouter` is the temporary local development sign-in router.
+
+The production login, registration, MFA, reset and session-store exports remain pending until
+the identity implementation publishes them. Do not present guessed function signatures as a
+contract.
+
+## Rules and testing
+
+Session IDs rotate at sign-in, are portal-scoped and are never exposed. The development stub is
+fail-closed outside explicitly enabled local development. Passwords and emailed codes are
+Argon2id/hash-only, CSRF protects state changes, and authentication responses remain generic.
+Tests must cover every US-AUTH acceptance criterion, session fixation/rotation, role and portal
+separation, CSRF, rate limits and the local-stub restrictions. Cross-pair review and CI must
+pass before merging.
+
+AI assistance must be declared in implementation documentation and every exported line must be
+understood by reviewers.
