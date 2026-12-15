@@ -2,13 +2,17 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import * as bookings from '../src/modules/bookings/index.js';
-import { purgeTokensForCustomer } from '../src/modules/payments/index.js';
+import * as payments from '../src/modules/payments/index.js';
 
 const actor = Object.freeze({
   id: '00000000-0000-4000-8000-000000000001',
   role: 'GARAGE_ADMIN',
 });
 const id = '00000000-0000-4000-8000-000000000002';
+
+test('T-21.1: the public payments interface keeps gateway and token crypto internal', () => {
+  assert.deepEqual(Object.keys(payments), ['purgeTokensForCustomer']);
+});
 
 test('T-22.1: every published function imports without app configuration or dependencies', () => {
   const bookingUrl = new URL('../src/modules/bookings/index.js', import.meta.url).href;
@@ -89,7 +93,7 @@ const cases = [
       ),
   ],
   ['bookings.customerBlockers', (options) => bookings.customerBlockers(id, options)],
-  ['payments.purgeTokensForCustomer', (options) => purgeTokensForCustomer(id, options)],
+  ['payments.purgeTokensForCustomer', (options) => payments.purgeTokensForCustomer(id, options)],
 ];
 
 for (const [name, invoke] of cases) {

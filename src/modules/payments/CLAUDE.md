@@ -20,7 +20,18 @@ T-22.1 (#57) publishes `purgeTokensForCustomer(customerId, { db })` in `index.js
 for account deletion (US-ACC-03). It is a stub rejecting with
 `ERR_NOT_IMPLEMENTED`; callers must roll back rather than claim token removal.
 See its JSDoc and `docs/development/T-22.1-booking-contracts.md` for the contract.
-Charge, refund, invoice and reconciliation interfaces remain unpublished.
+T-21.1 keeps `createGatewayClient`, `createIdempotencyKey`, `GatewayError` and
+`createTokenCrypto` internal to payments. Payment services and tests import the
+local `gateway-client.js` and `crypto.js` files directly; these helpers must not be
+re-exported from `index.js` or imported by other application modules. T-41, T-53
+and T-64 will publish the supported money operations when implemented. Pass shared
+config to the internal factories; imports remain configuration-free.
+Only `gateway-client.js` may make gateway HTTP
+requests. It follows `gateway/README.md`, signs requests, never retries money calls
+and refuses HTTP work inside shared `withTransaction()` using the async transaction
+context. The token helper uses AES-256-GCM and a separate 32-byte hex config key.
+See `docs/development/T-21.1-gateway-client.md` for methods, error semantics and
+phase boundaries. Invoice and reconciliation orchestration remain future work.
 
 ## Rules and testing
 
