@@ -4,8 +4,8 @@ import { AUTH_FIXTURES } from '../src/shared/auth-fixtures.js';
 const LOCAL_DATABASE_HOSTS = new Set(['localhost', '127.0.0.1', '::1', 'db']);
 const ALLOWED_ENVIRONMENTS = new Set(['development', 'test']);
 const APPROVED_DATABASE_NAMES = Object.freeze({
-  development: 'team_weird_dev',
-  test: 'team_weird_test',
+  development: 'garage',
+  test: 'garage_test',
 });
 
 export const SEED_CUSTOMERS = Object.freeze([

@@ -1,6 +1,6 @@
 /**
  * T-22.1 / #57: public booking contracts for other pairs.
- * These are stubs, not business-rule implementations. Every call rejects with
+ * These are stubs, not business-rule implementations. Valid calls reject with
  * ERR_NOT_IMPLEMENTED; consumers must propagate rejection, never treat it as
  * an empty result or permission to archive, delete or reduce capacity.
  * Importing this module does not load configuration or open a database pool.
@@ -216,7 +216,10 @@ export async function flagForReassignment(technicianId, window, actor) {
  * @returns {Promise<boolean>} True if an active booking references this vehicle.
  */
 export async function hasActiveBookingForVehicle(vehicleId, { db }) {
-  void vehicleId;
+  // Preserve the existing T-93 argument check while replacing its false result.
+  if (typeof vehicleId !== 'string' || vehicleId.trim() === '') {
+    throw new TypeError('vehicleId must be a non-empty string');
+  }
   void db;
   notImplemented('hasActiveBookingForVehicle');
 }

@@ -41,6 +41,20 @@ function isSessionUser(user) {
   );
 }
 
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+function isPrivatePeer(address = '') {
+  const a = address.replace(/^::ffff:/, '');
+  return /^10\./.test(a) || /^192\.168\./.test(a) || /^172\.(1[6-9]|2\d|3[01])\./.test(a);
+}
+
+function isAllowedPeer(address) {
+  if (LOOPBACK.has(address)) return true;
+  // Docker's published port delivers host traffic from the bridge address.
+  // Safe only because docker-compose binds the port to 127.0.0.1.
+  return process.env.DEV_SIGN_IN_DOCKER === 'true' && isPrivatePeer(address);
+}
+
 /**
  * Attach the only application identity representation to each request.
  * Production authentication will populate req.session.user after sign-in.
@@ -114,7 +128,7 @@ export function isDevelopmentSignInEnabled(req) {
   return (
     process.env.NODE_ENV === 'development' &&
     process.env.DEV_SIGN_IN_ENABLED === 'true' &&
-    ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress) &&
+    isAllowedPeer(req.socket.remoteAddress) &&
     isLocalDevelopmentHost(req.hostname)
   );
 }

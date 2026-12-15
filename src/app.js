@@ -14,6 +14,7 @@ import { pool } from './shared/db.js';
 import { notFound, createErrorHandler } from './shared/errorHandler.js';
 // import { securityLog } from "./shared/securityLog.js";                // Do not remove
 import { formatPence } from './shared/money.js';
+import { router as vehiclesRouter } from './modules/vehicles/index.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -32,7 +33,9 @@ export function createApp() {
   app.use(helmet());
 
   // 2. Templates with automatic escaping (NFR-SEC-03)
-  const env = nunjucks.configure(path.join(here, 'views'), {
+  // Shared layouts and partials live in src/views; each module's screens live in
+  // src/modules/<name>/views and are rendered as '<name>/views/<file>.njk'.
+  const env = nunjucks.configure([path.join(here, 'views'), path.join(here, 'modules')], {
     autoescape: true,
     express: app,
     noCache: config.isDev,
@@ -92,10 +95,11 @@ export function createApp() {
   // walking skeleton. It is protected by the CSRF middleware above.
   app.use('/__dev/sign-in', developmentSignInRouter);
 
-  // As modules arrive, mount them like this, never before their guards:
-  // app.use(requirePortal('APP'), requireRole('CUSTOMER'), vehiclesRouter);
-  // app.use(requirePortal('STAFF'), requireStaff, operationsRouter);
-  void requirePortal; // remove once the first router is mounted
+  // US-VEH-01 to 03: customer portal only (NFR-SEC-01); the router itself requires CUSTOMER
+  app.use('/vehicles', requirePortal('APP'), vehiclesRouter);
+
+  // As more modules arrive, mount them the same way, never before their guards:
+  // app.use('/schedule', requirePortal('STAFF'), operationsRouter);
 
   // 9. Not found, then errors (always last)
   app.use(notFound);
