@@ -17,10 +17,14 @@ locks. Payments owns gateway transactions and invoices; vehicles owns vehicle re
 owns settings and capacity; staff owns role changes. Modules call these public `index.js`
 interfaces only.
 
-Issue #39 specifies the cross-module interface `hasActiveBookingForVehicle(vehicleId, { db })`.
-The stub/interface is pending on `origin/main`; it must be published through bookings' index.js
-before vehicle application wiring. Other booking exports are not yet published and must not be
-guessed.
+T-22.1 (#57) publishes importable stubs in `index.js`: `find`, `get`, `reassign`,
+`reschedule`, `cancelAsAdmin`, `markNoShow`, `flagForReassignment`,
+`hasActiveBookingForVehicle`, `hasActiveBookingsAffecting` and `customerBlockers`.
+Issue #39's `hasActiveBookingForVehicle(vehicleId, { db })` signature is preserved.
+Canonical signatures and result types are in `index.js`; usage and transaction
+requirements are in `docs/development/T-22.1-booking-contracts.md`. Every stub
+rejects with `ERR_NOT_IMPLEMENTED`; no booking behaviour is implemented yet.
+Consumers must propagate guard errors, never treat them as no active bookings.
 
 ## Rules and testing
 
