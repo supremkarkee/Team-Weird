@@ -1,6 +1,6 @@
 /**
- * T-22.1 / #57: public payment contract needed by account deletion.
- * Stub only: no configuration, database connection or gateway work on import.
+ * Public payment interfaces. Gateway and token-crypto helpers stay internal.
+ * The T-22.1 account-deletion contract remains a stub.
  */
 
 /**

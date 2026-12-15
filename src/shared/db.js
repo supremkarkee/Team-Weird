@@ -2,6 +2,7 @@
 // services use. Repositories take an optional `db` (the pool or a client).
 import pg from 'pg';
 import { config } from '../config/index.js';
+import { runInTransaction } from './transaction-context.js';
 
 const { Pool } = pg;
 
@@ -33,23 +34,25 @@ export function query(text, values = []) {
  */
 export async function withTransaction(fn) {
   const client = await pool.connect();
-  let broken = false;
-  try {
-    await client.query('BEGIN');
-    const result = await fn(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (err) {
+  return runInTransaction(async () => {
+    let broken = false;
     try {
-      await client.query('ROLLBACK');
-    } catch {
-      // Keep the original error. Don't return this connection to the pool.
-      broken = true;
+      await client.query('BEGIN');
+      const result = await fn(client);
+      await client.query('COMMIT');
+      return result;
+    } catch (err) {
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        // Keep the original error. Don't return this connection to the pool.
+        broken = true;
+      }
+      throw err;
+    } finally {
+      client.release(broken); // true destroys the client
     }
-    throw err;
-  } finally {
-    client.release(broken); // true destroys the client
-  }
+  });
 }
 
 /** Close the pool. Used by tests and on shutdown. */

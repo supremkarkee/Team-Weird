@@ -17,6 +17,10 @@ export const config = Object.freeze({
   databaseUrl: process.env.DATABASE_URL,
   sessionSecret: process.env.SESSION_SECRET,
   gatewayUrl: process.env.GATEWAY_URL,
+  // Payment factories validate these when payments are enabled. Do not require
+  // payment secrets to run unrelated features or the configuration-free imports.
+  gatewaySecret: process.env.GATEWAY_SECRET,
+  tokenEncryptionKey: process.env.TOKEN_ENCRYPTION_KEY,
   smtp: {
     host: process.env.SMTP_HOST,
     port: Number(process.env.SMTP_PORT ?? 1025),
