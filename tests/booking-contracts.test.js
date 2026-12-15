@@ -73,10 +73,6 @@ const cases = [
     () => bookings.flagForReassignment(id, undefined, { ...actor, role: 'TECH_ADMIN' }),
   ],
   [
-    'bookings.hasActiveBookingForVehicle',
-    (options) => bookings.hasActiveBookingForVehicle(id, options),
-  ],
-  [
     'bookings.hasActiveBookingsAffecting (day)',
     (options) => bookings.hasActiveBookingsAffecting({ day: '2027-01-04' }, options),
   ],
@@ -87,7 +83,10 @@ const cases = [
   [
     'bookings.hasActiveBookingsAffecting (hours)',
     (options) =>
-      bookings.hasActiveBookingsAffecting({ openingTime: '10:00', closingTime: '16:00' }, options),
+      bookings.hasActiveBookingsAffecting(
+        { openingTime: '09:00', closingTime: '17:00', operatingWeekdays: [1, 2, 3, 4, 5] },
+        options,
+      ),
   ],
   ['bookings.customerBlockers', (options) => bookings.customerBlockers(id, options)],
   ['payments.purgeTokensForCustomer', (options) => purgeTokensForCustomer(id, options)],
@@ -114,22 +113,3 @@ for (const [name, invoke] of cases) {
     assert.equal(queries, 0);
   });
 }
-
-test('T-22.1 / BR-43: agreed vehicle guard rejection aborts an archive transaction', async () => {
-  const events = [];
-  const db = { query: async () => events.push('query') };
-  // Model the caller's transaction boundary without loading the real pool.
-  async function archive() {
-    events.push('begin');
-    try {
-      const blocked = await bookings.hasActiveBookingForVehicle(id, { db });
-      if (!blocked) events.push('archive');
-      events.push('commit');
-    } catch (error) {
-      events.push('rollback');
-      throw error;
-    }
-  }
-  await assert.rejects(archive(), { code: 'ERR_NOT_IMPLEMENTED' });
-  assert.deepEqual(events, ['begin', 'rollback']);
-});

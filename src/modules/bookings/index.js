@@ -1,10 +1,12 @@
 /**
  * T-22.1 / #57: public booking contracts for other pairs.
- * These are stubs, not business-rule implementations. Valid calls reject with
- * ERR_NOT_IMPLEMENTED; consumers must propagate rejection, never treat it as
+ * The vehicle guard is implemented; the remaining functions are stubs that
+ * reject with ERR_NOT_IMPLEMENTED. Consumers must propagate rejection, never treat it as
  * an empty result or permission to archive, delete or reduce capacity.
  * Importing this module does not load configuration or open a database pool.
  */
+
+import * as repo from './repository.js';
 
 /**
  * Trusted identity from req.user, never from form data (NFR-SEC-01/02).
@@ -216,23 +218,24 @@ export async function flagForReassignment(technicianId, window, actor) {
  * @returns {Promise<boolean>} True if an active booking references this vehicle.
  */
 export async function hasActiveBookingForVehicle(vehicleId, { db }) {
-  // Preserve the existing T-93 argument check while replacing its false result.
+  // Preserve the existing T-93 argument check before querying (BR-43).
   if (typeof vehicleId !== 'string' || vehicleId.trim() === '') {
     throw new TypeError('vehicleId must be a non-empty string');
   }
-  void db;
-  notImplemented('hasActiveBookingForVehicle');
+  return repo.hasActiveForVehicle(vehicleId, db);
 }
 
 /**
  * BR-31 capacity-change guard (US-BK-17). Supply exactly one of these shapes:
  * { day } closes a garage-local YYYY-MM-DD day; { bayNumber } retires a bay;
- * { openingTime, closingTime } supplies proposed daily HH:mm opening hours.
- * For hours, true means an active booking would lie outside the proposed hours,
- * not merely that bookings exist. Uses BR-04/45, including unexpired holds.
+ * { openingTime, closingTime, operatingWeekdays } supplies proposed daily HH:mm
+ * hours and ISO weekdays (1 = Monday, 7 = Sunday). The real check must read
+ * booking times in garage_config.time_zone, and detect both bookings outside the
+ * proposed hours and bookings on a dropped weekday, not merely that bookings
+ * exist. Uses BR-04/45, including unexpired holds.
  * Caller checks and applies its change under the same BR-12 locks/transaction;
  * errors abort the change. A false result alone is not a concurrency guarantee.
- * @param {{day: string}|{bayNumber: number}|{openingTime: string, closingTime: string}} change Proposed capacity reduction.
+ * @param {{day: string}|{bayNumber: number}|{openingTime: string, closingTime: string, operatingWeekdays: number[]}} change Proposed capacity reduction.
  * @param {TransactionOptions} options Caller's locked capacity-change transaction.
  * @returns {Promise<boolean>} True if any active booking prevents the change.
  */
