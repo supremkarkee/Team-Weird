@@ -16,9 +16,11 @@ records and reconciliation queues. Bookings owns booking state and calls payment
 public `index.js`; operations and staff consume payment views through their own public
 interfaces. Raw card data never reaches this module and gateway tokens remain protected.
 
-No payments implementation or published `index.js` contract is present on `origin/main`.
-Implemented exports: none. Charge, refund, invoice and reconciliation signatures are proposed
-only until Pair 2 publishes them; do not invent contracts in this guide.
+T-22.1 (#57) publishes `purgeTokensForCustomer(customerId, { db })` in `index.js`
+for account deletion (US-ACC-03). It is a stub rejecting with
+`ERR_NOT_IMPLEMENTED`; callers must roll back rather than claim token removal.
+See its JSDoc and `docs/development/T-22.1-booking-contracts.md` for the contract.
+Charge, refund, invoice and reconciliation interfaces remain unpublished.
 
 ## Rules and testing
 

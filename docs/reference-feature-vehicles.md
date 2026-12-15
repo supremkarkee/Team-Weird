@@ -185,7 +185,7 @@ export async function getOwnedVehicle(ownerId, vehicleId, db) {
 export async function archiveVehicle(ownerId, vehicleId) {
   await withTransaction(async (db) => {
     const vehicle = await getOwnedVehicle(ownerId, vehicleId, db); // locks the vehicle row
-    if (await bookings.hasActiveBookingForVehicle(vehicle.id, db)) {
+    if (await bookings.hasActiveBookingForVehicle(vehicle.id, { db })) {
       throw new ConflictError('Cancel or complete this vehicle’s booking first.');
     }
     await repo.archive(vehicle.id, db);

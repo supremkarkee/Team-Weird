@@ -17,10 +17,18 @@ locks. Payments owns gateway transactions and invoices; vehicles owns vehicle re
 owns settings and capacity; staff owns role changes. Modules call these public `index.js`
 interfaces only.
 
-Issue #39 publishes `hasActiveBookingForVehicle(vehicleId, { db })` in bookings' index.js
-as a stub that returns false (T-93). T-22 and T-43 replace it with the real check before
-any booking can be created. Other booking exports are not yet published and must not be
-guessed.
+T-22.1 (#57) publishes public interfaces in `index.js`: `find`, `get`, `reassign`,
+`reschedule`, `cancelAsAdmin`, `markNoShow`, `flagForReassignment`,
+`hasActiveBookingForVehicle`, `hasActiveBookingsAffecting` and `customerBlockers`.
+Issue #39's `hasActiveBookingForVehicle(vehicleId, { db })` signature is preserved.
+Canonical signatures and result types are in `index.js`; usage and transaction
+requirements are in `docs/development/T-22.1-booking-contracts.md`.
+`hasActiveBookingForVehicle` is implemented through `repository.js` using BR-04
+and the database clock (BR-45); it uses the caller's vehicle-lock transaction.
+Other functions remain stubs rejecting with `ERR_NOT_IMPLEMENTED` until their
+implementation tasks. Consumers must propagate errors, never treat them as no
+active bookings. The BR-31 hours contract includes `operatingWeekdays` (ISO 1-7)
+and requires booking-time evaluation in `garage_config.time_zone` when implemented.
 
 ## Rules and testing
 
