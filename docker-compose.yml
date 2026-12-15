@@ -40,10 +40,10 @@ services:
       retries: 10
 
   gateway:
-    build: ./gateway # mock payment gateway
+    build: ./gateway # mock payment gateway (T-20, gateway/README.md)
     env_file: .env
-    expose:
-      - '4000' # reachable by the app only, not published
+    ports:
+      - '127.0.0.1:4000:4000' # the card page opens in the browser at http://pay.localhost:4000
 
   mail:
     image: axllent/mailpit # catches every email the app sends
