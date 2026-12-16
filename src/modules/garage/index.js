@@ -28,3 +28,6 @@ export {
   lockDays,
   lockBays,
 } from './service.js';
+
+// US-BK-17: Expose the garage settings router to the main application.
+export { router } from './routes.js';
