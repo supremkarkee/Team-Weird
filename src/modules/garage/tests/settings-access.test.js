@@ -1,10 +1,12 @@
 // T-23.1, US-BK-17, W-36
-// Verify portal and role restrictions for garage settings.
+// Verify garage settings access restrictions and configuration rendering.
 
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
+import { promisify } from 'node:util';
 import request from 'supertest';
+import { getSettings } from '../service.js';
 
 process.env.APP_BASE_URL = 'http://app.localhost';
 process.env.STAFF_BASE_URL = 'http://staff.localhost';
@@ -87,7 +89,7 @@ async function signedInAs(role, host) {
   return agent;
 }
 
-// T-23.1: Garage settings access-control test suite.
+// T-23.1: Garage settings access-control and rendering test suite.
 describe('T-23.1 Garage settings access control', () => {
   test('Customer portal does not expose garage settings', async () => {
     const agent = await signedInAs('CUSTOMER', APP);
@@ -143,5 +145,69 @@ describe('T-23.1 Garage settings access control', () => {
     assert.equal(rows[0].user_id, AUTH_FIXTURES.TECHNICIAN.id);
     assert.equal(rows[0].portal, 'STAFF');
     assert.ok(rows[0].request_id);
+  });
+
+  // US-BK-17: Verify that configuration values reach the rendered page.
+  test('US-BK-17: staff page displays the current garage settings', async () => {
+    const agent = await signedInAs('GARAGE_ADMIN', STAFF);
+
+    const { text } = await agent.get('/settings').set('Host', STAFF).expect(200);
+
+    const settings = await getSettings();
+
+    const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+    // Extract each configuration label and its displayed value.
+    const fields = new Map(
+      Array.from(text.matchAll(/<dt>([^<]+)<\/dt>\s*<dd>([^<]*)<\/dd>/g), (match) => [
+        match[1],
+        match[2].trim().replace(/\s+/g, ' '),
+      ]),
+    );
+
+    // Compare the displayed values against the current database configuration.
+    const expected = {
+      'Time zone': settings.timeZone,
+      'Operating days': settings.operatingWeekdays.map((day) => days[day - 1]).join(', '),
+      'Opening time': settings.openingTime,
+      'Closing time': settings.closingTime,
+      'Booking horizon': settings.horizonDays + ' days',
+      'Deposit percentage': settings.depositPercent + '%',
+      'Self-cancellation notice': settings.selfCancelMinutes + ' minutes',
+      'Maximum active bookings per customer': String(settings.maxActiveBookings),
+      'Maximum checkout holds per customer': String(settings.maxCheckoutHolds),
+      'No-show grace period': settings.noShowGraceMinutes + ' minutes',
+    };
+
+    for (const [label, value] of Object.entries(expected)) {
+      assert.equal(fields.get(label), value, label);
+    }
+  });
+
+  // W-36: Verify the presentation of bays, services and currency.
+  test('US-BK-17: W-36 renders bay numbers, service details and prices in pounds', async () => {
+    const render = promisify(app.render.bind(app));
+
+    // Controlled test data avoids relying on optional development seed records.
+    const html = await render('garage/views/settings.njk', {
+      settings: await getSettings(),
+      bays: [{ bayNumber: 7 }],
+      services: [
+        {
+          name: 'Test service',
+          description: 'Test description',
+          durationMinutes: 60,
+          pricePence: 6250,
+        },
+      ],
+    });
+
+    assert.match(html, /Total active bays: 1</);
+    assert.match(html, /Total active services: 1</);
+
+    // Verify the contents of the rendered table cells.
+    const cells = Array.from(html.matchAll(/<td>([^<]*)<\/td>/g), (match) => match[1].trim());
+
+    assert.deepEqual(cells, ['7', 'Test service', 'Test description', '60 minutes', '\u00a362.50']);
   });
 });
