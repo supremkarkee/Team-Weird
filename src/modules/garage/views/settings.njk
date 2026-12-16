@@ -2,6 +2,7 @@
 {% extends "layouts/staff.njk" %}
 
 {% from "partials/table.njk" import dataTable %}
+{% from "partials/errors.njk" import errorSummary %}
 
 {% block title %}Garage settings{% endblock %}
 
@@ -14,20 +15,21 @@
     service bays, available services and booking restrictions.
   </p>
 
-  {# CFG-01, CFG-02, CFG-04 and CFG-05: Operating schedule #}
+  {# ISO weekdays used by the garage service. #}
+  {% set weekdayNames = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday"
+  ] %}
+
+  {# CFG-01, CFG-02, CFG-04 and CFG-05: Current operating schedule. #}
   <section aria-labelledby="operating-hours-heading">
 
     <h2 id="operating-hours-heading">Operating hours</h2>
-
-    {% set weekdayNames = [
-      "Monday",
-      "Tuesday",
-      "Wednesday",
-      "Thursday",
-      "Friday",
-      "Saturday",
-      "Sunday"
-    ] %}
 
     <dl>
       <dt>Time zone</dt>
@@ -51,7 +53,142 @@
 
   </section>
 
-  {# Booking configuration and customer restrictions #}
+  {# US-BK-17: Operating schedule editor. #}
+  <section aria-labelledby="edit-hours-heading">
+
+    <h2 id="edit-hours-heading">Edit operating hours</h2>
+
+    <p>
+      Select the days on which the garage operates and specify
+      the daily opening and closing times.
+    </p>
+
+    <p id="schedule-guidance">
+      Opening and closing times must fall on the hour.
+      The garage must remain open for at least one hour.
+    </p>
+
+    {# Preserve submitted values when validation fails. #}
+    {% set schedule = values | default(settings) %}
+    {% set fieldErrors = errors | default({}) %}
+
+    {{ errorSummary(fieldErrors) }}
+
+    {# Enable submission when the protected POST handler is implemented. #}
+    {% if canSaveSchedule %}
+      <form method="post" action="/settings">
+        <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+    {% endif %}
+
+      <fieldset
+        id="field-operatingWeekdays"
+        {% if fieldErrors.operatingWeekdays %}
+          aria-describedby="operatingWeekdays-error"
+        {% endif %}
+      >
+
+        <legend>Operating days</legend>
+
+        {% if fieldErrors.operatingWeekdays %}
+          <p id="operatingWeekdays-error" class="field-error">
+            {{ fieldErrors.operatingWeekdays }}
+          </p>
+        {% endif %}
+
+        {% for dayName in weekdayNames %}
+
+          <div class="form-field">
+
+            <input
+              type="checkbox"
+              id="weekday-{{ loop.index }}"
+              name="operatingWeekdays"
+              value="{{ loop.index }}"
+              {% if loop.index in schedule.operatingWeekdays %}
+                checked
+              {% endif %}
+            >
+
+            <label for="weekday-{{ loop.index }}">
+              {{ dayName }}
+            </label>
+
+          </div>
+
+        {% endfor %}
+
+      </fieldset>
+
+      {# CFG-04 and CFG-06: Opening time on the hour. #}
+      <div class="form-field">
+
+        <label for="field-openingTime">
+          Opening time
+        </label>
+
+        <input
+          type="time"
+          id="field-openingTime"
+          name="openingTime"
+          value="{{ schedule.openingTime }}"
+          step="3600"
+          required
+          aria-describedby="schedule-guidance{% if fieldErrors.openingTime %} openingTime-error{% endif %}"
+          {% if fieldErrors.openingTime %}
+            aria-invalid="true"
+          {% endif %}
+        >
+
+        {% if fieldErrors.openingTime %}
+          <p id="openingTime-error" class="field-error">
+            {{ fieldErrors.openingTime }}
+          </p>
+        {% endif %}
+
+      </div>
+
+      {# CFG-05 and CFG-06: Closing time on the hour. #}
+      <div class="form-field">
+
+        <label for="field-closingTime">
+          Closing time
+        </label>
+
+        <input
+          type="time"
+          id="field-closingTime"
+          name="closingTime"
+          value="{{ schedule.closingTime }}"
+          step="3600"
+          required
+          aria-describedby="schedule-guidance{% if fieldErrors.closingTime %} closingTime-error{% endif %}"
+          {% if fieldErrors.closingTime %}
+            aria-invalid="true"
+          {% endif %}
+        >
+
+        {% if fieldErrors.closingTime %}
+          <p id="closingTime-error" class="field-error">
+            {{ fieldErrors.closingTime }}
+          </p>
+        {% endif %}
+
+      </div>
+
+      <button
+        type="submit"
+        {% if not canSaveSchedule %}disabled{% endif %}
+      >
+        Save operating hours
+      </button>
+
+    {% if canSaveSchedule %}
+      </form>
+    {% endif %}
+
+  </section>
+
+  {# Booking configuration and customer restrictions. #}
   <section aria-labelledby="booking-settings-heading">
 
     <h2 id="booking-settings-heading">Booking settings</h2>
@@ -78,7 +215,7 @@
 
   </section>
 
-  {# CFG-08: Active garage bays #}
+  {# CFG-08: Active garage bays. #}
   <section aria-labelledby="garage-bays-heading">
 
     <h2 id="garage-bays-heading">Garage bays</h2>
@@ -96,7 +233,7 @@
 
   </section>
 
-  {# US-BK-17: Currently available garage services #}
+  {# US-BK-17: Currently available garage services. #}
   <section aria-labelledby="garage-services-heading">
 
     <h2 id="garage-services-heading">Garage services</h2>
