@@ -1,11 +1,14 @@
 /**
  * T-22.1 / #57: public booking contracts for other pairs.
- * The vehicle guard is implemented; the remaining functions are stubs that
- * reject with ERR_NOT_IMPLEMENTED. Consumers must propagate rejection, never treat it as
- * an empty result or permission to archive, delete or reduce capacity.
+ * Implemented: hasActiveBookingForVehicle (T-22.1), hasActiveBookingsAffecting and
+ * customerBlockers (T-22.2). The remaining functions are stubs that reject with
+ * ERR_NOT_IMPLEMENTED until built (admin actions: T-94). Consumers must propagate
+ * rejection, never treat it as an empty result or permission to archive, delete or
+ * reduce capacity.
  * Importing this module does not load configuration or open a database pool.
  */
 
+import { isInTransaction } from '../../shared/transaction-context.js';
 import * as repo from './repository.js';
 
 /**
@@ -240,9 +243,37 @@ export async function hasActiveBookingForVehicle(vehicleId, { db }) {
  * @returns {Promise<boolean>} True if any active booking prevents the change.
  */
 export async function hasActiveBookingsAffecting(change, { db }) {
-  void change;
-  void db;
-  notImplemented('hasActiveBookingsAffecting');
+  requireTransaction(db, 'hasActiveBookingsAffecting');
+  if (typeof change !== 'object' || change === null || Array.isArray(change)) {
+    throw new TypeError('change must be one of { day }, { bayNumber } or the opening hours');
+  }
+  const keys = Object.keys(change).sort().join(',');
+  if (keys === 'day') {
+    if (!isIsoDate(change.day)) throw new TypeError('day must be a YYYY-MM-DD date');
+    return repo.hasAffectableOnDay(change.day, db);
+  }
+  if (keys === 'bayNumber') {
+    if (!Number.isInteger(change.bayNumber) || change.bayNumber <= 0) {
+      throw new TypeError('bayNumber must be a positive integer');
+    }
+    return repo.hasAffectableOnBay(change.bayNumber, db);
+  }
+  if (keys === 'closingTime,openingTime,operatingWeekdays') {
+    const { openingTime, closingTime, operatingWeekdays } = change;
+    if (!isTimeOfDay(openingTime) || !isTimeOfDay(closingTime) || closingTime <= openingTime) {
+      throw new TypeError('openingTime and closingTime must be HH:mm, closing after opening');
+    }
+    if (
+      !Array.isArray(operatingWeekdays) ||
+      operatingWeekdays.length === 0 ||
+      new Set(operatingWeekdays).size !== operatingWeekdays.length ||
+      !operatingWeekdays.every((d) => Number.isInteger(d) && d >= 1 && d <= 7)
+    ) {
+      throw new TypeError('operatingWeekdays must be distinct ISO weekdays, 1 (Monday) to 7');
+    }
+    return repo.hasAffectableOutsideHours({ openingTime, closingTime, operatingWeekdays }, db);
+  }
+  throw new TypeError('change must be exactly one of { day }, { bayNumber } or the opening hours');
 }
 
 /**
@@ -257,9 +288,33 @@ export async function hasActiveBookingsAffecting(change, { db }) {
  * @returns {Promise<{hasActiveBookings: boolean, hasOutstandingBalance: boolean}>} Independent reasons deletion is blocked.
  */
 export async function customerBlockers(customerId, { db }) {
-  void customerId;
-  void db;
-  notImplemented('customerBlockers');
+  requireTransaction(db, 'customerBlockers');
+  if (typeof customerId !== 'string' || !UUID.test(customerId)) {
+    throw new TypeError('customerId must be a UUID');
+  }
+  return repo.blockersForCustomer(customerId, db);
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isIsoDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function isTimeOfDay(value) {
+  return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
+
+/**
+ * These guards only mean something inside the caller's locked transaction: a
+ * "no" read outside it can be out of date before the change is applied (BR-12).
+ */
+function requireTransaction(db, name) {
+  if (!db || typeof db.query !== 'function' || !isInTransaction()) {
+    throw new TypeError(`bookings.${name} needs the client from withTransaction()`);
+  }
 }
 
 function notImplemented(name) {
