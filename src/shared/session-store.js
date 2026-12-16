@@ -154,9 +154,10 @@ function callbackPromise(callback, work) {
 export async function revokeSession(sessionId, { db = pool, secret, now = () => new Date() }) {
   const revokedAt = getNow(now);
   await db.query(
-    `UPDATE session
-     SET revoked_at = COALESCE(revoked_at, $2::timestamptz)
-     WHERE token_hash = $1`,
+    `INSERT INTO session (token_hash, data, portal, expires_at, revoked_at)
+     VALUES ($1, '{}'::jsonb, 'APP', $2::timestamptz, $2::timestamptz)
+     ON CONFLICT (token_hash) DO UPDATE
+     SET revoked_at = COALESCE(session.revoked_at, EXCLUDED.revoked_at)`,
     [sessionHash(sessionId, secret), revokedAt.toISOString()],
   );
 }
@@ -247,17 +248,30 @@ export class PostgresSessionStore extends Store {
       const data = sessionData(sess, createdAt);
       const userId = sessionUserId(sess);
       const { rowCount } = await this.db.query(
-        `INSERT INTO session (token_hash, user_id, data, portal, expires_at)
+        `INSERT INTO session AS current_session (token_hash, user_id, data, portal, expires_at)
          SELECT $1, $2::uuid, $3::jsonb, $4, $5::timestamptz
          WHERE $2::uuid IS NULL
             OR EXISTS (SELECT 1 FROM app_user WHERE id = $2::uuid AND status = 'ACTIVE')
          ON CONFLICT (token_hash) DO UPDATE
          SET user_id = EXCLUDED.user_id,
-             data = EXCLUDED.data,
+             data = jsonb_set(
+               EXCLUDED.data,
+               '{__sessionStore,createdAt}',
+               current_session.data #> '{__sessionStore,createdAt}',
+               true
+             ),
              portal = EXCLUDED.portal,
-             expires_at = EXCLUDED.expires_at
-         WHERE session.revoked_at IS NULL
-           AND session.expires_at > $6::timestamptz
+             expires_at = LEAST(
+               EXCLUDED.expires_at,
+               (current_session.data #>> '{__sessionStore,createdAt}')::timestamptz
+                 + CASE current_session.portal
+                     WHEN 'STAFF' THEN INTERVAL '8 hours'
+                     ELSE INTERVAL '12 hours'
+                   END
+             )
+         WHERE current_session.revoked_at IS NULL
+           AND current_session.expires_at > $6::timestamptz
+           AND current_session.data #>> '{__sessionStore,createdAt}' IS NOT NULL
            AND (EXCLUDED.user_id IS NULL OR EXISTS (
              SELECT 1 FROM app_user WHERE id = EXCLUDED.user_id AND status = 'ACTIVE'
            ))`,

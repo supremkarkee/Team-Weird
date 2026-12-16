@@ -17,6 +17,7 @@ const {
   SESSION_IDLE_TIMEOUTS_MS,
   hashSessionId,
   revokeAllSessionsForUser,
+  revokeSession,
 } = await import('../src/shared/session-store.js');
 
 const SECRET = 'store-test-secret';
@@ -43,6 +44,23 @@ class FakeDatabase {
 
     if (sql.includes('INSERT INTO security_event')) {
       this.securityEvents.push(values);
+      return { rowCount: 1 };
+    }
+
+    if (sql.includes("VALUES ($1, '{}'::jsonb, 'APP'")) {
+      const [tokenHash, revokedAt] = values;
+      const row = this.sessions.get(tokenHash);
+      if (row) {
+        row.revokedAt ??= revokedAt;
+      } else {
+        this.sessions.set(tokenHash, {
+          data: {},
+          expiresAt: revokedAt,
+          portal: 'APP',
+          revokedAt,
+          userId: null,
+        });
+      }
       return { rowCount: 1 };
     }
 
@@ -216,6 +234,19 @@ describe('PostgresSessionStore', () => {
     const oldSession = await callbackResult((done) => store.load(sessionId, done));
     await callbackResult((done) => store.destroy(sessionId, done));
     const saveError = await callbackError((done) => store.set(sessionId, oldSession, done));
+
+    assert.equal(saveError.code, 'SESSION_NOT_FOUND');
+    assert.equal(await callbackResult((done) => store.get(sessionId, done)), null);
+    assert.ok(db.sessions.get(hashSessionId(sessionId, SECRET)).revokedAt);
+  });
+
+  test('revocation before the first insert leaves a non-revivable tombstone', async () => {
+    const db = new FakeDatabase();
+    const store = new PostgresSessionStore({ db, secret: SECRET });
+    const sessionId = 'revoked-before-insert';
+
+    await revokeSession(sessionId, { db, secret: SECRET });
+    const saveError = await callbackError((done) => store.set(sessionId, sessionState(), done));
 
     assert.equal(saveError.code, 'SESSION_NOT_FOUND');
     assert.equal(await callbackResult((done) => store.get(sessionId, done)), null);
