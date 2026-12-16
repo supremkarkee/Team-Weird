@@ -16,9 +16,11 @@ operations. Bookings consumes its public `index.js` for availability, capacity a
 data; staff owns staff roles; operations owns operational dashboards. No module imports another
 module's repository or service directly.
 
-No garage implementation or published `index.js` contract is present on `origin/main`.
-Implemented exports: none. Configuration, service, bay, closure and unavailability signatures
-are pending Pair 3's agreed public interface and must not be guessed here.
+Implemented exports (T-24.1, #59), documented in `index.js`: `listActiveServices`, `getSettings`,
+`listActiveBays`, `listClosedDays`, `listUnavailability`, `lockDays` and `lockBays`. Call `lockDays`
+first, then `lockBays` if needed, inside the caller's transaction, then read availability with the
+same `db` (BR-12). Settings changes (T-23.1)
+and recording unavailability are not implemented yet.
 
 ## Rules and testing
 
