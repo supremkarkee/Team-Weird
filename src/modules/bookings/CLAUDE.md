@@ -23,12 +23,15 @@ T-22.1 (#57) publishes public interfaces in `index.js`: `find`, `get`, `reassign
 Issue #39's `hasActiveBookingForVehicle(vehicleId, { db })` signature is preserved.
 Canonical signatures and result types are in `index.js`; usage and transaction
 requirements are in `docs/development/T-22.1-booking-contracts.md`.
-`hasActiveBookingForVehicle` is implemented through `repository.js` using BR-04
-and the database clock (BR-45); it uses the caller's vehicle-lock transaction.
-Other functions remain stubs rejecting with `ERR_NOT_IMPLEMENTED` until their
-implementation tasks. Consumers must propagate errors, never treat them as no
-active bookings. The BR-31 hours contract includes `operatingWeekdays` (ISO 1-7)
-and requires booking-time evaluation in `garage_config.time_zone` when implemented.
+`hasActiveBookingForVehicle` (T-22.1), `hasActiveBookingsAffecting` and
+`customerBlockers` (T-22.2) are implemented through `repository.js` using BR-04
+and the database clock (BR-45). The last two must be called inside the caller's
+`withTransaction()`, after the caller's locks, and refuse otherwise.
+`hasActiveBookingsAffecting` counts only active bookings that have not yet ended,
+and reads booking times and weekdays (`operatingWeekdays`, ISO 1-7) in
+`garage_config.time_zone`. Other functions remain stubs rejecting with
+`ERR_NOT_IMPLEMENTED` until their implementation tasks. Consumers must propagate
+errors, never treat them as no active bookings.
 
 ## Rules and testing
 
