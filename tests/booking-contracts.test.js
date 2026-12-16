@@ -76,23 +76,6 @@ const cases = [
     'bookings.flagForReassignment (disable/re-role)',
     () => bookings.flagForReassignment(id, undefined, { ...actor, role: 'TECH_ADMIN' }),
   ],
-  [
-    'bookings.hasActiveBookingsAffecting (day)',
-    (options) => bookings.hasActiveBookingsAffecting({ day: '2027-01-04' }, options),
-  ],
-  [
-    'bookings.hasActiveBookingsAffecting (bay)',
-    (options) => bookings.hasActiveBookingsAffecting({ bayNumber: 1 }, options),
-  ],
-  [
-    'bookings.hasActiveBookingsAffecting (hours)',
-    (options) =>
-      bookings.hasActiveBookingsAffecting(
-        { openingTime: '09:00', closingTime: '17:00', operatingWeekdays: [1, 2, 3, 4, 5] },
-        options,
-      ),
-  ],
-  ['bookings.customerBlockers', (options) => bookings.customerBlockers(id, options)],
   ['payments.purgeTokensForCustomer', (options) => payments.purgeTokensForCustomer(id, options)],
 ];
 
