@@ -46,6 +46,36 @@ export function assertPence(value, { allowZero = false } = {}) {
 }
 
 /**
+ * BR-19: split a price into deposit and balance. The deposit is rounded half-up to the penny
+ * and the balance is what is left, so the two always add up to the price.
+ * Either part can be 0: use hasChargeableDeposit to check for that.
+ * @param {number} pricePence
+ * @param {number} depositPercent whole percent, 0 to 100 (CFG-11)
+ * @returns {{ depositPence: number, balancePence: number }}
+ */
+export function splitDeposit(pricePence, depositPercent) {
+  assertPence(pricePence);
+  if (!Number.isInteger(depositPercent) || depositPercent < 0 || depositPercent > 100) {
+    throw new RangeError('Deposit percent must be a whole number from 0 to 100');
+  }
+  // Adding 50 before dividing by 100 rounds half-up. Everything before the division is a whole number.
+  const depositPence = Math.floor((pricePence * depositPercent + 50) / 100);
+  return { depositPence, balancePence: pricePence - depositPence };
+}
+
+/**
+ * EC-26: true if 0p < deposit < price. The gateway cannot charge 0p, so a service whose
+ * deposit or balance rounds to 0p cannot be sold.
+ * @param {number} pricePence
+ * @param {number} depositPercent whole percent, 0 to 100 (CFG-11)
+ * @returns {boolean}
+ */
+export function hasChargeableDeposit(pricePence, depositPercent) {
+  const { depositPence, balancePence } = splitDeposit(pricePence, depositPercent);
+  return depositPence > 0 && balancePence > 0;
+}
+
+/**
  * Format pence as pounds: 120050 → "£1,200.50", 0 → "£0.00".
  * Registered as the Nunjucks filter `| pence`.
  * @param {number} value
