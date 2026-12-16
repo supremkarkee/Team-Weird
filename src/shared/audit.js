@@ -63,6 +63,18 @@ export const AUDIT_ENTITY_TYPES = Object.freeze([
   'TECHNICIAN_UNAVAILABILITY',
 ]);
 
+// Largest details value we store, in bytes of JSON.
+export const MAX_DETAILS_BYTES = 2048;
+
+// ERD Section 7: details holds "non-secret changed fields only".
+// Each field is a plain value or { from, to }. Nested objects and lists are refused.
+const plainValue = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+const detailsSchema = z
+  .record(z.string(), z.union([plainValue, z.strictObject({ from: plainValue, to: plainValue })]))
+  .refine((details) => Buffer.byteLength(JSON.stringify(details)) <= MAX_DETAILS_BYTES, {
+    message: `details must be at most ${MAX_DETAILS_BYTES} bytes`,
+  });
+
 // Validate audit events before writing to the database.
 const auditSchema = z.object({
   actorType: z.enum(['USER', 'SYSTEM']),
@@ -75,12 +87,15 @@ const auditSchema = z.object({
   toState: z.string().nullish(),
   reason: z.string().nullish(),
   requestId: z.string().uuid().nullish(),
+  details: detailsSchema.nullish(),
 });
 
 /**
  * Record an audit event in the append-only audit_event table.
  * Supply only non-sensitive audit information.
  * A transaction client can be supplied by the calling service.
+ * Changed fields go in the optional details, e.g. { pricePence: { from: 5000, to: 6000 } }.
+ * The caller must never put passwords, tokens, codes or card data in it.
  *
  * @param {object} event - Audit event information.
  * @param {object} [db=pool] - Database pool or transaction client.
@@ -97,8 +112,8 @@ export async function record(event, db = pool) {
     `INSERT INTO audit_event
       (actor_type, actor_user_id, actor_role_snapshot,
        action, entity_type, entity_id, from_state,
-       to_state, reason, request_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+       to_state, reason, request_id, details)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
     [
       data.actorType,
       data.actorUserId ?? null,
@@ -110,6 +125,7 @@ export async function record(event, db = pool) {
       data.toState ?? null,
       data.reason ?? null,
       data.requestId ?? null,
+      data.details ? JSON.stringify(data.details) : null,
     ],
   );
 }
