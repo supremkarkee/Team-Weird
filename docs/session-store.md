@@ -38,10 +38,24 @@ Exported interfaces:
 ## Testing and limitations
 
 `tests/session-store.test.js` covers hashing, approved state, callbacks, account
-status, portal cookies, timeout policy, rotation/revocation races, and database
-errors. `tests/session-store.integration.test.js` uses the real PostgreSQL schema
-when available. It skips only for local non-CI runs without PostgreSQL; GitHub
-Actions fails the test file if the PostgreSQL/schema probe fails.
+status, portal cookies, timeout policy, rotation/revocation races, database
+errors, and `ACCESS_DENIED` logging for copied cross-portal cookies.
+`tests/session-store.integration.test.js` uses the real PostgreSQL schema when
+available. It skips only for local non-CI runs without PostgreSQL; GitHub Actions
+fails the test file if the PostgreSQL/schema probe fails.
+
+Correction evidence from the CI failure investigation:
+
+- GitHub Actions run `49658039054` established that lint, production dependency
+  audit, and secret scanning passed while the database-backed auth tests failed
+  because their test setup overwrote `DATABASE_URL`.
+- The auth tests now preserve configured URLs, explicitly set development mode
+  before importing configuration, derive exact configured `Host` values, create
+  missing fictional fixture users, clean their session data, and close the pool.
+- The session-store cookie test now checks both permitted local HTTP development
+  behavior and secure-cookie behavior outside development. Local verification
+  passes 8 focused tests; the PostgreSQL integration test is skipped locally only
+  because PostgreSQL is not running.
 
 The implementation was produced with AI assistance and reviewed against
 `AGENTS.md`, `CONTRIBUTING.md`, the identity module instructions, ERD Section 1,

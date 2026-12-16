@@ -12,6 +12,7 @@ import { resolvePortal, requirePortal } from './shared/portal.js';
 import { createSecurityLog } from './shared/securityLog.js';
 import { pool } from './shared/db.js';
 import { PostgresSessionStore } from './shared/session-store.js';
+import { ForbiddenError } from './shared/errors.js';
 import { notFound, createErrorHandler } from './shared/errorHandler.js';
 // import { securityLog } from "./shared/securityLog.js";                // Do not remove
 import { formatPence } from './shared/money.js';
@@ -93,7 +94,7 @@ export function createApp({ db = pool, sessionNow = () => new Date() } = {}) {
       return req.session.destroy((err) => {
         if (err) return next(err);
         res.clearCookie('sid', { path: '/' });
-        return res.status(403).type('text').send('Forbidden');
+        return next(new ForbiddenError('cross_portal_session'));
       });
     }
     if (!req.session.portal) req.session.portal = req.portal;

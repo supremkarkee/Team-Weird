@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { after, describe, test } from 'node:test';
 import request from 'supertest';
 
-process.env.APP_BASE_URL ??= 'http://app.localhost';
-process.env.STAFF_BASE_URL ??= 'http://staff.localhost';
-process.env.DATABASE_URL ??= 'postgresql://localhost/garage_test';
-process.env.SESSION_SECRET ??= 'test-only-session-value';
-process.env.NODE_ENV ??= 'development';
+if (!process.env.APP_BASE_URL) process.env.APP_BASE_URL = 'http://app.localhost:3000';
+if (!process.env.STAFF_BASE_URL) process.env.STAFF_BASE_URL = 'http://staff.localhost:3000';
+if (!process.env.DATABASE_URL) process.env.DATABASE_URL = 'postgresql://localhost/garage_test';
+if (!process.env.SESSION_SECRET) process.env.SESSION_SECRET = 'test-only-session-value';
+process.env.NODE_ENV = 'development';
 process.env.DEV_SIGN_IN_ENABLED = 'true';
 
 const { createApp } = await import('../src/app.js');
@@ -22,6 +22,8 @@ const {
 const SECRET = 'store-test-secret';
 const CUSTOMER_ID = '00000000-0000-4000-8000-000000000001';
 const STAFF_ID = '00000000-0000-4000-8000-000000000002';
+const APP_HOST = new URL(process.env.APP_BASE_URL).host;
+const STAFF_HOST = new URL(process.env.STAFF_BASE_URL).host;
 
 after(() => closePool());
 
@@ -32,11 +34,17 @@ class FakeDatabase {
       [CUSTOMER_ID, 'ACTIVE'],
       [STAFF_ID, 'ACTIVE'],
     ]);
+    this.securityEvents = [];
     this.failure = undefined;
   }
 
   async query(sql, values) {
     if (this.failure) throw this.failure;
+
+    if (sql.includes('INSERT INTO security_event')) {
+      this.securityEvents.push(values);
+      return { rowCount: 1 };
+    }
 
     if (sql.includes('SELECT s.data, s.portal')) {
       const row = this.sessions.get(values[0]);
@@ -257,7 +265,7 @@ describe('PostgresSessionStore', () => {
     const db = new FakeDatabase();
     const app = createApp({ db, sessionNow: () => new Date('2026-12-15T10:00:00.000Z') });
 
-    const customer = await request(app).get('/').set('Host', 'app.localhost').expect(200);
+    const customer = await request(app).get('/').set('Host', APP_HOST).expect(200);
     const customerCookie = customer.headers['set-cookie']?.[0];
     assert.match(customerCookie, /^sid=/);
     assert.match(customerCookie, /HttpOnly/);
@@ -265,7 +273,7 @@ describe('PostgresSessionStore', () => {
     assert.doesNotMatch(customerCookie, /Domain=/i);
     assert.doesNotMatch(customerCookie, /Secure/);
 
-    const staff = await request(app).get('/').set('Host', 'staff.localhost').expect(200);
+    const staff = await request(app).get('/').set('Host', STAFF_HOST).expect(200);
     const staffCookie = staff.headers['set-cookie']?.[0];
     assert.match(staffCookie, /HttpOnly/);
     assert.match(staffCookie, /SameSite=Strict/);
@@ -273,8 +281,14 @@ describe('PostgresSessionStore', () => {
 
     await request(app)
       .get('/')
-      .set('Host', 'staff.localhost')
+      .set('Host', STAFF_HOST)
       .set('Cookie', customerCookie.split(';')[0])
       .expect(403);
+    assert.ok(db.securityEvents.some(([eventType]) => eventType === 'ACCESS_DENIED'));
+
+    process.env.NODE_ENV = 'test';
+    const secureApp = createApp({ db: new FakeDatabase() });
+    const secureResponse = await request(secureApp).get('/').set('Host', APP_HOST).expect(200);
+    assert.equal(secureResponse.headers['set-cookie'], undefined);
   });
 });
