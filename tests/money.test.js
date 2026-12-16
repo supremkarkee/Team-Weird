@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { poundsToPence, assertPence, formatPence, MAX_PENCE } from '../src/shared/money.js';
+import {
+  poundsToPence,
+  assertPence,
+  formatPence,
+  splitDeposit,
+  hasChargeableDeposit,
+  MAX_PENCE,
+} from '../src/shared/money.js';
 
 test('poundsToPence converts exactly', () => {
   assert.equal(poundsToPence('12.50'), 1250);
@@ -67,4 +74,58 @@ test('formatPence', () => {
   assert.equal(formatPence(MAX_PENCE), '£21,474,836.47');
   assert.throws(() => formatPence(-1), RangeError);
   assert.throws(() => formatPence(12.5), RangeError);
+});
+
+test('BR-19: the deposit is rounded half-up and the balance is the rest', () => {
+  for (const [price, percent, depositPence, balancePence] of [
+    [5000, 10, 500, 4500],
+    [7999, 10, 800, 7199], // EC-16: 799.9p
+    [5, 10, 1, 4], // exactly 0.5p rounds up
+    [4, 10, 0, 4], // 0.4p rounds down
+    [50, 99, 50, 0], // 49.5p rounds up to the whole price
+    [5000, 0, 0, 5000],
+    [5000, 100, 5000, 0],
+    [MAX_PENCE, 99, 2126008811, 21474836],
+  ]) {
+    assert.deepEqual(
+      splitDeposit(price, percent),
+      { depositPence, balancePence },
+      `${percent}% of ${price}p`,
+    );
+  }
+});
+
+test('BR-19: deposit and balance always add up to the price', () => {
+  for (let price = 1; price <= 300; price += 1) {
+    for (let percent = 0; percent <= 100; percent += 1) {
+      const { depositPence, balancePence } = splitDeposit(price, percent);
+      assert.equal(depositPence + balancePence, price);
+      assert.ok(depositPence >= 0 && balancePence >= 0);
+    }
+  }
+});
+
+test('BR-19: invalid prices and percentages are refused', () => {
+  for (const price of [0, -1, 1.5, '5000', null, MAX_PENCE + 1]) {
+    assert.throws(() => splitDeposit(price, 10), RangeError, String(price));
+  }
+  for (const percent of [-1, 101, 10.5, '10', null, undefined, NaN]) {
+    assert.throws(() => splitDeposit(5000, percent), RangeError, String(percent));
+  }
+});
+
+test('EC-26: a deposit or balance of 0p is not chargeable', () => {
+  for (const [price, percent, expected] of [
+    [5000, 10, true],
+    [4, 10, false], // deposit 0p
+    [5, 10, true], // deposit 1p
+    [50, 99, false], // balance 0p
+    [51, 99, true], // balance 1p
+    [5000, 0, false],
+    [5000, 100, false],
+    [1, 50, false], // 1p cannot be split into two payments
+    [2, 50, true],
+  ]) {
+    assert.equal(hasChargeableDeposit(price, percent), expected, `${percent}% of ${price}p`);
+  }
 });

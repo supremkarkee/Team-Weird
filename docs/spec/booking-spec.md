@@ -398,7 +398,8 @@ Add a row the moment you spot something while drawing, then carry on; triage it 
 
 | ID | Date | Found while | Finding | Home (BR / AC / TR / MS / deferred) | Done |
 | --- | --- | --- | --- | --- | --- |
-| EC-26 |  |  |  |  |  |
+| EC-26 | 16 Dec 2026 | Building T-23.1 garage settings | Rounding can make the deposit or the balance 0p, which the gateway cannot charge: 10% of 4p gives a 0p deposit, 99% of 50p gives a 0p balance. Agreed: for every active service, 0p < deposit < price, checked on any price or CFG-11 change. | BR-19, US-BK-17 |  |
+| EC-27 | 16 Dec 2026 | Building T-23.1 garage settings | W-36 has no URL in the spec. Agreed: /settings on the staff portal, GARAGE_ADMIN only, POST for actions. | US-BK-17 |  |
 
 ### Deferred to later iterations
 
