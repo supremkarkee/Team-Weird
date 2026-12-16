@@ -32,6 +32,17 @@ before(async () => {
     'Access-control tests must use the dedicated test database',
   );
 
+  // US-BK-17: Supply missing test settings without changing an existing configuration.
+  await query(
+    `INSERT INTO garage_config (
+       time_zone, operating_days, opening_time, closing_time,
+       horizon_days, deposit_percent, self_cancel_minutes,
+       max_active_bookings, max_checkout_holds, no_show_grace_minutes
+     )
+     VALUES ('Europe/London', 'MON-FRI', '09:00', '17:00', 60, 10, 120, 2, 1, 30)
+     ON CONFLICT (id) DO NOTHING`,
+  );
+
   const staffRoles = ['TECHNICIAN', 'GARAGE_ADMIN', 'TECH_ADMIN', 'SUPER_ADMIN'];
 
   for (const role of staffRoles) {
