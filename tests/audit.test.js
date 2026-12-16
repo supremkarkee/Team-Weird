@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ZodError } from 'zod';
-import { record } from '../src/shared/audit.js';
+import { MAX_DETAILS_BYTES, record } from '../src/shared/audit.js';
 
 // Simulated database for unit testing.
 function createMockDb() {
@@ -49,6 +49,7 @@ test('T-12: records a valid audit event', async () => {
     validEvent.toState,
     validEvent.reason,
     validEvent.requestId,
+    null, // no details given
   ]);
 });
 
@@ -103,8 +104,8 @@ test('T-12: uses parameterised SQL queries', async () => {
   const { sql, values } = db.calls[0];
 
   assert.match(sql, /\$1\b/);
-  assert.match(sql, /\$10\b/);
-  assert.equal(values.length, 10);
+  assert.match(sql, /\$11\b/);
+  assert.equal(values.length, 11);
   assert.equal(sql.includes(validEvent.reason), false);
   assert.equal(values.includes(validEvent.reason), true);
 });
@@ -149,4 +150,60 @@ test('T-12: propagates database failures', async () => {
   };
 
   await assert.rejects(record(validEvent, db), /Database unavailable/);
+});
+
+// Fictional settings change for testing details (ERD Section 7).
+const settingsEvent = {
+  actorType: 'USER',
+  actorUserId: validEvent.actorUserId,
+  actorRoleSnapshot: 'GARAGE_ADMIN',
+  action: 'CONFIG_CHANGED',
+  entityType: 'GARAGE_CONFIG',
+};
+
+test('ERD 7: stores changed fields in details as JSON text', async () => {
+  const db = createMockDb();
+  const details = { depositPercent: { from: 10, to: 15 }, note: 'Agreed', active: true };
+
+  await record({ ...settingsEvent, details }, db);
+
+  const { sql, values } = db.calls[0];
+  assert.match(sql, /request_id, details\)/);
+  assert.equal(values[10], JSON.stringify(details));
+});
+
+test('ERD 7: refuses details that are not plain values or from/to pairs', async () => {
+  const db = createMockDb();
+  const invalid = [
+    'text',
+    ['list'],
+    { body: { email: 'a@example.test', password: 'fictional-password' } },
+    { price: { from: 1, to: 2, token: 'fictional-token' } },
+    { price: { from: { nested: 1 }, to: 2 } },
+    { price: Number.NaN },
+  ];
+
+  for (const details of invalid) {
+    await assert.rejects(record({ ...settingsEvent, details }, db), ZodError);
+  }
+
+  assert.equal(db.calls.length, 0);
+});
+
+test('ERD 7: accepts details at the size cap and refuses one byte more', async () => {
+  const db = createMockDb();
+  const room = MAX_DETAILS_BYTES - JSON.stringify({ note: '' }).length;
+
+  await record({ ...settingsEvent, details: { note: 'a'.repeat(room) } }, db);
+  await assert.rejects(
+    record({ ...settingsEvent, details: { note: 'a'.repeat(room + 1) } }, db),
+    ZodError,
+  );
+  // The cap counts bytes, not characters: each pound sign is two bytes.
+  await assert.rejects(
+    record({ ...settingsEvent, details: { note: '£'.repeat(room - 1) } }, db),
+    ZodError,
+  );
+
+  assert.equal(db.calls.length, 1);
 });
