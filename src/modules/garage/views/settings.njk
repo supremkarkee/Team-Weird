@@ -1,9 +1,131 @@
-{# W-36: Garage settings — US-BK-17 #}
+{# W-36: Garage settings - US-BK-17 #}
 {% extends "layouts/staff.njk" %}
+
+{% from "partials/table.njk" import dataTable %}
 
 {% block title %}Garage settings{% endblock %}
 
 {% block content %}
+
   <h1>Garage settings</h1>
-  <p>Manage garage configuration, services, bays and operating hours.</p>
+
+  <p>
+    View the current garage configuration, operating hours,
+    service bays, available services and booking restrictions.
+  </p>
+
+  {# CFG-01, CFG-02, CFG-04 and CFG-05: Operating schedule #}
+  <section aria-labelledby="operating-hours-heading">
+
+    <h2 id="operating-hours-heading">Operating hours</h2>
+
+    {% set weekdayNames = [
+      "Monday",
+      "Tuesday",
+      "Wednesday",
+      "Thursday",
+      "Friday",
+      "Saturday",
+      "Sunday"
+    ] %}
+
+    <dl>
+      <dt>Time zone</dt>
+      <dd>{{ settings.timeZone }}</dd>
+
+      <dt>Operating days</dt>
+      <dd>
+        {% for day in settings.operatingWeekdays %}
+          {{ weekdayNames[day - 1] }}{% if not loop.last %}, {% endif %}
+        {% else %}
+          No operating days configured.
+        {% endfor %}
+      </dd>
+
+      <dt>Opening time</dt>
+      <dd>{{ settings.openingTime }}</dd>
+
+      <dt>Closing time</dt>
+      <dd>{{ settings.closingTime }}</dd>
+    </dl>
+
+  </section>
+
+  {# Booking configuration and customer restrictions #}
+  <section aria-labelledby="booking-settings-heading">
+
+    <h2 id="booking-settings-heading">Booking settings</h2>
+
+    <dl>
+      <dt>Booking horizon</dt>
+      <dd>{{ settings.horizonDays }} days</dd>
+
+      <dt>Deposit percentage</dt>
+      <dd>{{ settings.depositPercent }}%</dd>
+
+      <dt>Self-cancellation notice</dt>
+      <dd>{{ settings.selfCancelMinutes }} minutes</dd>
+
+      <dt>Maximum active bookings per customer</dt>
+      <dd>{{ settings.maxActiveBookings }}</dd>
+
+      <dt>Maximum checkout holds per customer</dt>
+      <dd>{{ settings.maxCheckoutHolds }}</dd>
+
+      <dt>No-show grace period</dt>
+      <dd>{{ settings.noShowGraceMinutes }} minutes</dd>
+    </dl>
+
+  </section>
+
+  {# CFG-08: Active garage bays #}
+  <section aria-labelledby="garage-bays-heading">
+
+    <h2 id="garage-bays-heading">Garage bays</h2>
+
+    <p>Total active bays: {{ bays | length }}</p>
+
+    {{ dataTable(
+      "Active garage bays",
+      [
+        { "key": "bayNumber", "label": "Bay number" }
+      ],
+      bays,
+      "No active garage bays are configured."
+    ) }}
+
+  </section>
+
+  {# US-BK-17: Currently available garage services #}
+  <section aria-labelledby="garage-services-heading">
+
+    <h2 id="garage-services-heading">Garage services</h2>
+
+    <p>Total active services: {{ services | length }}</p>
+
+    {% set serviceRows = [] %}
+
+    {% for service in services %}
+      {% set ignored = serviceRows.push({
+        "name": service.name,
+        "description": service.description or "No description available",
+        "duration": service.durationMinutes ~ " minutes",
+        "price": service.pricePence | pence
+      }) %}
+    {% endfor %}
+
+    {{ dataTable(
+      "Active garage services",
+      [
+        { "key": "name", "label": "Service name" },
+        { "key": "description", "label": "Description" },
+        { "key": "duration", "label": "Duration" },
+        { "key": "price", "label": "Price" }
+      ],
+      serviceRows,
+      "No active garage services are configured."
+    ) }}
+
+  </section>
+
 {% endblock %}
