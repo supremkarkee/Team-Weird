@@ -126,3 +126,15 @@ export async function lockDays(days, db) {
     [days],
   );
 }
+
+/** Lock the bay rows, lowest number first (BR-12). Returns the numbers that exist. */
+export async function lockBays(bayNumbers, db) {
+  const { rows } = await db.query(
+    `SELECT bay_number FROM bay
+     WHERE bay_number = ANY ($1::int[])
+     ORDER BY bay_number
+     FOR UPDATE`,
+    [bayNumbers],
+  );
+  return rows.map((r) => r.bay_number);
+}

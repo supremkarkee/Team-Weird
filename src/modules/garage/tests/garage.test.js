@@ -1,27 +1,39 @@
 // T-24.1 / #59. Real PostgreSQL tests, only ever against the garage_test database.
-// Read tests roll back. Lock tests must commit, so they delete their own 2099 dates.
+// Read tests roll back. Lock tests must commit, so they delete their own 2099 dates and bays.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pool, withTransaction, closePool } from '../../../shared/db.js';
+import { NotFoundError } from '../../../shared/errors.js';
 import * as garage from '../index.js';
 
 const LOCK_DAYS = ['2099-03-10', '2099-03-11', '2099-03-12'];
+const LOCK_BAYS = [24011, 24012];
 
 async function deleteLockDays() {
   await pool.query('DELETE FROM calendar_day WHERE day = ANY ($1::date[])', [LOCK_DAYS]);
+}
+
+async function deleteLockBays() {
+  await pool.query('DELETE FROM bay WHERE bay_number = ANY ($1::int[])', [LOCK_BAYS]);
 }
 
 before(async () => {
   const { rows } = await pool.query('SELECT current_database() AS name');
   assert.equal(rows[0].name, 'garage_test', 'These tests need the garage_test database');
   await deleteLockDays();
+  await deleteLockBays();
+  // Retired, so no other test file can see them as free bays.
+  await pool.query('INSERT INTO bay (bay_number, is_active) SELECT unnest($1::int[]), false', [
+    LOCK_BAYS,
+  ]);
 });
 
 after(async () => {
   try {
     await deleteLockDays();
+    await deleteLockBays();
   } finally {
     await closePool();
   }
@@ -81,7 +93,7 @@ test('T-24.1: settings are returned with HH:MM times', async () => {
     );
     assert.deepEqual(await garage.getSettings({ db }), {
       timeZone: 'Europe/London',
-      operatingDays: 'MON-FRI',
+      operatingWeekdays: [1, 2, 3, 4, 5],
       openingTime: '09:00',
       closingTime: '17:00',
       horizonDays: 60,
@@ -92,6 +104,36 @@ test('T-24.1: settings are returned with HH:MM times', async () => {
       noShowGraceMinutes: 30,
     });
   });
+});
+
+test('T-24.1 / CFG-02: operating days become ISO weekdays, and unreadable text is an error', async () => {
+  // Only the settings query runs, so a fake connection is enough.
+  const settingsFor = (text) =>
+    garage.getSettings({ db: { query: async () => ({ rows: [{ operating_days: text }] }) } });
+
+  for (const [text, expected] of [
+    ['MON-FRI', [1, 2, 3, 4, 5]],
+    ['MON-SUN', [1, 2, 3, 4, 5, 6, 7]],
+    ['SAT', [6]],
+    ['MON,WED-FRI,SUN', [1, 3, 4, 5, 7]],
+  ]) {
+    assert.deepEqual((await settingsFor(text)).operatingWeekdays, expected, text);
+  }
+  for (const text of [
+    '',
+    'mon-fri',
+    'MON - FRI',
+    'MON-',
+    'MON-WED-FRI',
+    'FRI-MON',
+    'MON,MON',
+    'MON-WED,TUE',
+    'TUE,MON',
+    'MON,',
+    'FUN',
+  ]) {
+    await assert.rejects(settingsFor(text), /operating_days cannot be read/, text);
+  }
 });
 
 test('T-24.1: missing settings are an error, not an empty result', async () => {
@@ -170,6 +212,9 @@ test('T-24.1: invalid dates and times are refused', async () => {
     for (const bad of [undefined, [], ['tomorrow'], ['2099-02-30'], [new Date()]]) {
       await assert.rejects(garage.lockDays(bad, { db }), TypeError);
     }
+    for (const bad of [undefined, [], ['1'], [0], [1.5], [null]]) {
+      await assert.rejects(garage.lockBays(bad, { db }), TypeError);
+    }
   });
 });
 
@@ -187,6 +232,10 @@ test('T-24.1: database failures reach the caller', async () => {
     withTransaction(() => garage.lockDays(['2099-06-15'], { db })),
     sameError,
   );
+  await assert.rejects(
+    withTransaction(() => garage.lockBays([1], { db })),
+    sameError,
+  );
 });
 
 test('T-24.1 / BR-12: lockDays refuses to run without a transaction', async () => {
@@ -195,6 +244,21 @@ test('T-24.1 / BR-12: lockDays refuses to run without a transaction', async () =
     withTransaction(() => garage.lockDays(['2099-06-15'])),
     TypeError,
   );
+});
+
+test('T-24.1 / BR-12: lockBays refuses to run without a transaction', async () => {
+  await assert.rejects(garage.lockBays(LOCK_BAYS, { db: pool }), TypeError);
+  await assert.rejects(
+    withTransaction(() => garage.lockBays(LOCK_BAYS)),
+    TypeError,
+  );
+});
+
+test('T-24.1 / BR-12: lockBays refuses an unknown bay', async () => {
+  await rolledBack(async (db) => {
+    await garage.lockBays([LOCK_BAYS[0], LOCK_BAYS[0]], { db }); // a repeat is not an unknown bay
+    await assert.rejects(garage.lockBays([LOCK_BAYS[0], 24099], { db }), NotFoundError);
+  });
 });
 
 test('T-24.1 / BR-12: lockDays creates missing days once and keeps existing closures', async () => {
@@ -228,15 +292,15 @@ async function isBlocked(pid) {
   return false;
 }
 
-/** Two bookings lock the same days. Returns the order in which things happened. */
-async function race(firstDays, secondDays) {
+/** Two bookings lock the same days or bays. Returns the order in which things happened. */
+async function race(firstRows, secondRows, lock = garage.lockDays) {
   const events = [];
   const firstHasLock = Promise.withResolvers();
   const letFirstFinish = Promise.withResolvers();
   const secondPid = Promise.withResolvers();
 
   const first = withTransaction(async (db) => {
-    await garage.lockDays(firstDays, { db });
+    await lock(firstRows, { db });
     events.push('first locked');
     firstHasLock.resolve();
     await letFirstFinish.promise;
@@ -247,7 +311,7 @@ async function race(firstDays, secondDays) {
   const second = withTransaction(async (db) => {
     const { rows } = await db.query('SELECT pg_backend_pid() AS pid');
     secondPid.resolve(rows[0].pid);
-    await garage.lockDays(secondDays, { db });
+    await lock(secondRows, { db });
     events.push('second locked');
   });
 
@@ -295,6 +359,30 @@ test('T-24.1 / BR-12: days are locked earliest first, whatever order they are gi
     // The waiter is stuck on the early day, so it must not be holding the late one.
     // NOWAIT fails at once if it is.
     await db.query('SELECT day FROM calendar_day WHERE day = $1 FOR UPDATE NOWAIT', [late]);
+  });
+  await waiter;
+});
+
+test('T-24.1 / BR-12: a second booking waits for the same bay', async () => {
+  const bay = [LOCK_BAYS[0]];
+  assert.deepEqual(await race(bay, bay, garage.lockBays), ONE_AT_A_TIME);
+});
+
+test('T-24.1 / BR-12: bays are locked lowest first, whatever order they are given in', async () => {
+  const [low, high] = LOCK_BAYS;
+  const waiterPid = Promise.withResolvers();
+  let waiter;
+
+  await withTransaction(async (db) => {
+    await garage.lockBays([low], { db });
+    waiter = withTransaction(async (waiterDb) => {
+      const { rows } = await waiterDb.query('SELECT pg_backend_pid() AS pid');
+      waiterPid.resolve(rows[0].pid);
+      await garage.lockBays([high, low], { db: waiterDb });
+    });
+    assert.equal(await isBlocked(await waiterPid.promise), true);
+    // As above: the waiter must not be holding the high bay yet.
+    await db.query('SELECT bay_number FROM bay WHERE bay_number = $1 FOR UPDATE NOWAIT', [high]);
   });
   await waiter;
 });
