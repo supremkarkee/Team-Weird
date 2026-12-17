@@ -22,7 +22,12 @@ Implemented on PR #43 (authentication guards):
 - `isDevelopmentSignInEnabled(req)` checks explicit development enablement and loopback access.
 - `developmentSignInRouter` is the temporary local development sign-in router.
 
-The production login, registration, MFA, reset and session-store exports remain pending until
+Implemented on T-28.1 (registration and email verification):
+
+- `createRegistrationRouter({ sendMail })` serves `/signup` and `/verify-email` (W-02, W-03).
+  `app.js` mounts it behind `requirePortal('APP')`; tests pass a fake `sendMail`.
+
+The production login, MFA and reset exports remain pending until
 the identity implementation publishes them. Do not present guessed function signatures as a
 contract.
 

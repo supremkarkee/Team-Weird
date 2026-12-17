@@ -17,10 +17,16 @@ import { notFound, createErrorHandler } from './shared/errorHandler.js';
 // import { securityLog } from "./shared/securityLog.js";                // Do not remove
 import { formatPence } from './shared/money.js';
 import { router as vehiclesRouter } from './modules/vehicles/index.js';
+import { createRegistrationRouter } from './modules/identity/index.js';
+import { sendMail as defaultSendMail } from './shared/mail.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-export function createApp({ db = pool, sessionNow = () => new Date() } = {}) {
+export function createApp({
+  db = pool,
+  sessionNow = () => new Date(),
+  sendMail = defaultSendMail,
+} = {}) {
   const app = express();
   const sessionStore = new PostgresSessionStore({
     db,
@@ -123,6 +129,10 @@ export function createApp({ db = pool, sessionNow = () => new Date() } = {}) {
   // Temporary, explicitly enabled local-development sign-in stub for the
   // walking skeleton. It is protected by the CSRF middleware above.
   app.use('/__dev/sign-in', developmentSignInRouter);
+
+  // US-AUTH-01: public registration and email verification (W-02, W-03), customer portal only
+  app.use(['/signup', '/verify-email'], requirePortal('APP'));
+  app.use(createRegistrationRouter({ sendMail }));
 
   // US-VEH-01 to 03: customer portal only (NFR-SEC-01); the router itself requires CUSTOMER
   app.use('/vehicles', requirePortal('APP'), vehiclesRouter);
