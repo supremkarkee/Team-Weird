@@ -1,35 +1,42 @@
 // T-23.1, US-BK-17, W-36
-// Garage administrator settings and closure management routes.
+// Garage administrator settings, closures and bay management.
 
 import { Router } from 'express';
 import { z } from 'zod';
 
-import { ConflictError, ValidationError } from '../../shared/errors.js';
+import { ConflictError, ValidationError, NotFoundError } from '../../shared/errors.js';
 
 import { consumeFlash, setFlash } from '../../shared/flash.js';
 
-import { getSettings, listActiveBays, listActiveServices, listClosedDays } from './service.js';
+import { getSettings, listActiveServices, listClosedDays } from './service.js';
+
+import { listManagedBays, retireBay, reactivateBay } from './bay-service.js';
 
 export const router = Router();
 
 // app.js applies the staff portal, GARAGE_ADMIN and CSRF guards.
 
 // Only recognised settings operations may be submitted.
-// Existing schedule forms do not supply an action field.
-const actionSchema = z.enum(['schedule', 'close', 'reopen']).default('schedule');
+const actionSchema = z
+  .enum(['schedule', 'close', 'reopen', 'retireBay', 'reactivateBay'])
+  .default('schedule');
 
-// Retrieve the configuration and closure records for W-36.
-async function renderSettings(res, extra = {}) {
-  const [settings, bays, services, closures] = await Promise.all([
+// Retrieve the complete garage configuration for W-36.
+async function renderSettings(req, res, extra = {}) {
+  const [settings, managedBays, services, closures] = await Promise.all([
     getSettings(),
-    listActiveBays(),
+    listManagedBays(req.user),
     listActiveServices(),
     listClosedDays('0001-01-01', '9999-12-31'),
   ]);
 
+  // CFG-08: Capacity is determined by active physical bays.
+  const bays = managedBays.filter((bay) => bay.isActive);
+
   return res.render('garage/views/settings-page.njk', {
     settings,
     bays,
+    managedBays,
     services,
     closures,
     ...extra,
@@ -55,9 +62,9 @@ function formValues(body) {
 }
 
 // GET /settings
-// Display the current configuration and one-time notifications.
+// Display the configuration and one-time notifications.
 router.get('/', async (req, res) => {
-  await renderSettings(res, {
+  return renderSettings(req, res, {
     messages: consumeFlash(req),
   });
 });
@@ -71,7 +78,6 @@ async function saveClosure(req, res, action) {
   const update = closing ? closeDay : reopenDay;
 
   try {
-    // Administrator identity and request ID come from middleware.
     const changed = await update(req.user, req.body, req.id);
 
     const success = closing ? 'Garage closure saved.' : 'Garage date reopened.';
@@ -80,16 +86,13 @@ async function saveClosure(req, res, action) {
 
     setFlash(req, 'success', changed ? success : unchanged);
 
-    // Post/Redirect/Get prevents duplicate form submissions.
     return res.redirect(303, '/settings');
   } catch (err) {
-    // Unexpected errors are processed by shared error middleware.
     if (!(err instanceof ValidationError || err instanceof ConflictError)) {
       throw err;
     }
 
-    // BR-31: Explain rejected changes without exposing internal errors.
-    return renderSettings(res.status(err.status), {
+    return renderSettings(req, res.status(err.status), {
       closureValues: {
         day: text(req.body.day),
         closureReason: text(req.body.closureReason),
@@ -103,8 +106,55 @@ async function saveClosure(req, res, action) {
   }
 }
 
+// CFG-08: Process physical bay retirement and reactivation.
+async function saveBay(req, res, action) {
+  const retiring = action === 'retireBay';
+
+  const update = retiring ? retireBay : reactivateBay;
+
+  try {
+    // Obtain the administrator identity from the authenticated
+    // session and the request identifier from middleware.
+    const changed = await update(req.user, req.body, req.id);
+
+    const success = retiring ? 'Garage bay retired.' : 'Garage bay reactivated.';
+
+    const unchanged = retiring
+      ? 'This garage bay is already retired.'
+      : 'This garage bay is already active.';
+
+    setFlash(req, 'success', changed ? success : unchanged);
+
+    // Post/Redirect/Get prevents accidental resubmission.
+    return res.redirect(303, '/settings');
+  } catch (err) {
+    if (!(
+      err instanceof ValidationError ||
+      err instanceof ConflictError ||
+      err instanceof NotFoundError
+    )) {
+      throw err;
+    }
+
+    let bayError = 'Select a valid garage bay.';
+
+    // BR-31: Existing active bookings must remain protected.
+    if (err instanceof ConflictError) {
+      bayError = 'This bay cannot be retired because an active booking depends on it.';
+    }
+
+    if (err instanceof NotFoundError) {
+      bayError = 'The selected garage bay does not exist.';
+    }
+
+    return renderSettings(req, res.status(err.status), {
+      bayError,
+    });
+  }
+}
+
 // POST /settings
-// Process operating hours, closure and reopening submissions.
+// Process operating hours, closure and bay submissions.
 router.post('/', async (req, res) => {
   const action = actionSchema.safeParse(req.body?.action);
 
@@ -113,9 +163,14 @@ router.post('/', async (req, res) => {
     return res.sendStatus(400);
   }
 
-  // Send closure operations to the closure service.
-  if (action.data !== 'schedule') {
+  // CFG-03: Garage closure operations.
+  if (action.data === 'close' || action.data === 'reopen') {
     return saveClosure(req, res, action.data);
+  }
+
+  // CFG-08: Physical bay operations.
+  if (action.data === 'retireBay' || action.data === 'reactivateBay') {
+    return saveBay(req, res, action.data);
   }
 
   // Existing operating schedule functionality.
@@ -142,7 +197,7 @@ router.post('/', async (req, res) => {
               'Schedule not saved. Check for active bookings and refresh the current hours before retrying.',
           };
 
-    return renderSettings(res.status(err.status), {
+    return renderSettings(req, res.status(err.status), {
       values: formValues(req.body),
       ...feedback,
     });

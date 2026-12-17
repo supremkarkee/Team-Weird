@@ -11,12 +11,12 @@
 
   <h1>Garage settings</h1>
 
-  {# Display one-time notifications following successful submissions. #}
+  {# Display one-time notifications. #}
   {% for item in messages | default([]) %}
     {{ flashMessage(item.message) }}
   {% endfor %}
 
-  {# BR-31: Display a safe message when a schedule change is refused. #}
+  {# BR-31: Operating schedule conflict feedback. #}
   {% if conflict %}
     <div class="error-summary" role="alert">
       <h2>Operating hours could not be updated</h2>
@@ -29,7 +29,6 @@
     service bays, available services and booking restrictions.
   </p>
 
-  {# ISO weekdays used by the garage service. #}
   {% set weekdayNames = [
     "Monday",
     "Tuesday",
@@ -40,7 +39,7 @@
     "Sunday"
   ] %}
 
-  {# CFG-01, CFG-02, CFG-04 and CFG-05: Current operating schedule. #}
+  {# Current operating schedule. #}
   <section aria-labelledby="operating-hours-heading">
 
     <h2 id="operating-hours-heading">Operating hours</h2>
@@ -67,7 +66,7 @@
 
   </section>
 
-  {# US-BK-17: Operating schedule editor. #}
+  {# Operating schedule editor. #}
   <section aria-labelledby="edit-hours-heading">
 
     <h2 id="edit-hours-heading">Edit operating hours</h2>
@@ -87,7 +86,6 @@
       will be refused.
     </p>
 
-    {# Preserve submitted values when validation fails. #}
     {% set schedule = values | default(settings) %}
     {% set fieldErrors = errors | default({}) %}
 
@@ -95,7 +93,6 @@
 
     <form method="post" action="/settings">
 
-      {# NFR-SEC-08: Synchroniser CSRF token. #}
       <input
         type="hidden"
         name="_csrf"
@@ -141,7 +138,6 @@
 
       </fieldset>
 
-      {# CFG-04 and CFG-06: Opening time on the hour. #}
       <div class="form-field">
 
         <label for="field-openingTime">
@@ -169,7 +165,6 @@
 
       </div>
 
-      {# CFG-05 and CFG-06: Closing time on the hour. #}
       <div class="form-field">
 
         <label for="field-closingTime">
@@ -232,21 +227,148 @@
 
   </section>
 
-  {# CFG-08: Active garage bays. #}
+  {# CFG-08: Physical garage bay management. #}
   <section aria-labelledby="garage-bays-heading">
 
     <h2 id="garage-bays-heading">Garage bays</h2>
 
     <p>Total active bays: {{ bays | length }}</p>
 
-    {{ dataTable(
-      "Active garage bays",
-      [
-        { "key": "bayNumber", "label": "Bay number" }
-      ],
-      bays,
-      "No active garage bays are configured."
-    ) }}
+    {% if managedBays is defined %}
+
+      <p>
+        Retire a bay when it is unavailable for new bookings.
+        Reactivate it when it is ready for use again.
+      </p>
+
+      <p>
+        A bay cannot be retired while an existing active
+        booking depends on it.
+      </p>
+
+      {# BR-31: Display rejected bay changes. #}
+      {% if bayError %}
+
+        <div class="error-summary" role="alert">
+
+          <h3>Garage bay could not be updated</h3>
+
+          <p>{{ bayError }}</p>
+
+        </div>
+
+      {% endif %}
+
+      {% if managedBays | length %}
+
+        <table>
+
+          <caption>Garage bay management</caption>
+
+          <thead>
+            <tr>
+              <th scope="col">Bay number</th>
+              <th scope="col">Status</th>
+              <th scope="col">Action</th>
+            </tr>
+          </thead>
+
+          <tbody>
+
+            {% for bay in managedBays %}
+
+              <tr>
+
+                <td>{{ bay.bayNumber }}</td>
+
+                <td>
+                  {% if bay.isActive %}
+                    Active
+                  {% else %}
+                    Retired
+                  {% endif %}
+                </td>
+
+                <td>
+
+                  <form method="post" action="/settings">
+
+                    {# NFR-SEC-08: CSRF protection. #}
+                    <input
+                      type="hidden"
+                      name="_csrf"
+                      value="{{ csrfToken }}"
+                    >
+
+                    <input
+                      type="hidden"
+                      name="bayNumber"
+                      value="{{ bay.bayNumber }}"
+                    >
+
+                    {% if bay.isActive %}
+
+                      <input
+                        type="hidden"
+                        name="action"
+                        value="retireBay"
+                      >
+
+                      <button
+                        type="submit"
+                        aria-label="Retire bay {{ bay.bayNumber }}"
+                      >
+                        Retire
+                      </button>
+
+                    {% else %}
+
+                      <input
+                        type="hidden"
+                        name="action"
+                        value="reactivateBay"
+                      >
+
+                      <button
+                        type="submit"
+                        aria-label="Reactivate bay {{ bay.bayNumber }}"
+                      >
+                        Reactivate
+                      </button>
+
+                    {% endif %}
+
+                  </form>
+
+                </td>
+
+              </tr>
+
+            {% endfor %}
+
+          </tbody>
+
+        </table>
+
+      {% else %}
+
+        <p>No garage bays are configured.</p>
+
+      {% endif %}
+
+    {% else %}
+
+      {# Preserve read-only rendering when only active bays are supplied. #}
+      {{ dataTable(
+        "Active garage bays",
+        [
+          { "key": "bayNumber", "label": "Bay number" }
+        ],
+        bays,
+        "No active garage bays are configured."
+      ) }}
+
+    {% endif %}
 
   </section>
 
