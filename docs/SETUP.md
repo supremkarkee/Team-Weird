@@ -34,6 +34,14 @@
 | Run tests | `docker compose run --rm app npm test` |
 | Open a database shell | `docker compose exec db psql -U garage garage` |
 
+`npm test` always runs against the test database, never your development data. It sets `DATABASE_URL` to `TEST_DATABASE_URL`, brings the test database's migrations up to date, and runs with `NODE_ENV=test`, the same as CI. Your `.env` needs:
+
+```
+TEST_DATABASE_URL=postgres://garage:<your POSTGRES_PASSWORD>@db:5432/garage_test
+```
+
+The `garage_test` database is created on first start by `docker/postgres/init/01-test-database.sql`. To run one file: `docker compose run --rm app npm test -- tests/mail.test.js`.
+
 ## After someone adds a dependency
 
 The container keeps its own `node_modules`, so after pulling a change to `package.json`, rebuild:

@@ -13,7 +13,7 @@
     "migrate:down": "node-pg-migrate down",
     "migrate:create": "node-pg-migrate create --migration-file-language sql",
     "seed": "node seeds/index.js",
-    "test": "node --test",
+    "test": "node scripts/run-tests.js",
     "lint": "eslint .",
     "format": "prettier --write ."
   },
