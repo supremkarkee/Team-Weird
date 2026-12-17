@@ -3,12 +3,26 @@
 
 {% from "partials/table.njk" import dataTable %}
 {% from "partials/errors.njk" import errorSummary %}
+{% from "partials/flash.njk" import flashMessage %}
 
 {% block title %}Garage settings{% endblock %}
 
 {% block content %}
 
   <h1>Garage settings</h1>
+
+  {# Display one-time notifications following successful submissions. #}
+  {% for item in messages | default([]) %}
+    {{ flashMessage(item.message) }}
+  {% endfor %}
+
+  {# BR-31: Display a safe message when a schedule change is refused. #}
+  {% if conflict %}
+    <div class="error-summary" role="alert">
+      <h2>Operating hours could not be updated</h2>
+      <p>{{ conflict }}</p>
+    </div>
+  {% endif %}
 
   <p>
     View the current garage configuration, operating hours,
@@ -68,17 +82,25 @@
       The garage must remain open for at least one hour.
     </p>
 
+    <p>
+      Changes that would affect existing active bookings
+      will be refused.
+    </p>
+
     {# Preserve submitted values when validation fails. #}
     {% set schedule = values | default(settings) %}
     {% set fieldErrors = errors | default({}) %}
 
     {{ errorSummary(fieldErrors) }}
 
-    {# Enable submission when the protected POST handler is implemented. #}
-    {% if canSaveSchedule %}
-      <form method="post" action="/settings">
-        <input type="hidden" name="_csrf" value="{{ csrfToken }}">
-    {% endif %}
+    <form method="post" action="/settings">
+
+      {# NFR-SEC-08: Synchroniser CSRF token. #}
+      <input
+        type="hidden"
+        name="_csrf"
+        value="{{ csrfToken }}"
+      >
 
       <fieldset
         id="field-operatingWeekdays"
@@ -175,16 +197,11 @@
 
       </div>
 
-      <button
-        type="submit"
-        {% if not canSaveSchedule %}disabled{% endif %}
-      >
+      <button type="submit">
         Save operating hours
       </button>
 
-    {% if canSaveSchedule %}
-      </form>
-    {% endif %}
+    </form>
 
   </section>
 
