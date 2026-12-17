@@ -33,6 +33,8 @@ Everything runs in Docker. From the repository root:
 | Run migrations     | `docker compose run --rm app npm run migrate`                  |
 | Seed data          | `docker compose run --rm app npm run seed`                     |
 
+`npm test` runs against `TEST_DATABASE_URL` (the `garage_test` database) with `NODE_ENV=test`, never the development database; see `docs/SETUP.md`.
+
 Customer portal: http://app.localhost:3000. Staff portal: http://staff.localhost:3000. Emails: http://localhost:8025.
 
 ## Where code goes
