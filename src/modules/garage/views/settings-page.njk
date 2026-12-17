@@ -1,0 +1,185 @@
+{# W-36: Garage settings and closure management - US-BK-17 #}
+
+{% extends "garage/views/settings.njk" %}
+
+{% block content %}
+
+  {# Preserve the existing operating hours and configuration interface. #}
+  {{ super() }}
+
+  {# CFG-03: Garage closure management. #}
+  <section id="closures" aria-labelledby="closures-heading">
+
+    <h2 id="closures-heading">Garage closures</h2>
+
+    <p>
+      Manage dates when the garage will be closed, including
+      bank holidays and planned shutdowns.
+    </p>
+
+    <p>
+      A date cannot be closed if an existing active booking
+      depends on it.
+    </p>
+
+    {# Display validation and booking conflict feedback. #}
+    {% if closureError %}
+
+      <div class="error-summary" role="alert">
+
+        <h3>Closure could not be saved</h3>
+
+        <p>{{ closureError }}</p>
+
+      </div>
+
+    {% endif %}
+
+    {% set submittedClosure = closureValues | default({}) %}
+
+    <h3>Add a closure date</h3>
+
+    <form method="post" action="/settings">
+
+      {# NFR-SEC-08: Synchroniser CSRF token. #}
+      <input
+        type="hidden"
+        name="_csrf"
+        value="{{ csrfToken }}"
+      >
+
+      <input
+        type="hidden"
+        name="action"
+        value="close"
+      >
+
+      <div class="form-field">
+
+        <label for="field-closure-day">
+          Closure date
+        </label>
+
+        <input
+          type="date"
+          id="field-closure-day"
+          name="day"
+          value="{{ submittedClosure.day | default('') }}"
+          required
+        >
+
+      </div>
+
+      <div class="form-field">
+
+        <label for="field-closure-reason">
+          Closure reason (optional)
+        </label>
+
+        <input
+          type="text"
+          id="field-closure-reason"
+          name="closureReason"
+          value="{{ submittedClosure.closureReason | default('') }}"
+          placeholder="For example, bank holiday"
+        >
+
+      </div>
+
+      <button type="submit">
+        Close garage on selected date
+      </button>
+
+    </form>
+
+    {# Display existing closure dates and reopening actions. #}
+
+    <h3>Existing closure dates</h3>
+
+    <p>
+      Total closure dates: {{ closures | length }}
+    </p>
+
+    {% if closures and closures | length %}
+
+      <table>
+
+        <caption>Garage closure dates</caption>
+
+        <thead>
+
+          <tr>
+            <th scope="col">Closure date</th>
+            <th scope="col">Reason</th>
+            <th scope="col">Action</th>
+          </tr>
+
+        </thead>
+
+        <tbody>
+
+          {% for closure in closures %}
+
+            <tr>
+
+              <td>
+                <time datetime="{{ closure.day }}">
+                  {{ closure.day }}
+                </time>
+              </td>
+
+              <td>
+                {{ closure.closureReason or "No reason provided" }}
+              </td>
+
+              <td>
+
+                <form method="post" action="/settings">
+
+                  {# Each reopening operation requires a CSRF token. #}
+                  <input
+                    type="hidden"
+                    name="_csrf"
+                    value="{{ csrfToken }}"
+                  >
+
+                  <input
+                    type="hidden"
+                    name="action"
+                    value="reopen"
+                  >
+
+                  <input
+                    type="hidden"
+                    name="day"
+                    value="{{ closure.day }}"
+                  >
+
+                  <button
+                    type="submit"
+                    aria-label="Reopen garage on {{ closure.day }}"
+                  >
+                    Reopen
+                  </button>
+
+                </form>
+
+              </td>
+
+            </tr>
+
+          {% endfor %}
+
+        </tbody>
+
+      </table>
+
+    {% else %}
+
+      <p>No garage closure dates are configured.</p>
+
+    {% endif %}
+
+  </section>
+
+{% endblock %}
