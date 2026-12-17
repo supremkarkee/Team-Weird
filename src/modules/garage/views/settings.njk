@@ -402,6 +402,9 @@
       "No active garage services are configured."
     ) }}
 
+    {% if catalogue is defined %}
+      {% include "garage/views/service-editor.njk" %}
+    {% endif %}
   </section>
 
 {% endblock %}

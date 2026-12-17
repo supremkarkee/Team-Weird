@@ -8,9 +8,17 @@ import { ConflictError, ValidationError, NotFoundError } from '../../shared/erro
 
 import { consumeFlash, setFlash } from '../../shared/flash.js';
 
-import { getSettings, listActiveServices, listClosedDays } from './service.js';
+import { getSettings, listClosedDays } from './service.js';
 
 import { listManagedBays, retireBay, reactivateBay } from './bay-service.js';
+
+import {
+  listManagedServices,
+  createService,
+  updateService,
+  deactivateService,
+  reactivateService,
+} from './service-type-service.js';
 
 export const router = Router();
 
@@ -18,15 +26,25 @@ export const router = Router();
 
 // Only recognised settings operations may be submitted.
 const actionSchema = z
-  .enum(['schedule', 'close', 'reopen', 'retireBay', 'reactivateBay'])
+  .enum([
+    'schedule',
+    'close',
+    'reopen',
+    'retireBay',
+    'reactivateBay',
+    'createService',
+    'updateService',
+    'deactivateService',
+    'reactivateService',
+  ])
   .default('schedule');
 
 // Retrieve the complete garage configuration for W-36.
 async function renderSettings(req, res, extra = {}) {
-  const [settings, managedBays, services, closures] = await Promise.all([
+  const [settings, managedBays, catalogue, closures] = await Promise.all([
     getSettings(),
     listManagedBays(req.user),
-    listActiveServices(),
+    listManagedServices(req.user),
     listClosedDays('0001-01-01', '9999-12-31'),
   ]);
 
@@ -37,7 +55,14 @@ async function renderSettings(req, res, extra = {}) {
     settings,
     bays,
     managedBays,
-    services,
+    services: catalogue.filter((service) => service.isActive),
+    catalogue: catalogue.map((service) => ({
+      ...service,
+      price:
+        String(Math.floor(service.pricePence / 100)) +
+        '.' +
+        String(service.pricePence % 100).padStart(2, '0'),
+    })),
     closures,
     ...extra,
   });
@@ -153,6 +178,51 @@ async function saveBay(req, res, action) {
   }
 }
 
+// US-BK-17: only dispatch actions accepted by actionSchema.
+const serviceActions = new Map([
+  ['createService', [createService, 'Service created.']],
+  ['updateService', [updateService, 'Service updated.']],
+  ['deactivateService', [deactivateService, 'Service deactivated.']],
+  ['reactivateService', [reactivateService, 'Service reactivated.']],
+]);
+
+async function saveService(req, res, action) {
+  const [save, message] = serviceActions.get(action);
+  try {
+    const changed = await save(req.user, req.body, req.id);
+    setFlash(req, 'success', changed ? message : 'No changes were needed.');
+    return res.redirect(303, '/settings');
+  } catch (err) {
+    if (!(err instanceof ValidationError || err instanceof NotFoundError)) {
+      throw err;
+    }
+
+    const creating = action === 'createService';
+    const editing = action === 'updateService';
+    const id = creating ? 'new' : text(req.body.serviceId).toLowerCase();
+    let serviceFeedback;
+    if (err instanceof NotFoundError || (!creating && !z.string().uuid().safeParse(id).success)) {
+      serviceFeedback = 'Select an existing service and try again.';
+    } else if (action === 'reactivateService') {
+      serviceFeedback =
+        'Service could not be reactivated. Check that the deposit and balance are both above zero.';
+    } else {
+      serviceFeedback = Object.values(err.fields).join(' ') || 'Check the service details.';
+    }
+
+    return renderSettings(req, res.status(err.status), {
+      serviceFeedback,
+      serviceFormId: creating || editing ? id : null,
+      serviceValues: {
+        name: text(req.body.name),
+        description: text(req.body.description),
+        durationMinutes: text(req.body.durationMinutes),
+        price: text(req.body.price),
+      },
+    });
+  }
+}
+
 // POST /settings
 // Process operating hours, closure and bay submissions.
 router.post('/', async (req, res) => {
@@ -161,6 +231,10 @@ router.post('/', async (req, res) => {
   // Reject unsupported operations.
   if (!action.success || !req.body) {
     return res.sendStatus(400);
+  }
+
+  if (serviceActions.has(action.data)) {
+    return saveService(req, res, action.data);
   }
 
   // CFG-03: Garage closure operations.

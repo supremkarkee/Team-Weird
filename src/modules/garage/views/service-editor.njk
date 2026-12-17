@@ -1,0 +1,82 @@
+{# W-36: Use a separate form for each edit and availability change. #}
+<h3>Manage services</h3>
+<p>Changes apply to future bookings. Existing bookings keep their original service details.</p>
+<p>Enter prices in pounds. For active services, both the deposit and the balance must be at least 1p.</p>
+
+{% if serviceFeedback %}
+  <div class="error-summary" role="alert">
+    <h4>Service could not be saved</h4>
+    <p>{{ serviceFeedback | escape }}</p>
+  </div>
+{% endif %}
+
+{% macro editor(key, fields, csrf, heading) %}
+  <form method="post" action="/settings">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    {% if key == "new" %}
+      <input type="hidden" name="action" value="createService">
+    {% else %}
+      <input type="hidden" name="action" value="updateService">
+      <input type="hidden" name="serviceId" value="{{ key }}">
+    {% endif %}
+    <fieldset>
+      <legend>{{ heading | escape }}</legend>
+      <div class="form-field">
+        <label for="name-{{ key }}">Service name</label>
+        <input id="name-{{ key }}" name="name" required maxlength="100"
+          value="{{ fields.name | escape }}">
+      </div>
+      <div class="form-field">
+        <label for="description-{{ key }}">Description (optional)</label>
+        <textarea id="description-{{ key }}" name="description" maxlength="500">{{ (fields.description or "") | escape }}</textarea>
+      </div>
+      <div class="form-field">
+        <label for="duration-{{ key }}">Duration</label>
+        <select id="duration-{{ key }}" name="durationMinutes" required>
+          <option value="">Select a duration</option>
+          {% for minutes in [60, 120, 180] %}
+            <option value="{{ minutes }}"{% if fields.durationMinutes == minutes %} selected{% endif %}>{{ minutes }} minutes</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-field">
+        <label for="price-{{ key }}">Price (£)</label>
+        <input id="price-{{ key }}" name="price" type="text" inputmode="decimal"
+          required maxlength="32" placeholder="60.00" value="{{ fields.price | escape }}">
+      </div>
+      <button type="submit">{% if key == "new" %}Create service{% else %}Save changes{% endif %}</button>
+    </fieldset>
+  </form>
+{% endmacro %}
+
+<details{% if serviceFormId == "new" %} open{% endif %}>
+  <summary>Add a service</summary>
+  {% set blank = { "name": "", "description": "", "durationMinutes": "", "price": "" } %}
+  {% if serviceFormId == "new" %}
+    {{ editor("new", serviceValues, csrfToken, "New service") }}
+  {% else %}
+    {{ editor("new", blank, csrfToken, "New service") }}
+  {% endif %}
+</details>
+
+{% for item in catalogue %}
+  <details{% if serviceFormId == item.id %} open{% endif %}>
+    <summary>{{ item.name | escape }} — {% if item.isActive %}Active{% else %}Inactive{% endif %}</summary>
+    {% if serviceFormId == item.id %}
+      {{ editor(item.id, serviceValues, csrfToken, "Edit " ~ item.name) }}
+    {% else %}
+      {{ editor(item.id, item, csrfToken, "Edit " ~ item.name) }}
+    {% endif %}
+    <form method="post" action="/settings">
+      <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+      <input type="hidden" name="serviceId" value="{{ item.id }}">
+      {% if item.isActive %}
+        <input type="hidden" name="action" value="deactivateService">
+        <button type="submit">Deactivate {{ item.name | escape }}</button>
+      {% else %}
+        <input type="hidden" name="action" value="reactivateService">
+        <button type="submit">Reactivate {{ item.name | escape }}</button>
+      {% endif %}
+    </form>
+  </details>
+{% endfor %}
