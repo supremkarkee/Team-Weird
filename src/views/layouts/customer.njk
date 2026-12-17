@@ -6,4 +6,9 @@
       <a href="{{ item.href }}">{{ item.label }}</a>
     {% endfor %}
   </nav>
+  {# US-AUTH-05: signing out is a POST with the CSRF token, so another site cannot sign you out #}
+  <form method="post" action="/logout">
+    <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+    <button type="submit">Sign out</button>
+  </form>
 {% endblock %}

@@ -17,7 +17,7 @@ import { notFound, createErrorHandler } from './shared/errorHandler.js';
 // import { securityLog } from "./shared/securityLog.js";                // Do not remove
 import { formatPence } from './shared/money.js';
 import { router as vehiclesRouter } from './modules/vehicles/index.js';
-import { createRegistrationRouter } from './modules/identity/index.js';
+import { createRegistrationRouter, createSignInRouter } from './modules/identity/index.js';
 import { sendMail as defaultSendMail } from './shared/mail.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -28,6 +28,7 @@ export function createApp({
   sendMail = defaultSendMail,
 } = {}) {
   const app = express();
+  const securityLog = createSecurityLog({ db });
   const sessionStore = new PostgresSessionStore({
     db,
     secret: config.sessionSecret,
@@ -134,6 +135,10 @@ export function createApp({
   app.use(['/signup', '/verify-email'], requirePortal('APP'));
   app.use(createRegistrationRouter({ sendMail }));
 
+  // US-AUTH-02, US-AUTH-05: customer sign-in and sign-out (W-04), customer portal only
+  app.use(['/login', '/logout'], requirePortal('APP'));
+  app.use(createSignInRouter({ securityLog }));
+
   // US-VEH-01 to 03: customer portal only (NFR-SEC-01); the router itself requires CUSTOMER
   app.use('/vehicles', requirePortal('APP'), vehiclesRouter);
 
@@ -142,7 +147,7 @@ export function createApp({
 
   // 9. Not found, then errors (always last)
   app.use(notFound);
-  app.use(createErrorHandler({ securityLog: createSecurityLog({ db }) }));
+  app.use(createErrorHandler({ securityLog }));
 
   return app;
 }

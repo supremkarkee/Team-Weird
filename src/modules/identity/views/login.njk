@@ -1,0 +1,58 @@
+{# W-04 Customer sign in (app.example.com/login) #}
+{% extends "layouts/public.njk" %}
+
+{% block title %}Sign in{% endblock %}
+
+{% block content %}
+{% from "partials/form.njk" import textField %}
+{% from "partials/errors.njk" import errorSummary %}
+
+<h1>Sign in</h1>
+
+{% if unverified %}
+  {# W-04 state: email not verified, with Resend #}
+  <section role="alert">
+    <h2>Verify your email first</h2>
+    <p>You need to verify your email address before you can sign in.
+    Check your inbox, or we can send you a new link.</p>
+    <form method="post" action="/verify-email/resend">
+      <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+      <input type="hidden" name="email" value="{{ values.email }}">
+      <button type="submit" data-disable-on-submit>Resend link</button>
+    </form>
+  </section>
+{% endif %}
+
+{% if failure %}
+  {# W-04 states: one generic message for any wrong detail; locked for 15 minutes #}
+  <p class="field-error" role="alert">{{ failure }}</p>
+{% endif %}
+
+{{ errorSummary(errors) }}
+
+<form method="post" action="/login" novalidate>
+  <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+  {{ textField('email', 'Email address', values, errors) }}
+
+  {# Not the textField partial: a password needs type="password" and is never re-filled #}
+  {% set passwordError = errors.password | default('') %}
+  <div class="form-field">
+    <label for="field-password">Password</label>
+    <input
+      type="password"
+      id="field-password"
+      name="password"
+      autocomplete="current-password"
+      {% if passwordError %}aria-invalid="true" aria-describedby="field-password-error"{% endif %}
+    >
+    {% if passwordError %}
+      <p id="field-password-error" class="field-error">{{ passwordError }}</p>
+    {% endif %}
+  </div>
+
+  <button type="submit" data-disable-on-submit>Sign in</button>
+</form>
+
+<p><a href="/forgot-password">Forgot your password?</a></p>
+<p>New here? <a href="/signup">Create an account</a></p>
+{% endblock %}

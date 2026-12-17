@@ -73,3 +73,55 @@ export async function markEmailVerified(userId, db) {
     [userId],
   );
 }
+
+// AD-02: 5 failed sign-ins in a row lock the account for 15 minutes.
+export const MAX_FAILED_SIGN_INS = 5;
+const LOCK_DURATION = '15 minutes';
+
+/** US-AUTH-02: what sign-in needs to know about the account using this email. */
+export async function findUserForSignIn(email, db = pool) {
+  const { rows } = await db.query(
+    `SELECT id, role, status, password_hash AS "passwordHash",
+            email_verified_at AS "emailVerifiedAt",
+            (locked_until IS NOT NULL AND locked_until > now()) AS locked
+     FROM app_user WHERE email = $1`,
+    [email],
+  );
+  return rows[0];
+}
+
+/**
+ * AD-02: count one more failure; the 5th in a row locks the account for 15 minutes
+ * and starts the count again. Returns true if this failure locked the account.
+ */
+export async function recordFailedSignIn(userId, db = pool) {
+  const { rows } = await db.query(
+    `UPDATE app_user
+     SET failed_login_count = CASE WHEN failed_login_count + 1 >= $2 THEN 0
+                                   ELSE failed_login_count + 1 END,
+         locked_until = CASE WHEN failed_login_count + 1 >= $2 THEN now() + $3::interval
+                             ELSE locked_until END
+     WHERE id = $1
+     RETURNING (locked_until IS NOT NULL AND locked_until > now()) AS "lockedNow"`,
+    [userId, MAX_FAILED_SIGN_INS, LOCK_DURATION],
+  );
+  return rows[0]?.lockedNow === true;
+}
+
+/** The right password: failures in a row start again from zero. */
+export async function clearFailedSignIns(userId, db = pool) {
+  await db.query(
+    `UPDATE app_user SET failed_login_count = 0, locked_until = NULL WHERE id = $1`,
+    [userId],
+  );
+}
+
+/** US-AUTH-02 AC1: a successful sign-in. */
+export async function recordSuccessfulSignIn(userId, db = pool) {
+  await db.query(
+    `UPDATE app_user
+     SET failed_login_count = 0, locked_until = NULL, last_login_at = now()
+     WHERE id = $1`,
+    [userId],
+  );
+}
