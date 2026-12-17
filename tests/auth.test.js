@@ -3,17 +3,67 @@ import express from 'express';
 import session from 'express-session';
 import { after, before, describe, test } from 'node:test';
 import request from 'supertest';
+import { AUTH_FIXTURES } from '../src/shared/auth-fixtures.js';
 
-process.env.APP_BASE_URL = 'http://app.localhost';
-process.env.STAFF_BASE_URL = 'http://staff.localhost';
-process.env.DATABASE_URL = 'postgres://localhost:5432/test';
-process.env.SESSION_SECRET = 'test-only-session-value';
+const originalNodeEnv = process.env.NODE_ENV;
+const originalDevSignInEnabled = process.env.DEV_SIGN_IN_ENABLED;
+if (!process.env.APP_BASE_URL) process.env.APP_BASE_URL = 'http://app.localhost:3000';
+if (!process.env.STAFF_BASE_URL) process.env.STAFF_BASE_URL = 'http://staff.localhost:3000';
+if (!process.env.DATABASE_URL && process.env.TEST_DATABASE_URL)
+  process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+if (!process.env.DATABASE_URL) process.env.DATABASE_URL = 'postgres://localhost:5432/garage_test';
+if (!process.env.SESSION_SECRET) process.env.SESSION_SECRET = 'test-only-session-value';
 process.env.NODE_ENV = 'development';
 process.env.DEV_SIGN_IN_ENABLED = 'true';
 
 const { createApp } = await import('../src/app.js');
+const { closePool, query } = await import('../src/shared/db.js');
+const { hashSessionId } = await import('../src/shared/session-store.js');
 const { attachUser, requireCustomer, requireRole, requireStaff } =
   await import('../src/shared/auth.js');
+
+const APP_HOST = new URL(process.env.APP_BASE_URL).host;
+const STAFF_HOST = new URL(process.env.STAFF_BASE_URL).host;
+const FIXTURE_USERS = Object.values(AUTH_FIXTURES);
+const insertedFixtureIds = [];
+const testSessionHashes = new Set();
+
+function rememberSessionCookie(response) {
+  for (const cookie of response.headers['set-cookie'] ?? []) {
+    const encodedValue = cookie.split(';', 1)[0].split('=', 2)[1];
+    const signedValue = encodedValue ? decodeURIComponent(encodedValue) : '';
+    if (!signedValue.startsWith('s:')) continue;
+    const sessionId = signedValue.slice(2).split('.', 1)[0];
+    testSessionHashes.add(hashSessionId(sessionId, process.env.SESSION_SECRET));
+  }
+  return response;
+}
+
+function tracked(promise) {
+  return promise.then(rememberSessionCookie);
+}
+
+async function ensureFixtureUsers() {
+  for (const fixture of FIXTURE_USERS) {
+    const result = await query(
+      `INSERT INTO app_user (id, email, role, status, email_verified_at)
+       VALUES ($1, $2, $3, 'ACTIVE', now())
+       ON CONFLICT (id) DO NOTHING`,
+      [fixture.id, `t261-auth-${fixture.role.toLowerCase()}@test.invalid`, fixture.role],
+    );
+    if (result.rowCount === 1) insertedFixtureIds.push(fixture.id);
+  }
+}
+
+async function cleanFixtureData() {
+  if (testSessionHashes.size > 0) {
+    await query(`DELETE FROM session WHERE token_hash = ANY($1::text[])`, [[...testSessionHashes]]);
+  }
+  if (insertedFixtureIds.length > 0) {
+    await query(`DELETE FROM session WHERE user_id = ANY($1::uuid[])`, [insertedFixtureIds]);
+    await query(`DELETE FROM app_user WHERE id = ANY($1::uuid[])`, [insertedFixtureIds]);
+  }
+}
 
 function createGuardApp() {
   const app = express();
@@ -128,95 +178,104 @@ describe('shared authentication guards', () => {
 
 describe('temporary development sign-in', () => {
   let app;
-  let originalNodeEnv;
-  let originalDevSignInEnabled;
 
-  before(() => {
+  before(async () => {
+    await ensureFixtureUsers();
     app = createApp();
-    originalNodeEnv = process.env.NODE_ENV;
-    originalDevSignInEnabled = process.env.DEV_SIGN_IN_ENABLED;
   });
 
-  after(() => {
+  after(async () => {
+    await cleanFixtureData();
+    await closePool();
     process.env.NODE_ENV = originalNodeEnv;
     process.env.DEV_SIGN_IN_ENABLED = originalDevSignInEnabled;
   });
 
   test('offers only customer identity on the customer portal', async () => {
-    const response = await request(app)
-      .get('/__dev/sign-in')
-      .set('Host', 'app.localhost')
-      .expect(200);
+    const response = await tracked(
+      request(app).get('/__dev/sign-in').set('Host', APP_HOST).expect(200),
+    );
     assert.match(response.text, /value="CUSTOMER"/);
     assert.doesNotMatch(response.text, /TECHNICIAN|GARAGE_ADMIN|TECH_ADMIN|SUPER_ADMIN/);
   });
 
   test('offers only staff identities on the staff portal', async () => {
-    const response = await request(app)
-      .get('/__dev/sign-in')
-      .set('Host', 'staff.localhost')
-      .expect(200);
+    const response = await tracked(
+      request(app).get('/__dev/sign-in').set('Host', STAFF_HOST).expect(200),
+    );
     assert.doesNotMatch(response.text, /value="CUSTOMER"/);
     assert.match(response.text, /value="TECHNICIAN"/);
   });
 
   test('requires CSRF and rejects a role that belongs to the other portal', async () => {
     const agent = request.agent(app);
-    const form = await agent.get('/__dev/sign-in').set('Host', 'app.localhost').expect(200);
-    await agent
-      .post('/__dev/sign-in')
-      .set('Host', 'app.localhost')
-      .type('form')
-      .send({ role: 'CUSTOMER' })
-      .expect(403);
+    const form = await tracked(agent.get('/__dev/sign-in').set('Host', APP_HOST).expect(200));
+    await tracked(
+      agent
+        .post('/__dev/sign-in')
+        .set('Host', APP_HOST)
+        .type('form')
+        .send({ role: 'CUSTOMER' })
+        .expect(403),
+    );
 
-    await agent
-      .post('/__dev/sign-in')
-      .set('Host', 'app.localhost')
-      .type('form')
-      .send({ _csrf: csrfToken(form.text), role: 'TECH_ADMIN' })
-      .expect(400);
+    await tracked(
+      agent
+        .post('/__dev/sign-in')
+        .set('Host', APP_HOST)
+        .type('form')
+        .send({ _csrf: csrfToken(form.text), role: 'TECH_ADMIN' })
+        .expect(400),
+    );
   });
 
   test('starts a fixed fictional identity and rotates the session on sign-in', async () => {
     const agent = request.agent(app);
-    const form = await agent.get('/__dev/sign-in').set('Host', 'app.localhost').expect(200);
+    const form = await tracked(agent.get('/__dev/sign-in').set('Host', APP_HOST).expect(200));
     const preSignInCookie = form.headers['set-cookie']?.[0];
-    const response = await agent
-      .post('/__dev/sign-in')
-      .set('Host', 'app.localhost')
-      .type('form')
-      .send({
-        _csrf: csrfToken(form.text),
-        role: 'CUSTOMER',
-        id: 'attacker-id',
-      })
-      .expect(302);
+    const response = await tracked(
+      agent
+        .post('/__dev/sign-in')
+        .set('Host', APP_HOST)
+        .type('form')
+        .send({
+          _csrf: csrfToken(form.text),
+          role: 'CUSTOMER',
+          id: 'attacker-id',
+        })
+        .expect(302),
+    );
 
     assert.equal(response.headers.location, '/');
     assert.notEqual(response.headers['set-cookie']?.[0], preSignInCookie);
-    const home = await agent.get('/__dev/sign-in').set('Host', 'app.localhost').expect(200);
+    const home = await tracked(agent.get('/__dev/sign-in').set('Host', APP_HOST).expect(200));
     assert.match(home.text, /value="CUSTOMER"/);
   });
 
   test('disables the stub when development is not explicitly enabled', async () => {
     process.env.NODE_ENV = 'production';
-    await request(app).get('/__dev/sign-in').set('Host', 'app.localhost').expect(404);
+    await tracked(request(app).get('/__dev/sign-in').set('Host', APP_HOST).expect(404));
 
     process.env.NODE_ENV = 'development';
     process.env.DEV_SIGN_IN_ENABLED = 'false';
-    await request(app).get('/__dev/sign-in').set('Host', 'app.localhost').expect(404);
+    await tracked(request(app).get('/__dev/sign-in').set('Host', APP_HOST).expect(404));
 
     process.env.DEV_SIGN_IN_ENABLED = originalDevSignInEnabled;
     const { isDevelopmentSignInEnabled } = await import('../src/shared/auth.js');
     assert.equal(
       isDevelopmentSignInEnabled({
-        hostname: 'app.localhost',
+        hostname: new URL(process.env.APP_BASE_URL).hostname,
         socket: { remoteAddress: '192.0.2.1' },
       }),
       false,
     );
-    assert.equal(isDevelopmentSignInEnabled({ hostname: 'app.localhost', socket: {} }), false);
+    assert.equal(
+      isDevelopmentSignInEnabled({
+        hostname: new URL(process.env.APP_BASE_URL).hostname,
+        socket: {},
+      }),
+      false,
+    );
   });
 });
 
