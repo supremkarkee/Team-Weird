@@ -27,7 +27,14 @@ Implemented on T-28.1 (registration and email verification):
 - `createRegistrationRouter({ sendMail })` serves `/signup` and `/verify-email` (W-02, W-03).
   `app.js` mounts it behind `requirePortal('APP')`; tests pass a fake `sendMail`.
 
-The production login, MFA and reset exports remain pending until
+Implemented on T-29.1 (customer sign-in and sign-out):
+
+- `createSignInRouter({ securityLog })` serves `/login` and `/logout` (W-04). Sign-in checks the
+  password with Argon2id, locks the account after 5 failures in a row for 15 minutes (AD-02),
+  regenerates the session and logs LOGIN_SUCCESS, LOGIN_FAILED and LOCKOUT. Sign-out revokes the
+  session row through the session store.
+
+The staff login, MFA and reset exports remain pending until
 the identity implementation publishes them. Do not present guessed function signatures as a
 contract.
 

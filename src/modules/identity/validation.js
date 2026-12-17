@@ -46,6 +46,16 @@ export const registrationSchema = z.object({
 
 export const resendSchema = z.object({ email });
 
+// US-AUTH-02: only email and password; the password is checked, never validated for
+// strength here (old passwords must still work), and never trimmed.
+export const signInSchema = z.object({
+  email,
+  password: z
+    .string({ message: 'Enter your password' })
+    .min(1, 'Enter your password')
+    .max(1024, 'Enter your password'),
+});
+
 /** True if the value is shaped like a verification token from our emails. */
 export function isToken(value) {
   return typeof value === 'string' && TOKEN.test(value);
