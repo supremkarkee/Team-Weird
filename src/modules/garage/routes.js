@@ -1,5 +1,5 @@
 // T-23.1, US-BK-17, W-36
-// Garage administrator settings, closures and bay management.
+// Garage administrator settings and configuration management.
 
 import { Router } from 'express';
 import { z } from 'zod';
@@ -11,6 +11,8 @@ import { consumeFlash, setFlash } from '../../shared/flash.js';
 import { getSettings, listClosedDays } from './service.js';
 
 import { listManagedBays, retireBay, reactivateBay } from './bay-service.js';
+
+import { updateBookingSettings } from './booking-settings-service.js';
 
 import {
   listManagedServices,
@@ -36,6 +38,7 @@ const actionSchema = z
     'updateService',
     'deactivateService',
     'reactivateService',
+    'updateBookingSettings',
   ])
   .default('schedule');
 
@@ -86,6 +89,16 @@ function formValues(body) {
   };
 }
 
+// Preserve only recognised booking configuration fields.
+function bookingFormValues(body) {
+  return {
+    depositPercent: text(body.depositPercent),
+    maxActiveBookings: text(body.maxActiveBookings),
+    maxCheckoutHolds: text(body.maxCheckoutHolds),
+    noShowGraceMinutes: text(body.noShowGraceMinutes),
+  };
+}
+
 // GET /settings
 // Display the configuration and one-time notifications.
 router.get('/', async (req, res) => {
@@ -93,6 +106,31 @@ router.get('/', async (req, res) => {
     messages: consumeFlash(req),
   });
 });
+
+// CFG-11, CFG-13, CFG-14 and CFG-15.
+// Process booking restriction and deposit configuration.
+async function saveBookingSettings(req, res) {
+  try {
+    // Administrator identity and request ID originate from middleware.
+    const changed = await updateBookingSettings(req.user, req.body, req.id);
+
+    setFlash(req, 'success', changed ? 'Booking settings saved.' : 'No changes were needed.');
+
+    // Post/Redirect/Get prevents accidental form resubmission.
+    return res.redirect(303, '/settings');
+  } catch (err) {
+    // Unexpected database and audit failures are handled centrally.
+    if (!(err instanceof ValidationError)) {
+      throw err;
+    }
+
+    // Preserve submitted values and display field-specific feedback.
+    return renderSettings(req, res.status(err.status), {
+      bookingValues: bookingFormValues(req.body),
+      bookingErrors: err.fields,
+    });
+  }
+}
 
 // CFG-03: Process closure and reopening submissions.
 async function saveClosure(req, res, action) {
@@ -188,9 +226,12 @@ const serviceActions = new Map([
 
 async function saveService(req, res, action) {
   const [save, message] = serviceActions.get(action);
+
   try {
     const changed = await save(req.user, req.body, req.id);
+
     setFlash(req, 'success', changed ? message : 'No changes were needed.');
+
     return res.redirect(303, '/settings');
   } catch (err) {
     if (!(err instanceof ValidationError || err instanceof NotFoundError)) {
@@ -200,7 +241,9 @@ async function saveService(req, res, action) {
     const creating = action === 'createService';
     const editing = action === 'updateService';
     const id = creating ? 'new' : text(req.body.serviceId).toLowerCase();
+
     let serviceFeedback;
+
     if (err instanceof NotFoundError || (!creating && !z.string().uuid().safeParse(id).success)) {
       serviceFeedback = 'Select an existing service and try again.';
     } else if (action === 'reactivateService') {
@@ -224,7 +267,7 @@ async function saveService(req, res, action) {
 }
 
 // POST /settings
-// Process operating hours, closure and bay submissions.
+// Process authorised garage configuration submissions.
 router.post('/', async (req, res) => {
   const action = actionSchema.safeParse(req.body?.action);
 
@@ -233,6 +276,12 @@ router.post('/', async (req, res) => {
     return res.sendStatus(400);
   }
 
+  // CFG-11, CFG-13, CFG-14 and CFG-15.
+  if (action.data === 'updateBookingSettings') {
+    return saveBookingSettings(req, res);
+  }
+
+  // US-BK-17: Service management operations.
   if (serviceActions.has(action.data)) {
     return saveService(req, res, action.data);
   }

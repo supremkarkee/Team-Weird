@@ -7,6 +7,9 @@
   {# Preserve the existing operating hours and configuration interface. #}
   {{ super() }}
 
+  {# CFG-11, CFG-13, CFG-14 and CFG-15: Booking configuration. #}
+  {% include "garage/views/booking-settings-editor.njk" %}
+
   {# CFG-03: Garage closure management. #}
   <section id="closures" aria-labelledby="closures-heading">
 
