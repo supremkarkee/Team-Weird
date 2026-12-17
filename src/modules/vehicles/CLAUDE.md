@@ -13,13 +13,21 @@ NFR-SEC-01, NFR-SEC-02, NFR-SEC-03 and NFR-SEC-08, and BR-43 when archiving.
 This module is the reference feature: it follows `docs/reference-feature-vehicles.md` and uses
 only the shared building blocks in `src/shared`.
 
-- `index.js` publishes `router` only. `app.js` mounts it at `/vehicles` behind
-  `requirePortal('APP')`; `routes.js` applies `requireRole('CUSTOMER')` to every route; the
-  app-wide CSRF check in `app.js` covers every POST.
+- `index.js` publishes the customer `router` and the internal `getForStaff` read contract.
+  `app.js` mounts the router at `/vehicles` behind `requirePortal('APP')`; `routes.js` applies
+  `requireRole('CUSTOMER')` to every route; the app-wide CSRF check in `app.js` covers every
+  POST. `getForStaff` is not an HTTP route.
 - `service.js` exposes `listMyVehicles`, `addVehicle`, `getOwnedVehicle`, `updateVehicle` and
   `archiveVehicle`. Errors are the shared `ValidationError`, `ForbiddenError` and `ConflictError`.
-- `repository.js` exposes `listActiveByOwner`, `findById`, `findByIdForUpdate`, `insert`, `update`
-  and `archive`, each taking an optional `db` (the pool or a transaction client).
+- `repository.js` exposes `listActiveByOwner`, `findById`, `findByIdForUpdate`, `findForStaff`,
+  `insert`, `update` and `archive`, each taking an optional `db` (the pool or a transaction
+  client).
+- `getForStaff(vehicleId, { db })` is the internal staff read contract added by T95.1. It
+  validates `vehicleId` as a UUID, returns the permitted vehicle fields including `fuelType`,
+  returns `undefined` for an unknown ID, and includes archived rows for historical booking and
+  service-history views. Malformed IDs throw `TypeError`; database errors propagate. Callers
+  must enforce staff role and record-level permissions. The result excludes `ownerId` and
+  `archivedAt`, and contains no customer account data.
 - Templates are rendered as `vehicles/views/list.njk` and `vehicles/views/form.njk`.
 
 Archiving calls the bookings contract `hasActiveBookingForVehicle(vehicleId, { db })` inside the
@@ -34,4 +42,7 @@ error handler logs. Templates use autoescaping. Booking creation must take a com
 the vehicle row and reject archived vehicles.
 
 Tests must cover every US-VEH acceptance criterion, ownership, duplicate scope, BR-43/409, CSRF,
-portal/role guards, generic 403s and escaped output. AI assistance must be declared.
+portal/role guards, generic 403s and escaped output. AI assistance must be declared. T95.1 used
+AI assistance to inspect the issue/specification, draft the least-privilege staff read contract,
+and generate tests; the implementation was reviewed against the repository and specification
+before verification.

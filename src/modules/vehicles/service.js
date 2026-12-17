@@ -12,6 +12,7 @@ import {
 import * as bookings from '../bookings/index.js'; // other modules only through index.js
 
 const DUPLICATE_PLATE = { registrationNumber: 'This vehicle is already on your account.' };
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function isDuplicatePlate(err) {
   return isUniqueViolation(err, 'vehicle_owner_registration_active_uq');
@@ -20,6 +21,37 @@ function isDuplicatePlate(err) {
 /** US-VEH-02 AC1: only my own, non-archived vehicles. */
 export async function listMyVehicles(ownerId) {
   return repo.listActiveByOwner(ownerId);
+}
+
+/**
+ * Read the vehicle details permitted to an authorised staff workflow.
+ *
+ * Archived vehicles are deliberately included because ERD §2 preserves them
+ * for historical booking and service-history views. A well-formed but unknown
+ * ID returns `undefined`; a malformed ID throws `TypeError` before any query is
+ * issued. This function does not perform staff-role or record-level
+ * authorisation; its callers must do so. Database failures propagate unchanged.
+ *
+ * @param {string} vehicleId Vehicle UUID.
+ * @param {{db?: Pick<import('pg').PoolClient, 'query'>}} [options] Optional
+ *   shared pool or transaction client.
+ * @returns {Promise<{
+ *   id: string,
+ *   registrationNumber: string|null,
+ *   make: string,
+ *   model: string,
+ *   manufactureYear: number,
+ *   fuelType: 'PETROL'|'DIESEL'|'HYBRID'|'ELECTRIC',
+ *   transmission: 'MANUAL'|'AUTOMATIC'|null,
+ *   mileage: number|null,
+ *   vin: string|null
+ * }|undefined>} Vehicle details, or `undefined` when no vehicle has that ID.
+ */
+export async function getForStaff(vehicleId, { db } = {}) {
+  if (typeof vehicleId !== 'string' || !UUID_PATTERN.test(vehicleId)) {
+    throw new TypeError('vehicleId must be a UUID');
+  }
+  return repo.findForStaff(vehicleId, db);
 }
 
 /** US-VEH-01: the owner always comes from the session, never from the form (AC3). */

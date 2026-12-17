@@ -4,6 +4,8 @@ import { pool } from '../../shared/db.js';
 
 const COLUMNS = `id, owner_id, registration_number, make, model, manufacture_year,
   fuel_type, transmission, last_known_mileage, vin, archived_at`;
+const STAFF_COLUMNS = `id, registration_number, make, model, manufacture_year,
+  fuel_type, transmission, last_known_mileage, vin`;
 
 const toVehicle = (r) =>
   r && {
@@ -20,6 +22,19 @@ const toVehicle = (r) =>
     archivedAt: r.archived_at,
   };
 
+const toStaffVehicle = (r) =>
+  r && {
+    id: r.id,
+    registrationNumber: r.registration_number,
+    make: r.make,
+    model: r.model,
+    manufactureYear: r.manufacture_year,
+    fuelType: r.fuel_type,
+    transmission: r.transmission,
+    mileage: r.last_known_mileage,
+    vin: r.vin,
+  };
+
 export async function listActiveByOwner(ownerId, db = pool) {
   const { rows } = await db.query(
     `SELECT ${COLUMNS} FROM vehicle
@@ -33,6 +48,12 @@ export async function listActiveByOwner(ownerId, db = pool) {
 export async function findById(id, db = pool) {
   const { rows } = await db.query(`SELECT ${COLUMNS} FROM vehicle WHERE id = $1`, [id]);
   return toVehicle(rows[0]);
+}
+
+/** Read vehicle details for authorised staff workflows, including history. */
+export async function findForStaff(id, db = pool) {
+  const { rows } = await db.query(`SELECT ${STAFF_COLUMNS} FROM vehicle WHERE id = $1`, [id]);
+  return toStaffVehicle(rows[0]);
 }
 
 /** Locks the row until the transaction ends (BR-43: archive vs a new booking). */
