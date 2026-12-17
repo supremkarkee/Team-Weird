@@ -40,11 +40,11 @@ async function createFixture(db) {
        id, owner_id, registration_number, make, model, manufacture_year,
        fuel_type, transmission, last_known_mileage, vin, archived_at
      ) VALUES
-       ($1, $4, 'T951A1', 'Ford', 'Focus', 2020, 'HYBRID', 'AUTOMATIC', 42000,
+       ($1, $3, 'T951A1', 'Ford', 'Focus', 2020, 'HYBRID', 'AUTOMATIC', 42000,
         'WF0XXXTTT95100001', NULL),
-       ($2, $4, 'T951A2', 'Vauxhall', 'Corsa', 2018, 'DIESEL', NULL, NULL,
+       ($2, $3, 'T951A2', 'Vauxhall', 'Corsa', 2018, 'DIESEL', NULL, NULL,
         NULL, now())`,
-    [vehicleId, archivedVehicleId, unknownVehicleId, ownerId],
+    [vehicleId, archivedVehicleId, ownerId],
   );
 
   return { ownerId, vehicleId, archivedVehicleId, unknownVehicleId };
