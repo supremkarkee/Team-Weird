@@ -290,4 +290,9 @@ describe('T-25 / W-12: Book, step 2', () => {
     const staffPortal = await request(app).get('/book').set('Host', 'staff.localhost');
     assert.notEqual(staffPortal.status, 200);
   });
+
+  test('US-PUB-02 AC1: a signed-out visitor is sent to sign in, then back to booking', async () => {
+    const res = await request(createApp()).get('/book').set('Host', HOST).expect(302);
+    assert.equal(res.headers.location, '/login?next=%2Fbook');
+  });
 });

@@ -181,7 +181,7 @@ export function createApp({
 
   // US-BK-01: booking steps 1 and 2 (W-11, W-12), customer portal only (NFR-SEC-01);
   // the router itself requires CUSTOMER and applies the AD-10 availability limiter.
-  app.use('/book', requirePortal('APP'), createBookingRouter({ securityLog }));
+  app.use('/book', requirePortal('APP'), promptCustomerSignIn, createBookingRouter({ securityLog }));
 
   // US-BK-17: Garage settings are restricted to garage administrators on the staff portal.
   app.use('/settings', requirePortal('STAFF'), requireRole('GARAGE_ADMIN'), garageRouter);
