@@ -1,0 +1,213 @@
+{# T-23.1, US-BK-17, W-36 #}
+{# CFG-11, CFG-13, CFG-14, CFG-15 and EC-26 #}
+
+<section aria-labelledby="edit-booking-settings-heading">
+
+  <h2 id="edit-booking-settings-heading">
+    Edit booking settings
+  </h2>
+
+  <p>
+    Configure the deposit percentage, customer booking limits,
+    checkout holds and no-show grace period.
+  </p>
+
+  <p id="deposit-guidance">
+    Enter a whole percentage between 1 and 99.
+    Every active service must retain a deposit and
+    remaining balance of at least 1p.
+  </p>
+
+  <p id="booking-limit-guidance">
+    Booking and checkout hold limits must be whole numbers
+    of at least one.
+  </p>
+
+  <p id="grace-period-guidance">
+    Enter the no-show grace period in whole minutes.
+    Enter zero to remove the grace period.
+  </p>
+
+  {% set bookingForm = bookingValues | default(settings) %}
+  {% set bookingFieldErrors = bookingErrors | default({}) %}
+
+  {% if bookingErrors %}
+
+    <div class="error-summary" role="alert">
+
+      <h3>Booking settings could not be saved</h3>
+
+      <ul>
+
+        {% for field, message in bookingFieldErrors %}
+
+          <li>
+            <a href="#field-{{ field }}">
+              {{ message }}
+            </a>
+          </li>
+
+        {% endfor %}
+
+      </ul>
+
+    </div>
+
+  {% endif %}
+
+  <form method="post" action="/settings">
+
+    {# NFR-SEC-08: Synchroniser CSRF token. #}
+    <input
+      type="hidden"
+      name="_csrf"
+      value="{{ csrfToken }}"
+    >
+
+    <input
+      type="hidden"
+      name="action"
+      value="updateBookingSettings"
+    >
+
+    <fieldset>
+
+      <legend>Booking restrictions</legend>
+
+      {# CFG-11: Deposit percentage. #}
+      <div class="form-field">
+
+        <label for="field-depositPercent">
+          Deposit percentage (%)
+        </label>
+
+        <input
+          type="number"
+          id="field-depositPercent"
+          name="depositPercent"
+          value="{{ bookingForm.depositPercent }}"
+          min="1"
+          max="99"
+          step="1"
+          required
+          aria-describedby="deposit-guidance{% if bookingFieldErrors.depositPercent %} depositPercent-error{% endif %}"
+          {% if bookingFieldErrors.depositPercent %}
+            aria-invalid="true"
+          {% endif %}
+        >
+
+        {% if bookingFieldErrors.depositPercent %}
+
+          <p id="depositPercent-error" class="field-error">
+            {{ bookingFieldErrors.depositPercent }}
+          </p>
+
+        {% endif %}
+
+      </div>
+
+      {# CFG-13: Maximum active bookings. #}
+      <div class="form-field">
+
+        <label for="field-maxActiveBookings">
+          Maximum active bookings per customer
+        </label>
+
+        <input
+          type="number"
+          id="field-maxActiveBookings"
+          name="maxActiveBookings"
+          value="{{ bookingForm.maxActiveBookings }}"
+          min="1"
+          max="2147483647"
+          step="1"
+          required
+          aria-describedby="booking-limit-guidance{% if bookingFieldErrors.maxActiveBookings %} maxActiveBookings-error{% endif %}"
+          {% if bookingFieldErrors.maxActiveBookings %}
+            aria-invalid="true"
+          {% endif %}
+        >
+
+        {% if bookingFieldErrors.maxActiveBookings %}
+
+          <p id="maxActiveBookings-error" class="field-error">
+            {{ bookingFieldErrors.maxActiveBookings }}
+          </p>
+
+        {% endif %}
+
+      </div>
+
+      {# CFG-14: Maximum checkout holds. #}
+      <div class="form-field">
+
+        <label for="field-maxCheckoutHolds">
+          Maximum checkout holds per customer
+        </label>
+
+        <input
+          type="number"
+          id="field-maxCheckoutHolds"
+          name="maxCheckoutHolds"
+          value="{{ bookingForm.maxCheckoutHolds }}"
+          min="1"
+          max="2147483647"
+          step="1"
+          required
+          aria-describedby="booking-limit-guidance{% if bookingFieldErrors.maxCheckoutHolds %} maxCheckoutHolds-error{% endif %}"
+          {% if bookingFieldErrors.maxCheckoutHolds %}
+            aria-invalid="true"
+          {% endif %}
+        >
+
+        {% if bookingFieldErrors.maxCheckoutHolds %}
+
+          <p id="maxCheckoutHolds-error" class="field-error">
+            {{ bookingFieldErrors.maxCheckoutHolds }}
+          </p>
+
+        {% endif %}
+
+      </div>
+
+      {# CFG-15: No-show grace period. #}
+      <div class="form-field">
+
+        <label for="field-noShowGraceMinutes">
+          No-show grace period (minutes)
+        </label>
+
+        <input
+          type="number"
+          id="field-noShowGraceMinutes"
+          name="noShowGraceMinutes"
+          value="{{ bookingForm.noShowGraceMinutes }}"
+          min="0"
+          max="2147483647"
+          step="1"
+          required
+          aria-describedby="grace-period-guidance{% if bookingFieldErrors.noShowGraceMinutes %} noShowGraceMinutes-error{% endif %}"
+          {% if bookingFieldErrors.noShowGraceMinutes %}
+            aria-invalid="true"
+          {% endif %}
+        >
+
+        {% if bookingFieldErrors.noShowGraceMinutes %}
+
+          <p id="noShowGraceMinutes-error" class="field-error">
+            {{ bookingFieldErrors.noShowGraceMinutes }}
+          </p>
+
+        {% endif %}
+
+      </div>
+
+    </fieldset>
+
+    <button type="submit">
+      Save booking settings
+    </button>
+
+  </form>
+
+</section>
