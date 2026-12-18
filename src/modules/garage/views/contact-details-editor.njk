@@ -1,0 +1,156 @@
+{# T-23.2, US-PUB-01, BR-25, W-36: garage contact details #}
+
+<section aria-labelledby="edit-contact-details-heading">
+
+  <h2 id="edit-contact-details-heading">
+    Edit contact details
+  </h2>
+
+  <p id="contact-guidance">
+    Customers see these on the home page and when they can no longer
+    cancel a booking themselves. All three are required.
+  </p>
+
+  {% set contactForm = contactValues | default(settings) %}
+  {% set contactFieldErrors = contactErrors | default({}) %}
+
+  {% if contactErrors %}
+
+    <div class="error-summary" role="alert">
+
+      <h3>Contact details could not be saved</h3>
+
+      <ul>
+
+        {% for field, message in contactFieldErrors %}
+
+          <li>
+            <a href="#field-{{ field }}">
+              {{ message }}
+            </a>
+          </li>
+
+        {% endfor %}
+
+      </ul>
+
+    </div>
+
+  {% endif %}
+
+  <form method="post" action="/settings">
+
+    {# NFR-SEC-08: Synchroniser CSRF token. #}
+    <input
+      type="hidden"
+      name="_csrf"
+      value="{{ csrfToken }}"
+    >
+
+    <input
+      type="hidden"
+      name="action"
+      value="updateContactDetails"
+    >
+
+    <fieldset>
+
+      <legend>Garage contact details</legend>
+
+      <div class="form-field">
+
+        <label for="field-contactPhone">
+          Phone number
+        </label>
+
+        <input
+          type="tel"
+          id="field-contactPhone"
+          name="contactPhone"
+          value="{{ contactForm.contactPhone }}"
+          autocomplete="tel"
+          maxlength="20"
+          required
+          aria-describedby="contact-guidance{% if contactFieldErrors.contactPhone %} contactPhone-error{% endif %}"
+          {% if contactFieldErrors.contactPhone %}
+            aria-invalid="true"
+          {% endif %}
+        >
+
+        {% if contactFieldErrors.contactPhone %}
+
+          <p id="contactPhone-error" class="field-error">
+            {{ contactFieldErrors.contactPhone }}
+          </p>
+
+        {% endif %}
+
+      </div>
+
+      <div class="form-field">
+
+        <label for="field-contactEmail">
+          Email address
+        </label>
+
+        <input
+          type="email"
+          id="field-contactEmail"
+          name="contactEmail"
+          value="{{ contactForm.contactEmail }}"
+          autocomplete="email"
+          maxlength="254"
+          required
+          aria-describedby="contact-guidance{% if contactFieldErrors.contactEmail %} contactEmail-error{% endif %}"
+          {% if contactFieldErrors.contactEmail %}
+            aria-invalid="true"
+          {% endif %}
+        >
+
+        {% if contactFieldErrors.contactEmail %}
+
+          <p id="contactEmail-error" class="field-error">
+            {{ contactFieldErrors.contactEmail }}
+          </p>
+
+        {% endif %}
+
+      </div>
+
+      <div class="form-field">
+
+        <label for="field-contactAddress">
+          Address
+        </label>
+
+        <textarea
+          id="field-contactAddress"
+          name="contactAddress"
+          rows="4"
+          maxlength="300"
+          required
+          aria-describedby="contact-guidance{% if contactFieldErrors.contactAddress %} contactAddress-error{% endif %}"
+          {% if contactFieldErrors.contactAddress %}
+            aria-invalid="true"
+          {% endif %}
+        >{{ contactForm.contactAddress }}</textarea>
+
+        {% if contactFieldErrors.contactAddress %}
+
+          <p id="contactAddress-error" class="field-error">
+            {{ contactFieldErrors.contactAddress }}
+          </p>
+
+        {% endif %}
+
+      </div>
+
+    </fieldset>
+
+    <button type="submit">
+      Save contact details
+    </button>
+
+  </form>
+
+</section>
