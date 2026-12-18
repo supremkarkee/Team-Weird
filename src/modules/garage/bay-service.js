@@ -8,7 +8,8 @@ import { validate } from '../../shared/validate.js';
 
 import { hasActiveBookingsAffecting } from '../bookings/index.js';
 
-import { lockBays } from './service.js';
+import { lockDays, lockBays } from './service.js';
+import { scheduleDays, lockConfig } from './schedule-repository.js';
 
 import { baySchema } from './bay-validation.js';
 
@@ -32,13 +33,31 @@ export async function listManagedBays(actor) {
 async function changeBay(actor, form, requestId, active) {
   requireGarageAdmin(actor);
 
-  // Validate submitted values before opening a transaction.
   const { bayNumber } = validate(baySchema, form);
 
   return withTransaction(async (db) => {
-    // BR-12: Lock the selected physical bay before
-    // checking its current state and booking allocations.
+    // BR-12: Retirement must follow the booking lock order.
+    // Lock calendar dates first, then the physical bay.
+    const dates = active ? null : await scheduleDays(db);
+
+    if (!active) {
+      if (dates.length === 0) {
+        throw new ConflictError('The booking window is unavailable.');
+      }
+
+      await lockDays(dates, { db });
+    }
+
     await lockBays([bayNumber], { db });
+
+    if (!active) {
+      // Protect the configuration while verifying the booking window.
+      await lockConfig(db);
+
+      if ((await scheduleDays(db)).join() !== dates.join()) {
+        throw new ConflictError('The booking window changed. Please retry.');
+      }
+    }
 
     const existing = await getBay(bayNumber, db);
 
@@ -46,14 +65,13 @@ async function changeBay(actor, form, requestId, active) {
       throw new NotFoundError('Bay not found');
     }
 
-    // Repeated submissions must not create duplicate
-    // database updates or audit records.
+    // Prevent duplicate updates and audit records.
     if (existing.isActive === active) {
       return false;
     }
 
-    // BR-31 and EC-18: A bay cannot be retired while
-    // active bookings depend on its availability.
+    // BR-31 and EC-18: Refuse retirement when an active
+    // booking depends on the selected physical bay.
     if (!active) {
       const affected = await hasActiveBookingsAffecting({ bayNumber }, { db });
 
@@ -62,12 +80,10 @@ async function changeBay(actor, form, requestId, active) {
       }
     }
 
-    // Update the existing physical bay record.
     await setBayActive(bayNumber, active, db);
 
-    // ERD Section 7: Record the authenticated administrator,
-    // affected bay, previous state and requested state.
-    // Audit failure rolls back the bay update.
+    // Record the authenticated administrator and state change
+    // within the same transaction as the bay update.
     await record(
       {
         actorType: 'USER',

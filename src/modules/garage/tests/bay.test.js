@@ -47,6 +47,37 @@ before(async () => {
   });
 
   await pool.query(`
+        CREATE TEMP TABLE garage_config
+      (LIKE public.garage_config INCLUDING ALL);
+
+    CREATE TEMP TABLE calendar_day
+      (LIKE public.calendar_day INCLUDING ALL);
+
+    INSERT INTO garage_config (
+      time_zone,
+      operating_days,
+      opening_time,
+      closing_time,
+      horizon_days,
+      deposit_percent,
+      self_cancel_minutes,
+      max_active_bookings,
+      max_checkout_holds,
+      no_show_grace_minutes
+    )
+    VALUES (
+      'Europe/London',
+      'MON-SUN',
+      '09:00',
+      '17:00',
+      60,
+      10,
+      120,
+      2,
+      1,
+      30
+    );
+
     CREATE TEMP TABLE bay
       (LIKE public.bay INCLUDING ALL);
 
@@ -68,6 +99,7 @@ before(async () => {
 beforeEach(async () => {
   await pool.query(`
     TRUNCATE
+      pg_temp.calendar_day,
       pg_temp.bay,
       pg_temp.booking,
       pg_temp.audit_event;
