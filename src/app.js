@@ -7,7 +7,7 @@ import nunjucks from 'nunjucks';
 import session from 'express-session';
 import { csrfSync } from 'csrf-sync';
 import { config } from './config/index.js';
-import { attachUser, developmentSignInRouter } from './shared/auth.js';
+import { attachUser, developmentSignInRouter, requireRole } from './shared/auth.js';
 import { resolvePortal, requirePortal } from './shared/portal.js';
 import { createSecurityLog } from './shared/securityLog.js';
 import { pool } from './shared/db.js';
@@ -17,9 +17,13 @@ import { notFound, createErrorHandler } from './shared/errorHandler.js';
 // import { securityLog } from "./shared/securityLog.js";                // Do not remove
 import { formatPence } from './shared/money.js';
 import { router as vehiclesRouter } from './modules/vehicles/index.js';
+import {
+  router as garageRouter,
+  listActiveServices,
+  getSettings,
+} from './modules/garage/index.js';
 import { createRegistrationRouter, createSignInRouter } from './modules/identity/index.js';
 import { sendMail as defaultSendMail } from './shared/mail.js';
-import * as garage from './modules/garage/index.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -35,6 +39,7 @@ export function createApp({
     secret: config.sessionSecret,
     now: sessionNow,
   });
+
   // 'trust proxy' stays OFF: the app is never behind a proxy, so client-supplied
   // X-Forwarded-* headers must never be believed.
 
@@ -55,6 +60,7 @@ export function createApp({
     express: app,
     noCache: config.isDev,
   });
+
   env.addFilter('pence', formatPence); // {{ amount | pence }} -> $1,200.50
   app.set('view engine', 'njk');
 
@@ -77,7 +83,9 @@ export function createApp({
       (hostname) =>
         hostname === 'localhost' || hostname === '127.0.0.1' || hostname.endsWith('.localhost'),
     );
+
   const secureCookie = !localHttpDevelopment;
+
   app.use(
     session({
       store: sessionStore,
@@ -105,7 +113,9 @@ export function createApp({
         return next(new ForbiddenError('cross_portal_session'));
       });
     }
+
     if (!req.session.portal) req.session.portal = req.portal;
+
     return next();
   });
 
@@ -116,11 +126,13 @@ export function createApp({
   const { csrfSynchronisedProtection, generateToken } = csrfSync({
     getTokenFromRequest: (req) => req.body?._csrf,
   });
+
   app.use((req, res, next) => {
     res.locals.csrfToken = generateToken(req);
     res.locals.portal = req.portal;
     next();
   });
+
   app.use(csrfSynchronisedProtection);
 
   // 8. Routes. Every guard is applied BEFORE the router it protects is mounted.
@@ -130,8 +142,8 @@ export function createApp({
   app.get('/', async (req, res) => {
     if (req.portal === 'STAFF') return res.render('staff-home.njk');
     const [services, settings] = await Promise.all([
-      garage.listActiveServices({ db }),
-      garage.getSettings({ db }),
+      listActiveServices({ db }),
+      getSettings({ db }),
     ]);
     return res.render('home.njk', {
       services,
@@ -156,6 +168,9 @@ export function createApp({
 
   // US-VEH-01 to 03: customer portal only (NFR-SEC-01); the router itself requires CUSTOMER
   app.use('/vehicles', requirePortal('APP'), vehiclesRouter);
+
+  // US-BK-17: Garage settings are restricted to garage administrators on the staff portal.
+  app.use('/settings', requirePortal('STAFF'), requireRole('GARAGE_ADMIN'), garageRouter);
 
   // As more modules arrive, mount them the same way, never before their guards:
   // app.use('/schedule', requirePortal('STAFF'), operationsRouter);

@@ -1,0 +1,410 @@
+{# W-36: Garage settings - US-BK-17 #}
+{% extends "layouts/staff.njk" %}
+
+{% from "partials/table.njk" import dataTable %}
+{% from "partials/errors.njk" import errorSummary %}
+{% from "partials/flash.njk" import flashMessage %}
+
+{% block title %}Garage settings{% endblock %}
+
+{% block content %}
+
+  <h1>Garage settings</h1>
+
+  {# Display one-time notifications. #}
+  {% for item in messages | default([]) %}
+    {{ flashMessage(item.message) }}
+  {% endfor %}
+
+  {# BR-31: Operating schedule conflict feedback. #}
+  {% if conflict %}
+    <div class="error-summary" role="alert">
+      <h2>Operating hours could not be updated</h2>
+      <p>{{ conflict }}</p>
+    </div>
+  {% endif %}
+
+  <p>
+    View the current garage configuration, operating hours,
+    service bays, available services and booking restrictions.
+  </p>
+
+  {% set weekdayNames = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday"
+  ] %}
+
+  {# Current operating schedule. #}
+  <section aria-labelledby="operating-hours-heading">
+
+    <h2 id="operating-hours-heading">Operating hours</h2>
+
+    <dl>
+      <dt>Time zone</dt>
+      <dd>{{ settings.timeZone }}</dd>
+
+      <dt>Operating days</dt>
+      <dd>
+        {% for day in settings.operatingWeekdays %}
+          {{ weekdayNames[day - 1] }}{% if not loop.last %}, {% endif %}
+        {% else %}
+          No operating days configured.
+        {% endfor %}
+      </dd>
+
+      <dt>Opening time</dt>
+      <dd>{{ settings.openingTime }}</dd>
+
+      <dt>Closing time</dt>
+      <dd>{{ settings.closingTime }}</dd>
+    </dl>
+
+  </section>
+
+  {# Operating schedule editor. #}
+  <section aria-labelledby="edit-hours-heading">
+
+    <h2 id="edit-hours-heading">Edit operating hours</h2>
+
+    <p>
+      Select the days on which the garage operates and specify
+      the daily opening and closing times.
+    </p>
+
+    <p id="schedule-guidance">
+      Opening and closing times must fall on the hour.
+      The garage must remain open for at least one hour.
+    </p>
+
+    <p>
+      Changes that would affect existing active bookings
+      will be refused.
+    </p>
+
+    {% set schedule = values | default(settings) %}
+    {% set fieldErrors = errors | default({}) %}
+
+    {{ errorSummary(fieldErrors) }}
+
+    <form method="post" action="/settings">
+
+      <input
+        type="hidden"
+        name="_csrf"
+        value="{{ csrfToken }}"
+      >
+
+      <fieldset
+        id="field-operatingWeekdays"
+        {% if fieldErrors.operatingWeekdays %}
+          aria-describedby="operatingWeekdays-error"
+        {% endif %}
+      >
+
+        <legend>Operating days</legend>
+
+        {% if fieldErrors.operatingWeekdays %}
+          <p id="operatingWeekdays-error" class="field-error">
+            {{ fieldErrors.operatingWeekdays }}
+          </p>
+        {% endif %}
+
+        {% for dayName in weekdayNames %}
+
+          <div class="form-field">
+
+            <input
+              type="checkbox"
+              id="weekday-{{ loop.index }}"
+              name="operatingWeekdays"
+              value="{{ loop.index }}"
+              {% if loop.index in schedule.operatingWeekdays %}
+                checked
+              {% endif %}
+            >
+
+            <label for="weekday-{{ loop.index }}">
+              {{ dayName }}
+            </label>
+
+          </div>
+
+        {% endfor %}
+
+      </fieldset>
+
+      <div class="form-field">
+
+        <label for="field-openingTime">
+          Opening time
+        </label>
+
+        <input
+          type="time"
+          id="field-openingTime"
+          name="openingTime"
+          value="{{ schedule.openingTime }}"
+          step="3600"
+          required
+          aria-describedby="schedule-guidance{% if fieldErrors.openingTime %} openingTime-error{% endif %}"
+          {% if fieldErrors.openingTime %}
+            aria-invalid="true"
+          {% endif %}
+        >
+
+        {% if fieldErrors.openingTime %}
+          <p id="openingTime-error" class="field-error">
+            {{ fieldErrors.openingTime }}
+          </p>
+        {% endif %}
+
+      </div>
+
+      <div class="form-field">
+
+        <label for="field-closingTime">
+          Closing time
+        </label>
+
+        <input
+          type="time"
+          id="field-closingTime"
+          name="closingTime"
+          value="{{ schedule.closingTime }}"
+          step="3600"
+          required
+          aria-describedby="schedule-guidance{% if fieldErrors.closingTime %} closingTime-error{% endif %}"
+          {% if fieldErrors.closingTime %}
+            aria-invalid="true"
+          {% endif %}
+        >
+
+        {% if fieldErrors.closingTime %}
+          <p id="closingTime-error" class="field-error">
+            {{ fieldErrors.closingTime }}
+          </p>
+        {% endif %}
+
+      </div>
+
+      <button type="submit">
+        Save operating hours
+      </button>
+
+    </form>
+
+  </section>
+
+  {# Booking configuration and customer restrictions. #}
+  <section aria-labelledby="booking-settings-heading">
+
+    <h2 id="booking-settings-heading">Booking settings</h2>
+
+    <dl>
+      <dt>Booking horizon</dt>
+      <dd>{{ settings.horizonDays }} days</dd>
+
+      <dt>Deposit percentage</dt>
+      <dd>{{ settings.depositPercent }}%</dd>
+
+      <dt>Self-cancellation notice</dt>
+      <dd>{{ settings.selfCancelMinutes }} minutes</dd>
+
+      <dt>Maximum active bookings per customer</dt>
+      <dd>{{ settings.maxActiveBookings }}</dd>
+
+      <dt>Maximum checkout holds per customer</dt>
+      <dd>{{ settings.maxCheckoutHolds }}</dd>
+
+      <dt>No-show grace period</dt>
+      <dd>{{ settings.noShowGraceMinutes }} minutes</dd>
+    </dl>
+
+  </section>
+
+  {# CFG-08: Physical garage bay management. #}
+  <section aria-labelledby="garage-bays-heading">
+
+    <h2 id="garage-bays-heading">Garage bays</h2>
+
+    <p>Total active bays: {{ bays | length }}</p>
+
+    {% if managedBays is defined %}
+
+      <p>
+        Retire a bay when it is unavailable for new bookings.
+        Reactivate it when it is ready for use again.
+      </p>
+
+      <p>
+        A bay cannot be retired while an existing active
+        booking depends on it.
+      </p>
+
+      {# BR-31: Display rejected bay changes. #}
+      {% if bayError %}
+
+        <div class="error-summary" role="alert">
+
+          <h3>Garage bay could not be updated</h3>
+
+          <p>{{ bayError }}</p>
+
+        </div>
+
+      {% endif %}
+
+      {% if managedBays | length %}
+
+        <table>
+
+          <caption>Garage bay management</caption>
+
+          <thead>
+            <tr>
+              <th scope="col">Bay number</th>
+              <th scope="col">Status</th>
+              <th scope="col">Action</th>
+            </tr>
+          </thead>
+
+          <tbody>
+
+            {% for bay in managedBays %}
+
+              <tr>
+
+                <td>{{ bay.bayNumber }}</td>
+
+                <td>
+                  {% if bay.isActive %}
+                    Active
+                  {% else %}
+                    Retired
+                  {% endif %}
+                </td>
+
+                <td>
+
+                  <form method="post" action="/settings">
+
+                    {# NFR-SEC-08: CSRF protection. #}
+                    <input
+                      type="hidden"
+                      name="_csrf"
+                      value="{{ csrfToken }}"
+                    >
+
+                    <input
+                      type="hidden"
+                      name="bayNumber"
+                      value="{{ bay.bayNumber }}"
+                    >
+
+                    {% if bay.isActive %}
+
+                      <input
+                        type="hidden"
+                        name="action"
+                        value="retireBay"
+                      >
+
+                      <button
+                        type="submit"
+                        aria-label="Retire bay {{ bay.bayNumber }}"
+                      >
+                        Retire
+                      </button>
+
+                    {% else %}
+
+                      <input
+                        type="hidden"
+                        name="action"
+                        value="reactivateBay"
+                      >
+
+                      <button
+                        type="submit"
+                        aria-label="Reactivate bay {{ bay.bayNumber }}"
+                      >
+                        Reactivate
+                      </button>
+
+                    {% endif %}
+
+                  </form>
+
+                </td>
+
+              </tr>
+
+            {% endfor %}
+
+          </tbody>
+
+        </table>
+
+      {% else %}
+
+        <p>No garage bays are configured.</p>
+
+      {% endif %}
+
+    {% else %}
+
+      {# Preserve read-only rendering when only active bays are supplied. #}
+      {{ dataTable(
+        "Active garage bays",
+        [
+          { "key": "bayNumber", "label": "Bay number" }
+        ],
+        bays,
+        "No active garage bays are configured."
+      ) }}
+
+    {% endif %}
+
+  </section>
+
+  {# US-BK-17: Currently available garage services. #}
+  <section aria-labelledby="garage-services-heading">
+
+    <h2 id="garage-services-heading">Garage services</h2>
+
+    <p>Total active services: {{ services | length }}</p>
+
+    {% set serviceRows = [] %}
+
+    {% for service in services %}
+      {% set ignored = serviceRows.push({
+        "name": service.name,
+        "description": service.description or "No description available",
+        "duration": service.durationMinutes ~ " minutes",
+        "price": service.pricePence | pence
+      }) %}
+    {% endfor %}
+
+    {{ dataTable(
+      "Active garage services",
+      [
+        { "key": "name", "label": "Service name" },
+        { "key": "description", "label": "Description" },
+        { "key": "duration", "label": "Duration" },
+        { "key": "price", "label": "Price" }
+      ],
+      serviceRows,
+      "No active garage services are configured."
+    ) }}
+
+    {% if catalogue is defined %}
+      {% include "garage/views/service-editor.njk" %}
+    {% endif %}
+  </section>
+
+{% endblock %}
