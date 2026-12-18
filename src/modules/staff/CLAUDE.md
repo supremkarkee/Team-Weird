@@ -16,9 +16,13 @@ admin, log viewing and emergency access. Identity owns passwords, sessions and e
 bookings owns booking effects of technician changes; payments owns payment state. Access other
 modules only through their `index.js` interfaces.
 
-No staff implementation or published `index.js` contract is present on `origin/main`.
-Implemented exports: none. Proposed staff-administration and break-glass functions are pending
-the owning pair's public contract; do not invent signatures here.
+The published read contract is `listActiveTechnicians({ db })`, implemented by T95.1. It
+returns `[{ id, fullName }]` for accounts whose `app_user.role` is `TECHNICIAN` and whose
+`app_user.status` is `ACTIVE`, ordered by `fullName` and then UUID. It returns `[]` when no
+technician matches and propagates database failures. The optional `db` is the pool or an
+existing transaction client. The query selects no email, password hash, recovery code,
+session or other authentication fields. Staff administration and break-glass functions
+remain pending the owning pair's public contract; do not invent signatures here.
 
 ## Rules and testing
 
@@ -30,4 +34,6 @@ where the ERD requires it.
 
 Tests must cover US-STF-01 to US-STF-06, US-SA-01 to US-SA-03, role boundaries, portal
 separation, CSRF, logging, session revocation and technician-booking coordination. Cross-pair
-review and CI are required. AI assistance must be declared.
+review and CI are required. AI assistance must be declared. T95.1 used AI assistance to
+inspect the issue/specification, draft the least-privilege read contract, and generate tests;
+the implementation was reviewed against the repository and specification before verification.
