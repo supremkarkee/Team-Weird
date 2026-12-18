@@ -61,6 +61,12 @@ before(async () => {
     CREATE TEMP TABLE audit_event
       (LIKE public.audit_event INCLUDING ALL);
 
+    CREATE TEMP TABLE app_user
+      (LIKE public.app_user INCLUDING ALL);
+
+    CREATE TEMP TABLE session
+      (LIKE public.session INCLUDING ALL);
+
     CREATE TEMP TABLE security_event
       (LIKE public.security_event INCLUDING ALL);
 
@@ -104,6 +110,27 @@ before(async () => {
 
 // Restore a predictable four-bay garage before every test.
 beforeEach(async () => {
+  // Isolate PostgreSQL-backed sessions between HTTP tests.
+  await pool.query(`
+    TRUNCATE pg_temp.session, pg_temp.app_user
+  `);
+
+  // Provide active fictional identities for authenticated sessions.
+  for (const role of ['GARAGE_ADMIN', 'TECHNICIAN']) {
+    const fixture = AUTH_FIXTURES[role];
+
+    await pool.query(
+      `INSERT INTO pg_temp.app_user (
+         id,
+         email,
+         role,
+         status,
+         email_verified_at
+       )
+       VALUES ($1, $2, $3, 'ACTIVE', now())`,
+      [fixture.id, `${role.toLowerCase()}@garage-test.example`, fixture.role],
+    );
+  }
   await pool.query(`
     TRUNCATE
       pg_temp.bay,

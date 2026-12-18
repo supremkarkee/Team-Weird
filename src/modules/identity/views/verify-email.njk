@@ -1,0 +1,34 @@
+{# W-03 Email verification result #}
+{% extends "layouts/public.njk" %}
+
+{% block title %}Verify your email{% endblock %}
+
+{% block content %}
+{% from "partials/form.njk" import textField %}
+{% from "partials/errors.njk" import errorSummary %}
+
+{% if state == 'confirm' %}
+  <h1>Verify your email</h1>
+  <form method="post" action="/verify-email">
+    <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    <button type="submit" data-disable-on-submit>Verify my email</button>
+  </form>
+
+{% elif state == 'verified' %}
+  <h1>Your email is verified</h1>
+  <p>You can now sign in to your account.</p>
+  <p><a href="/login">Sign in</a></p>
+
+{% else %}
+  {# W-03 state: link expired or already used #}
+  <h1>This link has expired or has already been used</h1>
+  <p>Enter your email address and we will send you a new link.</p>
+  {{ errorSummary(errors) }}
+  <form method="post" action="/verify-email/resend" novalidate>
+    <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+    {{ textField('email', 'Email address', values, errors) }}
+    <button type="submit" data-disable-on-submit>Resend link</button>
+  </form>
+{% endif %}
+{% endblock %}

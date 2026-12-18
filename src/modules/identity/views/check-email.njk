@@ -1,0 +1,13 @@
+{# W-02 "check your email": identical whether or not the email already has an account #}
+{% extends "layouts/public.njk" %}
+
+{% block title %}Check your email{% endblock %}
+
+{% block content %}
+<h1>Check your email</h1>
+
+<p>If you can register with that address, we have sent you an email with a link to verify it.
+The link works for 24 hours.</p>
+
+<p>If you already have an account, we have emailed you about that instead.</p>
+{% endblock %}

@@ -25,5 +25,8 @@ export const config = Object.freeze({
     host: process.env.SMTP_HOST,
     port: Number(process.env.SMTP_PORT ?? 1025),
     from: process.env.MAIL_FROM,
+    // Only for a real SMTP service that needs a login (NFR-SEC-11: .env only)
+    user: process.env.SMTP_USER,
+    password: process.env.SMTP_PASSWORD,
   },
 });

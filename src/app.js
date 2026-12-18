@@ -11,15 +11,31 @@ import { attachUser, developmentSignInRouter, requireRole } from './shared/auth.
 import { resolvePortal, requirePortal } from './shared/portal.js';
 import { createSecurityLog } from './shared/securityLog.js';
 import { pool } from './shared/db.js';
+import { PostgresSessionStore } from './shared/session-store.js';
+import { ForbiddenError } from './shared/errors.js';
 import { notFound, createErrorHandler } from './shared/errorHandler.js';
 // import { securityLog } from "./shared/securityLog.js";                // Do not remove
 import { formatPence } from './shared/money.js';
 import { router as vehiclesRouter } from './modules/vehicles/index.js';
 import { router as garageRouter } from './modules/garage/index.js';
+import { createRegistrationRouter, createSignInRouter } from './modules/identity/index.js';
+import { sendMail as defaultSendMail } from './shared/mail.js';
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-export function createApp() {
+export function createApp({
+  db = pool,
+  sessionNow = () => new Date(),
+  sendMail = defaultSendMail,
+} = {}) {
   const app = express();
+  const securityLog = createSecurityLog({ db });
+  const sessionStore = new PostgresSessionStore({
+    db,
+    secret: config.sessionSecret,
+    now: sessionNow,
+  });
+
   // 'trust proxy' stays OFF: the app is never behind a proxy, so client-supplied
   // X-Forwarded-* headers must never be believed.
 
@@ -40,6 +56,7 @@ export function createApp() {
     express: app,
     noCache: config.isDev,
   });
+
   env.addFilter('pence', formatPence); // {{ amount | pence }} -> $1,200.50
   app.set('view engine', 'njk');
 
@@ -52,25 +69,51 @@ export function createApp() {
   // 5. Form bodies: flat fields only, small size limit
   app.use(express.urlencoded({ extended: false, limit: '20kb' }));
 
-  // 6. Sessions. Host-only cookie (no Domain attribute), so app.localhost and
-  //    staff.localhost each get their own (NFR-SEC-04).
-  //    TODO Pair 1: replace the default memory store with a store over the ERD
-  //    SESSION table that keeps only a hash of the session ID.
+  // 6. Sessions. Host-only cookies have no Domain attribute, so app.localhost
+  // and staff.localhost each get their own cookie (NFR-SEC-04).
+  const localHttpDevelopment =
+    process.env.NODE_ENV === 'development' &&
+    config.appBaseUrl.protocol === 'http:' &&
+    config.staffBaseUrl.protocol === 'http:' &&
+    [config.appBaseUrl.hostname, config.staffBaseUrl.hostname].every(
+      (hostname) =>
+        hostname === 'localhost' || hostname === '127.0.0.1' || hostname.endsWith('.localhost'),
+    );
+
+  const secureCookie = !localHttpDevelopment;
+
   app.use(
     session({
+      store: sessionStore,
       name: 'sid',
       secret: config.sessionSecret,
       resave: false,
       saveUninitialized: false,
       rolling: true,
-      cookie: {
+      cookie: (req) => ({
         httpOnly: true,
-        sameSite: 'lax',
-        secure: !config.isDev, // local development runs over plain HTTP
-        maxAge: 30 * 60 * 1000, // TODO Pair 1: 30 min customers, 15 min staff (AD-04)
-      },
+        sameSite: req.portal === 'STAFF' ? 'strict' : 'lax',
+        secure: secureCookie,
+        maxAge: req.portal === 'STAFF' ? 15 * 60 * 1000 : 30 * 60 * 1000,
+      }),
     }),
   );
+
+  // A copied cookie must not cross portals, even if a client ignores the
+  // host-only cookie boundary. The store also records the portal in SESSION.
+  app.use((req, res, next) => {
+    if (req.session.portal && req.session.portal !== req.portal) {
+      return req.session.destroy((err) => {
+        if (err) return next(err);
+        res.clearCookie('sid', { path: '/' });
+        return next(new ForbiddenError('cross_portal_session'));
+      });
+    }
+
+    if (!req.session.portal) req.session.portal = req.portal;
+
+    return next();
+  });
 
   // req.user is always a validated { id, role } derived from the session.
   app.use(attachUser);
@@ -79,11 +122,13 @@ export function createApp() {
   const { csrfSynchronisedProtection, generateToken } = csrfSync({
     getTokenFromRequest: (req) => req.body?._csrf,
   });
+
   app.use((req, res, next) => {
     res.locals.csrfToken = generateToken(req);
     res.locals.portal = req.portal;
     next();
   });
+
   app.use(csrfSynchronisedProtection);
 
   // 8. Routes. Every guard is applied BEFORE the router it protects is mounted.
@@ -95,8 +140,17 @@ export function createApp() {
   // walking skeleton. It is protected by the CSRF middleware above.
   app.use('/__dev/sign-in', developmentSignInRouter);
 
+  // US-AUTH-01: public registration and email verification (W-02, W-03), customer portal only
+  app.use(['/signup', '/verify-email'], requirePortal('APP'));
+  app.use(createRegistrationRouter({ sendMail }));
+
+  // US-AUTH-02, US-AUTH-05: customer sign-in and sign-out (W-04), customer portal only
+  app.use(['/login', '/logout'], requirePortal('APP'));
+  app.use(createSignInRouter({ securityLog }));
+
   // US-VEH-01 to 03: customer portal only (NFR-SEC-01); the router itself requires CUSTOMER
   app.use('/vehicles', requirePortal('APP'), vehiclesRouter);
+
   // US-BK-17: Garage settings are restricted to garage administrators on the staff portal.
   app.use('/settings', requirePortal('STAFF'), requireRole('GARAGE_ADMIN'), garageRouter);
 
@@ -105,7 +159,7 @@ export function createApp() {
 
   // 9. Not found, then errors (always last)
   app.use(notFound);
-  app.use(createErrorHandler({ securityLog: createSecurityLog({ db: pool }) }));
+  app.use(createErrorHandler({ securityLog }));
 
   return app;
 }
