@@ -5,9 +5,13 @@
  * Database errors are passed on to the caller, never turned into an empty result.
  *
  * listActiveServices({ db })                   [{ id, name, description, durationMinutes, pricePence }]
+ *
  * getSettings({ db })                          { timeZone, operatingWeekdays, openingTime, closingTime,
  *                                                horizonDays, depositPercent, selfCancelMinutes,
- *                                                maxActiveBookings, maxCheckoutHolds, noShowGraceMinutes }
+ *                                                maxActiveBookings, maxCheckoutHolds, noShowGraceMinutes,
+ *                                                contactPhone, contactEmail, contactAddress }
+ *                                              Contact details are null until set on W-36 (US-PUB-01, BR-25).
+ *
  * listActiveBays({ db })                       [{ bayNumber }], lowest number first (BR-10)
  * listClosedDays(fromDay, toDay, { db })       [{ day, closureReason }], both days included (BR-01)
  * listUnavailability(startAt, endAt, { db })   [{ technicianId, startAt, endAt }] overlapping (BR-03)

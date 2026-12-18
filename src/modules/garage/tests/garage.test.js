@@ -102,6 +102,9 @@ test('T-24.1: settings are returned with HH:MM times', async () => {
       maxActiveBookings: 2,
       maxCheckoutHolds: 1,
       noShowGraceMinutes: 30,
+      contactPhone: null,
+      contactEmail: null,
+      contactAddress: null,
     });
   });
 });
@@ -385,4 +388,38 @@ test('T-24.1 / BR-12: bays are locked lowest first, whatever order they are give
     await db.query('SELECT bay_number FROM bay WHERE bay_number = $1 FOR UPDATE NOWAIT', [high]);
   });
   await waiter;
+});
+
+test('T-23.2 / US-PUB-01: settings include the garage contact details', async () => {
+  await rolledBack(async (db) => {
+    await db.query('DELETE FROM garage_config');
+    await db.query(
+      `INSERT INTO garage_config (time_zone, operating_days, opening_time, closing_time,
+         horizon_days, deposit_percent, self_cancel_minutes, max_active_bookings,
+         max_checkout_holds, no_show_grace_minutes,
+         contact_phone, contact_email, contact_address)
+       VALUES ('Europe/London', 'MON-FRI', '09:00', '17:00', 60, 10, 120, 2, 1, 30,
+         '+447700900123', 'hello@garage.example.test', '1 Test Street, Testtown TE1 1ST')`,
+    );
+    const settings = await garage.getSettings({ db });
+    assert.equal(settings.contactPhone, '+447700900123');
+    assert.equal(settings.contactEmail, 'hello@garage.example.test');
+    assert.equal(settings.contactAddress, '1 Test Street, Testtown TE1 1ST');
+  });
+});
+
+test('T-23.2: the database refuses a phone number that is not +44 E.164', async () => {
+  await rolledBack(async (db) => {
+    await db.query('DELETE FROM garage_config');
+    await assert.rejects(
+      db.query(
+        `INSERT INTO garage_config (time_zone, operating_days, opening_time, closing_time,
+           horizon_days, deposit_percent, self_cancel_minutes, max_active_bookings,
+           max_checkout_holds, no_show_grace_minutes, contact_phone)
+         VALUES ('Europe/London', 'MON-FRI', '09:00', '17:00', 60, 10, 120, 2, 1, 30,
+           '07700 900123')`,
+      ),
+      /garage_config_contact_phone_ck/,
+    );
+  });
 });

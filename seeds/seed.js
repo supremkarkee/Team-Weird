@@ -229,8 +229,8 @@ export async function seedDatabase({
       `INSERT INTO garage_config
         (id, time_zone, operating_days, opening_time, closing_time, horizon_days,
          deposit_percent, self_cancel_minutes, max_active_bookings,
-         max_checkout_holds, no_show_grace_minutes, updated_at, updated_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+         max_checkout_holds, no_show_grace_minutes, updated_at, updated_by, contact_phone, contact_email, contact_address)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, '+447700900123', 'hello@garage.example.test', '1 Test Street, Testtown TE1 1ST')
        ON CONFLICT (id) DO NOTHING`,
       [
         GARAGE_CONFIGURATION.id,
