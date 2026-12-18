@@ -1,0 +1,50 @@
+{# W-11 Book, step 1: vehicle and service (US-BK-01) #}
+{% extends "layouts/customer.njk" %}
+{% from "partials/errors.njk" import errorSummary %}
+
+{% block title %}Book a service: vehicle and service{% endblock %}
+
+{% block content %}
+<h1>Book a service</h1>
+<p>Step 1 of 2: choose your vehicle and the service.</p>
+
+{{ errorSummary(errors) }}
+
+{% if not vehicles | length %}
+  <p>You need to add a vehicle before you can book.</p>
+  <p><a href="/vehicles/new">Add a vehicle</a></p>
+{% else %}
+  {# GET: choosing changes nothing. A new service always starts with no date (US-BK-01 AC2). #}
+  <form method="get" action="/book/date">
+    <fieldset>
+      <legend>Vehicle</legend>
+      {% if errors.vehicleId %}<p id="field-vehicleId" class="field-error">{{ errors.vehicleId }}</p>{% endif %}
+      {% for vehicle in vehicles %}
+        <div class="form-field">
+          <input type="radio" id="vehicle-{{ vehicle.id }}" name="vehicleId" value="{{ vehicle.id }}"
+            {% if chosen.vehicleId == vehicle.id or (vehicles | length == 1) %}checked{% endif %} required>
+          <label for="vehicle-{{ vehicle.id }}">
+            {{ vehicle.registrationNumber }}: {{ vehicle.make }} {{ vehicle.model }}
+          </label>
+        </div>
+      {% endfor %}
+    </fieldset>
+
+    <fieldset>
+      <legend>Service</legend>
+      {% if errors.serviceId %}<p id="field-serviceId" class="field-error">{{ errors.serviceId }}</p>{% endif %}
+      {% for service in services %}
+        <div class="form-field">
+          <input type="radio" id="service-{{ service.id }}" name="serviceId" value="{{ service.id }}"
+            {% if chosen.serviceId == service.id %}checked{% endif %} required>
+          <label for="service-{{ service.id }}">
+            {{ service.name }}: {{ service.pricePence | pence }}, {{ service.durationMinutes / 60 }} hour{% if service.durationMinutes != 60 %}s{% endif %}
+          </label>
+        </div>
+      {% endfor %}
+    </fieldset>
+
+    <button type="submit">Choose a date</button>
+  </form>
+{% endif %}
+{% endblock %}

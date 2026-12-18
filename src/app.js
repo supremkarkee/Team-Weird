@@ -20,6 +20,9 @@ import { router as vehiclesRouter } from './modules/vehicles/index.js';
 import { router as garageRouter, listActiveServices, getSettings } from './modules/garage/index.js';
 import { createRegistrationRouter, createSignInRouter } from './modules/identity/index.js';
 import { sendMail as defaultSendMail } from './shared/mail.js';
+// Imported from routes.js, not index.js, so importing bookings' public interface stays
+// free of configuration and database setup for other modules (see bookings/index.js).
+import { createBookingRouter } from './modules/bookings/routes.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -168,6 +171,10 @@ export function createApp({
 
   // US-VEH-01 to 03: customer portal only (NFR-SEC-01); the router itself requires CUSTOMER
   app.use('/vehicles', requirePortal('APP'), vehiclesRouter);
+
+  // US-BK-01: booking steps 1 and 2 (W-11, W-12), customer portal only (NFR-SEC-01);
+  // the router itself requires CUSTOMER and applies the AD-10 availability limiter.
+  app.use('/book', requirePortal('APP'), createBookingRouter({ securityLog }));
 
   // US-BK-17: Garage settings are restricted to garage administrators on the staff portal.
   app.use('/settings', requirePortal('STAFF'), requireRole('GARAGE_ADMIN'), garageRouter);
