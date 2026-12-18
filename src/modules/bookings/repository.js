@@ -131,3 +131,24 @@ export async function candidateSlots(
   );
   return rows.map((r) => ({ day: r.day, time: r.time, startAt: r.start_at, endAt: r.end_at }));
 }
+
+/**
+ * BR-04, BR-05: the active bookings that overlap [startAt, endAt) (BR-03), with only
+ * what the availability check needs. Never shown to customers (BR-09).
+ * @returns {Promise<{ bayNumber: number, technicianId: string, startAt: Date, endAt: Date }[]>}
+ */
+export async function activeBookingsBetween(startAt, endAt, db) {
+  db ??= (await import('../../shared/db.js')).pool;
+  const { rows } = await db.query(
+    `SELECT b.bay_number, b.technician_id, b.start_at, b.end_at
+     FROM booking b
+     WHERE ${ACTIVE_SQL} AND b.start_at < $2 AND b.end_at > $1`,
+    [startAt, endAt],
+  );
+  return rows.map((r) => ({
+    bayNumber: r.bay_number,
+    technicianId: r.technician_id,
+    startAt: r.start_at,
+    endAt: r.end_at,
+  }));
+}
