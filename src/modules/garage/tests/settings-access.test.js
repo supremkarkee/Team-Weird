@@ -45,8 +45,7 @@ before(async () => {
      ON CONFLICT (id) DO NOTHING`,
   );
 
-  const staffRoles = ['TECHNICIAN', 'GARAGE_ADMIN', 'TECH_ADMIN', 'SUPER_ADMIN'];
-
+  const staffRoles = ['CUSTOMER', 'TECHNICIAN', 'GARAGE_ADMIN', 'TECH_ADMIN', 'SUPER_ADMIN'];
   for (const role of staffRoles) {
     const identity = AUTH_FIXTURES[role];
 
