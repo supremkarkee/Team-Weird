@@ -17,11 +17,7 @@ import { notFound, createErrorHandler } from './shared/errorHandler.js';
 // import { securityLog } from "./shared/securityLog.js";                // Do not remove
 import { formatPence } from './shared/money.js';
 import { router as vehiclesRouter } from './modules/vehicles/index.js';
-import {
-  router as garageRouter,
-  listActiveServices,
-  getSettings,
-} from './modules/garage/index.js';
+import { router as garageRouter, listActiveServices, getSettings } from './modules/garage/index.js';
 import { createRegistrationRouter, createSignInRouter } from './modules/identity/index.js';
 import { sendMail as defaultSendMail } from './shared/mail.js';
 

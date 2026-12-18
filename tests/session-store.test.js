@@ -321,10 +321,7 @@ describe('PostgresSessionStore', () => {
 
     process.env.NODE_ENV = 'test';
     const secureApp = createApp({ db: new FakeDatabase() });
-    const secureResponse = await request(secureApp)
-      .get('/login')
-      .set('Host', APP_HOST)
-      .expect(200);
+    const secureResponse = await request(secureApp).get('/login').set('Host', APP_HOST).expect(200);
     assert.equal(secureResponse.headers['set-cookie'], undefined);
   });
 });
