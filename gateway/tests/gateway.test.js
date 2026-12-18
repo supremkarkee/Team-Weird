@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { createGateway } from '../src/gateway.js';
 import { signRequest, verifyReturn, MAX_SKEW_SECONDS } from '../src/signing.js';
+import { performance } from 'node:perf_hooks';
 
 const SECRET = 'test-only-gateway-secret-0123456789abcdef';
 const APP = 'http://app.localhost:3000';
@@ -408,9 +409,10 @@ describe('ERD §5 requirement 6: failures and timeouts on demand', () => {
 
   test('a slow card page returns the customer late, so the hold can lapse first (F/C-6.2)', async () => {
     const { body: s } = await newSession();
-    const started = Date.now();
+        const started = performance.now();
     const res = await submitCard(s.id, { cardNumber: CARDS.slow });
-    assert.ok(Date.now() - started >= SLOW_MS);
+    // A timer can fire a millisecond or two "early" by the wall clock, so allow for it.
+    assert.ok(performance.now() - started >= SLOW_MS - 5, 'the reply waited for the slow card');
     assert.equal(new URL(res.headers.get('location')).searchParams.get('status'), 'succeeded');
   });
 });
