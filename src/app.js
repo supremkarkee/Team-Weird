@@ -134,7 +134,7 @@ export function createApp({
   // 8. Routes. Every guard is applied BEFORE the router it protects is mounted.
   // W-01 / US-PUB-01: the public home page. It uses only these two garage reads and
   // passes on only the fields the page shows, so no customer, booking, staff or
-  // availability data can reach it (AC3). Contact details come from configuration (EC-31).
+  // availability data can reach it (AC3). Contact details are garage settings (T-23.2).
   app.get('/', async (req, res) => {
     if (req.portal === 'STAFF') return res.render('staff-home.njk');
     const [services, settings] = await Promise.all([
@@ -146,7 +146,11 @@ export function createApp({
       openingWeekdays: settings.operatingWeekdays,
       openingTime: settings.openingTime,
       closingTime: settings.closingTime,
-      contact: config.contact,
+      contact: {
+        phone: settings.contactPhone,
+        email: settings.contactEmail,
+        address: settings.contactAddress,
+      },
     });
   });
 

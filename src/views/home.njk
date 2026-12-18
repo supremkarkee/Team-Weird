@@ -53,13 +53,16 @@
 </table>
 
 <h2>Contact us</h2>
-{% if contact.phone or contact.email %}
+{% if contact.phone or contact.email or contact.address %}
   <ul>
     {% if contact.phone %}
-      <li>Phone: <a href="tel:{{ contact.phone | replace(' ', '') }}">{{ contact.phone }}</a></li>
+      <li>Phone: <a href="tel:{{ contact.phone }}">{{ contact.phone }}</a></li>
     {% endif %}
     {% if contact.email %}
       <li>Email: <a href="mailto:{{ contact.email }}">{{ contact.email }}</a></li>
+    {% endif %}
+    {% if contact.address %}
+      <li>Address: {{ contact.address }}</li>
     {% endif %}
   </ul>
 {% else %}

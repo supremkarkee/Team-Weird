@@ -403,7 +403,6 @@ Add a row the moment you spot something while drawing, then carry on; triage it 
 | EC-28 | 16 Dec 2026 | Building T-23.1 garage settings | Agreed with Tejas that maximum active bookings and maximum checkout holds must each be at least 1. Garage closures are managed separately under CFG-03. The no-show grace period must be zero minutes or greater. | CFG-13, CFG-14, CFG-15, US-BK-17 |  |
 | EC-29 | 16 Dec 2026 | Building T-23.1 garage settings | Agreed with Tejas that administrators may reactivate previously deactivated services by restoring is_active. Reactivation must satisfy the current deposit percentage rule, ensuring both the deposit and remaining balance are greater than 0p. | BR-19, EC-26, US-BK-17 |  |
 | EC-30 | 16 Dec 2026 | Building T-23.1 garage settings | Agreed with Tejas that opening and closing times must fall on the hour. Closing time must be at least one hour after opening time, maintaining compatibility with the booking slot granularity. | CFG-04, CFG-05, CFG-06, D-08, US-BK-17 |  |
-| EC-31 | 18 Dec 2026 | Building T-30.1 public home page | W-01 and US-PUB-01 AC1 show the garage's contact details, and BP-07 says customers contact the garage by phone or email, but no table or CFG value holds them. Agreed with the team: a phone number and an email address, set as application configuration (GARAGE_CONTACT_PHONE and GARAGE_CONTACT_EMAIL), with no migration. EC-28 to EC-30 are taken by T-23.1 (#132). | US-PUB-01, W-01, BP-07 |  |
 
 ### Deferred to later iterations
 

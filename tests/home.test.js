@@ -1,7 +1,8 @@
 // US-PUB-01 (application user stories) and W-01: the public home page, through the real
 // app and the garage_test database. The test services have fixed IDs and are deleted
-// afterwards. The hidden customer and technician have fixed IDs and are left in place,
-// like the other test accounts, because the append-only security log may point at them.
+// afterwards. The garage contact details (T-23.2) are set for the test and put back after.
+// The hidden customer and technician have fixed IDs and are left in place, like the
+// other test accounts, because the append-only security log may point at them.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import request from 'supertest';
@@ -9,9 +10,6 @@ import request from 'supertest';
 process.env.APP_BASE_URL = 'http://app.localhost';
 process.env.STAFF_BASE_URL = 'http://staff.localhost';
 process.env.SESSION_SECRET ??= 'test-only-session-value';
-// Made-up values (01632 960xxx is an Ofcom drama number), so the test does not depend on .env
-process.env.GARAGE_CONTACT_PHONE = '01632 960301';
-process.env.GARAGE_CONTACT_EMAIL = 't30-contact@garage.test';
 
 const { createApp } = await import('../src/app.js');
 const { query, closePool } = await import('../src/shared/db.js');
@@ -41,6 +39,22 @@ const HIDDEN = {
     name: 'T30 Hidden Technician',
   },
 };
+// Made-up contact details: 07700 900xxx is an Ofcom drama number
+const CONTACT = {
+  phone: '+447700900301',
+  email: 't30-contact@garage.test',
+  address: '1 Test Street, Testtown TE1 1ST',
+};
+let savedContact;
+
+async function setContact({ phone, email, address }) {
+  await query(
+    `UPDATE garage_config SET contact_phone = $1, contact_email = $2, contact_address = $3
+     WHERE id = 1`,
+    [phone, email, address],
+  );
+}
+
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 const app = createApp();
@@ -59,6 +73,12 @@ async function homePage(host = APP) {
 
 before(async () => {
   await ensureGarageConfig(query);
+  const { rows } = await query(
+    `SELECT contact_phone AS phone, contact_email AS email, contact_address AS address
+     FROM garage_config WHERE id = 1`,
+  );
+  savedContact = rows[0];
+  await setContact(CONTACT);
   await deleteTestServices();
   await query(
     `INSERT INTO service_type (id, name, duration_minutes, price_pence, is_active)
@@ -94,6 +114,7 @@ before(async () => {
 after(async () => {
   try {
     await deleteTestServices();
+    if (savedContact) await setContact(savedContact);
   } finally {
     await closePool();
   }
@@ -121,10 +142,20 @@ test('US-PUB-01 AC1: a visitor sees the opening days and hours from the garage s
   }
 });
 
-test('US-PUB-01 AC1: a visitor sees the contact details', async () => {
+test('US-PUB-01 AC1: a visitor sees the contact details from the garage settings', async () => {
   const html = await homePage();
-  assert.match(html, /<a href="tel:01632960301">01632 960301<\/a>/);
+  assert.match(html, /<a href="tel:\+447700900301">\+447700900301<\/a>/);
   assert.match(html, /<a href="mailto:t30-contact@garage.test">t30-contact@garage.test<\/a>/);
+  assert.match(html, /Address: 1 Test Street, Testtown TE1 1ST/);
+});
+
+test('W-01: until the garage admin sets contact details, the page says so', async () => {
+  await setContact({ phone: null, email: null, address: null });
+  try {
+    assert.match(await homePage(), /Contact details are not listed yet\./);
+  } finally {
+    await setContact(CONTACT);
+  }
 });
 
 test('W-01: the page has Sign in and Register buttons', async () => {
