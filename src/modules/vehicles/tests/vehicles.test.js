@@ -238,7 +238,12 @@ describe('vehicles reference feature', () => {
   });
 
   test('NFR-SEC-01 [Sec]: vehicles are for signed-in customers on the customer portal only', async () => {
-    await request(app).get('/vehicles').set('Host', APP).expect(403);
+    // US-PUB-02 AC1: signed out, the customer is sent to sign in and back afterwards
+    await request(app)
+      .get('/vehicles')
+      .set('Host', APP)
+      .expect(302)
+      .expect('Location', '/login?next=%2Fvehicles');
     await request(app).get('/vehicles').set('Host', 'staff.localhost').expect(404);
   });
 });

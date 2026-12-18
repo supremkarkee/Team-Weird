@@ -26,12 +26,17 @@ const ACCOUNTS = {
   disabled: { id: '00000000-0000-4000-8000-000000000294', email: 't29-disabled@test.invalid' },
 };
 const UNKNOWN = 't29-nobody@test.invalid';
+// Not signed in: a customer-only page sends you to sign in (US-PUB-02, T-31.1)
+const SIGNED_OUT = '/login?next=%2Fvehicles';
 
 let passwordHash;
 let testStart;
 
 /** Create or reset one test account to a known state. */
-async function resetAccount({ id, email }, { role = 'CUSTOMER', status = 'ACTIVE', verified = true }) {
+async function resetAccount(
+  { id, email },
+  { role = 'CUSTOMER', status = 'ACTIVE', verified = true },
+) {
   await query(
     `INSERT INTO app_user (id, email, password_hash, role, status, email_verified_at)
      VALUES ($1, $2, $3, $4, $5, CASE WHEN $6 THEN now() END)
@@ -141,7 +146,7 @@ describe('US-AUTH-02 and US-AUTH-05 customer sign-in and sign-out', () => {
     assert.equal(res.status, 403);
     assert.match(res.text, /Verify your email first/);
     assert.match(res.text, /action="\/verify-email\/resend"/);
-    await agent.get('/vehicles').set('Host', APP).expect(403); // not signed in
+    await agent.get('/vehicles').set('Host', APP).expect('Location', SIGNED_OUT); // not signed in
   });
 
   test('US-AUTH-02 AC3 [Sec]: a wrong password and an unknown email get the same generic message', async () => {
@@ -207,7 +212,7 @@ describe('US-AUTH-02 and US-AUTH-05 customer sign-in and sign-out', () => {
     const res = await signIn(agent, ACCOUNTS.staff.email);
     assert.equal(res.status, 401);
     assert.match(res.text, /Your email or password is incorrect/);
-    await agent.get('/vehicles').set('Host', APP).expect(403);
+    await agent.get('/vehicles').set('Host', APP).expect('Location', SIGNED_OUT);
   });
 
   test('US-AUTH-02 [Sec]: a disabled account gets the same generic message', async () => {
@@ -230,7 +235,11 @@ describe('US-AUTH-02 and US-AUTH-05 customer sign-in and sign-out', () => {
     assert.notEqual(after, before);
 
     // The pre-sign-in cookie does not carry the signed-in session
-    await request(app).get('/vehicles').set('Host', APP).set('Cookie', before).expect(403);
+    await request(app)
+      .get('/vehicles')
+      .set('Host', APP)
+      .set('Cookie', before)
+      .expect('Location', SIGNED_OUT);
   });
 
   test('US-AUTH-05 AC1 [Sec]: signing out revokes the session on the server; the old cookie no longer works', async () => {
@@ -249,7 +258,11 @@ describe('US-AUTH-02 and US-AUTH-05 customer sign-in and sign-out', () => {
     assert.match(out.headers['set-cookie'].join(';'), /sid=;/); // cookie cleared
 
     // Reusing the old cookie, as someone who copied it would
-    await request(app).get('/vehicles').set('Host', APP).set('Cookie', cookie).expect(403);
+    await request(app)
+      .get('/vehicles')
+      .set('Host', APP)
+      .set('Cookie', cookie)
+      .expect('Location', SIGNED_OUT);
 
     const { rows } = await query('SELECT revoked_at FROM session WHERE token_hash = $1', [
       hashSessionId(sessionIdFrom(cookie), process.env.SESSION_SECRET),

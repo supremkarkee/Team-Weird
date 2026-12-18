@@ -34,6 +34,13 @@ Implemented on T-29.1 (customer sign-in and sign-out):
   regenerates the session and logs LOGIN_SUCCESS, LOGIN_FAILED and LOCKOUT. Sign-out revokes the
   session row through the session store.
 
+Implemented on T-31.1 (sign-in prompt and safe return, US-PUB-02):
+
+- `promptCustomerSignIn` (in `src/shared/auth.js`) sends a signed-out visitor on a customer-only
+  page to `/login?next=<the page>`. `safeReturnPath(value)` in `return-path.js` accepts only a
+  same-site relative path; anything else (another website, `//host`, backslashes, control
+  characters, `/login`, `/logout`) is ignored and the customer goes to the default page.
+
 The staff login, MFA and reset exports remain pending until
 the identity implementation publishes them. Do not present guessed function signatures as a
 contract.

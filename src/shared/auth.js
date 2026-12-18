@@ -105,6 +105,22 @@ function requirePortalRole(portal, ...roles) {
   };
 }
 
+/**
+ * US-PUB-02 AC1: a visitor who is not signed in on the customer portal is sent to the
+ * sign-in page (W-04, which links to Register) instead of a 403. For a GET, the page they
+ * asked for goes with them as ?next= so they come back to it after signing in (AC2);
+ * the sign-in page checks it is a same-site path (AC3). A form posted while signed out is
+ * not replayed, so other methods go to /login without it. Signed-in users and the staff
+ * portal pass straight through to the route's own guards (requirePortal, requireRole).
+ */
+export function promptCustomerSignIn(req, res, next) {
+  if (req.user || req.portal !== CUSTOMER_PORTAL) return next();
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    return res.redirect(`/login?next=${encodeURIComponent(req.originalUrl)}`);
+  }
+  return res.redirect(303, '/login');
+}
+
 /** Customer-only routes belong to the APP portal. */
 export const requireCustomer = requirePortalRole(CUSTOMER_PORTAL, 'CUSTOMER');
 

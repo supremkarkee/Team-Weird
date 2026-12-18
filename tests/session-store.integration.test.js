@@ -274,11 +274,13 @@ test(
         .expect(200);
 
       await call((done) => store.destroy(sessionId, done));
+      // Signed out again: sent to sign in (US-PUB-02, T-31.1) instead of reaching the page
       const replay = await request(app)
         .get('/vehicles/new')
         .set('Host', APP_HOST)
         .set('Cookie', browserCookie)
-        .expect(403);
+        .expect(302)
+        .expect('Location', '/login?next=%2Fvehicles%2Fnew');
       replayCookie = replay.headers['set-cookie']?.[0]?.split(';', 1)[0];
       const { rows } = await query(`SELECT revoked_at FROM session WHERE token_hash = $1`, [
         hashSessionId(sessionId, sessionSecret),
