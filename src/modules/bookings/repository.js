@@ -87,3 +87,47 @@ export async function blockersForCustomer(customerId, db) {
   );
   return { hasActiveBookings: rows[0].active, hasOutstandingBalance: rows[0].owed };
 }
+
+/**
+ * CFG-07, BR-45: the bookable dates, tomorrow to today + horizonDays inclusive,
+ * where "today" is the database clock's date in the garage's time zone (CFG-01).
+ * @returns {Promise<{ fromDay: string, toDay: string }>}
+ */
+export async function bookingWindow({ timeZone, horizonDays }, db) {
+  db ??= (await import('../../shared/db.js')).pool;
+  const { rows } = await db.query(
+    `SELECT to_char(today + 1, 'YYYY-MM-DD') AS from_day,
+            to_char(today + $2::int, 'YYYY-MM-DD') AS to_day
+     FROM (SELECT (now() AT TIME ZONE $1)::date AS today) AS t`,
+    [timeZone, horizonDays],
+  );
+  return { fromDay: rows[0].from_day, toDay: rows[0].to_day };
+}
+
+/**
+ * BR-01, BR-02: every candidate slot in the window, earliest first. A slot is a
+ * date that is an operating weekday and not closed, at one of `startTimes`. Its
+ * start and end are exact instants, converted in the garage's time zone so
+ * British Summer Time is handled by PostgreSQL.
+ * @returns {Promise<{ day: string, time: string, startAt: Date, endAt: Date }[]>}
+ */
+export async function candidateSlots(
+  { timeZone, fromDay, toDay, operatingWeekdays, closedDays, startTimes, durationMinutes },
+  db,
+) {
+  db ??= (await import('../../shared/db.js')).pool;
+  const { rows } = await db.query(
+    `SELECT to_char(d.day, 'YYYY-MM-DD') AS day,
+            t.time,
+            (d.day + t.time::time) AT TIME ZONE $1 AS start_at,
+            ((d.day + t.time::time) AT TIME ZONE $1) + make_interval(mins => $7::int) AS end_at
+     FROM generate_series($2::date, $3::date, interval '1 day') AS g (day_ts)
+     CROSS JOIN LATERAL (SELECT g.day_ts::date AS day) AS d
+     CROSS JOIN unnest($6::text[]) WITH ORDINALITY AS t (time, position)
+     WHERE EXTRACT(ISODOW FROM d.day)::int = ANY ($4::int[])
+       AND NOT (d.day = ANY ($5::date[]))
+     ORDER BY d.day, t.position`,
+    [timeZone, fromDay, toDay, operatingWeekdays, closedDays, startTimes, durationMinutes],
+  );
+  return rows.map((r) => ({ day: r.day, time: r.time, startAt: r.start_at, endAt: r.end_at }));
+}

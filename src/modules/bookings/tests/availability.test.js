@@ -1,8 +1,7 @@
 // T-25, US-BK-01: the pure availability check (BR-03, BR-05, BR-06, BR-09).
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-
-import { availableSlots, overlaps } from '../availability.js';
+import { availableSlots, overlaps, startTimes } from '../availability.js';
 
 const DAY = '2099-03-02'; // winter, so London time = UTC and the instants read plainly
 const T1 = '6f1d1c1e-2b7a-4c55-9a1e-000000000001';
@@ -156,5 +155,35 @@ describe('T-25 / BR-05, BR-06: availableSlots', () => {
     const text = JSON.stringify(result);
     assert.equal(text.includes(T1) || text.includes(T2), false, 'no technician IDs');
     assert.doesNotMatch(text, /bay|technician|startAt|endAt/i);
+  });
+});
+
+describe('T-25 / BR-02, CFG-06: startTimes', () => {
+  test('a 60-minute service can start every hour until an hour before closing', () => {
+    assert.deepEqual(
+      startTimes({ openingTime: '09:00', closingTime: '17:00', durationMinutes: 60 }),
+      ['09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00'],
+    );
+  });
+
+  test('a 180-minute service must end by closing', () => {
+    assert.deepEqual(
+      startTimes({ openingTime: '09:00', closingTime: '17:00', durationMinutes: 180 }),
+      ['09:00', '10:00', '11:00', '12:00', '13:00', '14:00'],
+    );
+  });
+
+  test('a service longer than the day has no start times', () => {
+    assert.deepEqual(
+      startTimes({ openingTime: '09:00', closingTime: '11:00', durationMinutes: 180 }),
+      [],
+    );
+  });
+
+  test('a service that exactly fills the day has one start time', () => {
+    assert.deepEqual(
+      startTimes({ openingTime: '08:00', closingTime: '10:00', durationMinutes: 120 }),
+      ['08:00'],
+    );
   });
 });

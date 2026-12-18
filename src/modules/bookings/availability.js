@@ -49,3 +49,25 @@ export function availableSlots({
   // BR-09: nothing but dates and start times leaves this function.
   return [...byDay].map(([day, times]) => ({ day, times }));
 }
+
+/**
+ * BR-02, CFG-06: the on-the-hour start times a service can use, from opening
+ * until the latest start that still ends by closing. Clock times only: the same
+ * on every operating day.
+ *
+ * @param {{ openingTime: string, closingTime: string, durationMinutes: number }} input
+ *   'HH:MM' times (on the hour, as W-36 requires) and the service length
+ * @returns {string[]} e.g. ['09:00', '10:00', …, '16:00'] for 60 minutes, 09:00–17:00
+ */
+export function startTimes({ openingTime, closingTime, durationMinutes }) {
+  const minutes = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+  const open = minutes(openingTime);
+  const close = minutes(closingTime);
+  const times = [];
+  for (let start = open; start + durationMinutes <= close; start += 60) {
+    const hh = String(Math.floor(start / 60)).padStart(2, '0');
+    const mm = String(start % 60).padStart(2, '0');
+    times.push(`${hh}:${mm}`);
+  }
+  return times;
+}
