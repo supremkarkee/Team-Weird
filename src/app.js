@@ -17,7 +17,7 @@ import { notFound, createErrorHandler } from './shared/errorHandler.js';
 // import { securityLog } from "./shared/securityLog.js";                // Do not remove
 import { formatPence } from './shared/money.js';
 import { router as vehiclesRouter } from './modules/vehicles/index.js';
-import { router as garageRouter } from './modules/garage/index.js';
+import { router as garageRouter, listActiveServices, getSettings } from './modules/garage/index.js';
 import { createRegistrationRouter, createSignInRouter } from './modules/identity/index.js';
 import { sendMail as defaultSendMail } from './shared/mail.js';
 
@@ -132,8 +132,26 @@ export function createApp({
   app.use(csrfSynchronisedProtection);
 
   // 8. Routes. Every guard is applied BEFORE the router it protects is mounted.
-  app.get('/', (req, res) => {
-    res.render(req.portal === 'STAFF' ? 'staff-home.njk' : 'home.njk');
+  // W-01 / US-PUB-01: the public home page. It uses only these two garage reads and
+  // passes on only the fields the page shows, so no customer, booking, staff or
+  // availability data can reach it (AC3). Contact details are garage settings (T-23.2).
+  app.get('/', async (req, res) => {
+    if (req.portal === 'STAFF') return res.render('staff-home.njk');
+    const [services, settings] = await Promise.all([
+      listActiveServices({ db }),
+      getSettings({ db }),
+    ]);
+    return res.render('home.njk', {
+      services,
+      openingWeekdays: settings.operatingWeekdays,
+      openingTime: settings.openingTime,
+      closingTime: settings.closingTime,
+      contact: {
+        phone: settings.contactPhone,
+        email: settings.contactEmail,
+        address: settings.contactAddress,
+      },
+    });
   });
 
   // Temporary, explicitly enabled local-development sign-in stub for the
