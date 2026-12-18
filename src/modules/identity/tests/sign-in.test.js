@@ -30,7 +30,7 @@ const UNKNOWN = 't29-nobody@test.invalid';
 const SIGNED_OUT = '/login?next=%2Fvehicles';
 
 let passwordHash;
-let testStart;
+let earlierEvents = [];
 
 /** Create or reset one test account to a known state. */
 async function resetAccount(
@@ -71,12 +71,15 @@ async function userRow(id) {
   return rows[0];
 }
 
-/** Security events of one type for one account, since this test started. */
+/**
+ * Security events of one type for one account, written during the current test. Picked
+ * out by ID rather than by time: the Docker Desktop clock can step back between tests.
+ */
 async function eventsFor(eventType, userId) {
   const { rows } = await query(
     `SELECT portal FROM security_event
-     WHERE event_type = $1 AND occurred_at >= $2 AND user_id = $3`,
-    [eventType, testStart, userId],
+     WHERE event_type = $1 AND user_id = $2 AND NOT (id = ANY($3::uuid[]))`,
+    [eventType, userId, earlierEvents],
   );
   return rows;
 }
@@ -115,7 +118,12 @@ describe('US-AUTH-02 and US-AUTH-05 customer sign-in and sign-out', () => {
   });
 
   beforeEach(async () => {
-    testStart = (await query('SELECT now() AS now')).rows[0].now; // the database clock
+    const { rows } = await query(
+      `SELECT id FROM security_event
+       WHERE user_id = ANY($1::uuid[]) OR attempted_identifier_hash = $2`,
+      [Object.values(ACCOUNTS).map((a) => a.id), hashAttemptedIdentifier(UNKNOWN)],
+    );
+    earlierEvents = rows.map((r) => r.id);
     await resetAccount(ACCOUNTS.customer, {});
     await resetAccount(ACCOUNTS.unverified, { verified: false });
     await resetAccount(ACCOUNTS.staff, { role: 'TECHNICIAN' });
@@ -167,8 +175,9 @@ describe('US-AUTH-02 and US-AUTH-05 customer sign-in and sign-out', () => {
     assert.equal((await eventsFor('LOGIN_FAILED', ACCOUNTS.customer.id)).length, 1);
     const { rows } = await query(
       `SELECT user_id, attempted_identifier_hash, portal FROM security_event
-       WHERE event_type = 'LOGIN_FAILED' AND occurred_at >= $1 AND attempted_identifier_hash = $2`,
-      [testStart, hashAttemptedIdentifier(UNKNOWN)],
+        WHERE event_type = 'LOGIN_FAILED' AND NOT (id = ANY($1::uuid[]))
+        AND attempted_identifier_hash = $2`,
+      [earlierEvents, hashAttemptedIdentifier(UNKNOWN)],
     );
     assert.equal(rows.length, 1);
     assert.equal(rows[0].user_id, null);
