@@ -29,4 +29,9 @@ export const config = Object.freeze({
     user: process.env.SMTP_USER,
     password: process.env.SMTP_PASSWORD,
   },
+  // W-01 contact details (US-PUB-01 AC1, BP-07). Not secret. Agreed in EC-31.
+  contact: {
+    phone: process.env.GARAGE_CONTACT_PHONE,
+    email: process.env.GARAGE_CONTACT_EMAIL,
+  },
 });

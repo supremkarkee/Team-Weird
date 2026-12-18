@@ -296,7 +296,9 @@ describe('PostgresSessionStore', () => {
     const db = new FakeDatabase();
     const app = createApp({ db, sessionNow: () => new Date('2026-12-15T10:00:00.000Z') });
 
-    const customer = await request(app).get('/').set('Host', APP_HOST).expect(200);
+    // /login, not /: the customer home page (W-01, T-30.1) reads the garage module, which this
+    // fake database does not answer. The sign-in page starts a session in the same way.
+    const customer = await request(app).get('/login').set('Host', APP_HOST).expect(200);
     const customerCookie = customer.headers['set-cookie']?.[0];
     assert.match(customerCookie, /^sid=/);
     assert.match(customerCookie, /HttpOnly/);
@@ -319,7 +321,10 @@ describe('PostgresSessionStore', () => {
 
     process.env.NODE_ENV = 'test';
     const secureApp = createApp({ db: new FakeDatabase() });
-    const secureResponse = await request(secureApp).get('/').set('Host', APP_HOST).expect(200);
+    const secureResponse = await request(secureApp)
+      .get('/login')
+      .set('Host', APP_HOST)
+      .expect(200);
     assert.equal(secureResponse.headers['set-cookie'], undefined);
   });
 });

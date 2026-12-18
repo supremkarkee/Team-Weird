@@ -400,6 +400,7 @@ Add a row the moment you spot something while drawing, then carry on; triage it 
 | --- | --- | --- | --- | --- | --- |
 | EC-26 | 16 Dec 2026 | Building T-23.1 garage settings | Rounding can make the deposit or the balance 0p, which the gateway cannot charge: 10% of 4p gives a 0p deposit, 99% of 50p gives a 0p balance. Agreed: for every active service, 0p < deposit < price, checked on any price or CFG-11 change. | BR-19, US-BK-17 |  |
 | EC-27 | 16 Dec 2026 | Building T-23.1 garage settings | W-36 has no URL in the spec. Agreed: /settings on the staff portal, GARAGE_ADMIN only, POST for actions. | US-BK-17 |  |
+| EC-31 | 18 Dec 2026 | Building T-30.1 public home page | W-01 and US-PUB-01 AC1 show the garage's contact details, and BP-07 says customers contact the garage by phone or email, but no table or CFG value holds them. Agreed with the team: a phone number and an email address, set as application configuration (GARAGE_CONTACT_PHONE and GARAGE_CONTACT_EMAIL), with no migration. EC-28 to EC-30 are taken by T-23.1 (#132). | US-PUB-01, W-01, BP-07 |  |
 
 ### Deferred to later iterations
 
