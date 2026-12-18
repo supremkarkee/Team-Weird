@@ -76,6 +76,19 @@ describe('US-PUB-02 be prompted to sign in, then return', () => {
     assert.equal(nextFieldFrom(page.text), '/vehicles/new');
   });
 
+  test('US-PUB-02 AC1: starting a booking while signed out also goes to sign in', async () => {
+    const res = await request(app).get('/book').set('Host', APP).expect(302);
+    assert.equal(res.headers.location, '/login?next=%2Fbook');
+  });
+
+  test('US-PUB-02 AC2: signing in from the booking prompt returns to booking', async () => {
+    const agent = request.agent(app);
+    const prompt = await agent.get('/book').set('Host', APP).expect(302);
+    const res = await signInFrom(agent, prompt.headers.location);
+    assert.equal(res.status, 302);
+    assert.equal(res.headers.location, '/book');
+  });
+
   test('US-PUB-02 AC1: a form posted while signed out goes to sign in without a return path', async () => {
     const agent = request.agent(app);
     const page = await agent.get('/login').set('Host', APP);
