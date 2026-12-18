@@ -6,12 +6,13 @@ import { Router } from 'express';
 import { validate } from '../../shared/validate.js';
 import { ValidationError } from '../../shared/errors.js';
 import { signInSchema } from './validation.js';
+import { safeReturnPath } from './return-path.js';
 import { signIn, SIGN_IN } from './sign-in-service.js';
 
 const LOGIN = 'identity/views/login.njk';
 
-// Until the dashboard (W-07) exists, customers land on My vehicles (W-08).
-// T-31.1 sends them back to the page they came from instead.
+// Until the dashboard (W-07) exists, customers land on My vehicles (W-08), unless
+// they came from another page (US-PUB-02, T-31.1).
 const AFTER_SIGN_IN = '/vehicles';
 
 const MESSAGES = Object.freeze({
@@ -47,11 +48,14 @@ export function createSignInRouter({ securityLog }) {
   const router = Router();
 
   // W-04 Customer sign in
+  // US-PUB-02: ?next= is kept in a hidden field only if it is a safe same-site path.
   router.get('/login', (req, res) => {
-    res.render(LOGIN, { values: {}, errors: {} });
+    res.render(LOGIN, { values: {}, errors: {}, next: safeReturnPath(req.query.next) });
   });
 
   router.post('/login', async (req, res) => {
+    // Checked again here: the form field can be edited (US-PUB-02 AC3)
+    const next = safeReturnPath(req.body.next);
     let input;
     try {
       input = validate(signInSchema, req.body);
@@ -59,7 +63,7 @@ export function createSignInRouter({ securityLog }) {
       if (err instanceof ValidationError) {
         // Never re-fill the password
         const values = { email: req.body.email };
-        return res.status(400).render(LOGIN, { values, errors: err.fields });
+        return res.status(400).render(LOGIN, { values, errors: err.fields, next });
       }
       throw err;
     }
@@ -75,15 +79,15 @@ export function createSignInRouter({ securityLog }) {
       req.session.portal = req.portal;
       req.session.user = { id: userId, role: 'CUSTOMER' };
       await save(req);
-      return res.redirect(AFTER_SIGN_IN);
+      return res.redirect(next ?? AFTER_SIGN_IN);
     }
 
     const values = { email: input.email };
     if (outcome === SIGN_IN.UNVERIFIED) {
       // AC2: asked to verify, with a way to get a new link (posts to /verify-email/resend)
-      return res.status(403).render(LOGIN, { values, errors: {}, unverified: true });
+      return res.status(403).render(LOGIN, { values, errors: {}, unverified: true, next });
     }
-    return res.status(401).render(LOGIN, { values, errors: {}, failure: MESSAGES[outcome] });
+    return res.status(401).render(LOGIN, { values, errors: {}, failure: MESSAGES[outcome], next });
   });
 
   // US-AUTH-05: sign-out revokes the session on the server, not just the cookie

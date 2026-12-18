@@ -1,4 +1,4 @@
-{# W-04 Customer sign in (app.example.com/login) #}
+{# W-04 Customer sign in (app.example.com/login), with the US-PUB-02 return path #}
 {% extends "layouts/public.njk" %}
 
 {% block title %}Sign in{% endblock %}
@@ -32,6 +32,10 @@
 
 <form method="post" action="/login" novalidate>
   <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+  {% if next %}
+    {# Already checked as a same-site path (US-PUB-02 AC3); checked again on POST #}
+    <input type="hidden" name="next" value="{{ next }}">
+  {% endif %}
   {{ textField('email', 'Email address', values, errors) }}
 
   {# Not the textField partial: a password needs type="password" and is never re-filled #}

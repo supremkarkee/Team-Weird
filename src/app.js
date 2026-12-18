@@ -7,7 +7,12 @@ import nunjucks from 'nunjucks';
 import session from 'express-session';
 import { csrfSync } from 'csrf-sync';
 import { config } from './config/index.js';
-import { attachUser, developmentSignInRouter, requireRole } from './shared/auth.js';
+import {
+  attachUser,
+  developmentSignInRouter,
+  promptCustomerSignIn,
+  requireRole,
+} from './shared/auth.js';
 import { resolvePortal, requirePortal } from './shared/portal.js';
 import { createSecurityLog } from './shared/securityLog.js';
 import { pool } from './shared/db.js';
@@ -170,7 +175,9 @@ export function createApp({
   app.use(createSignInRouter({ securityLog }));
 
   // US-VEH-01 to 03: customer portal only (NFR-SEC-01); the router itself requires CUSTOMER
-  app.use('/vehicles', requirePortal('APP'), vehiclesRouter);
+  // US-PUB-02: a signed-out visitor is sent to sign in and comes back afterwards. Put
+  // promptCustomerSignIn in front of every customer-only router (bookings next).
+  app.use('/vehicles', requirePortal('APP'), promptCustomerSignIn, vehiclesRouter);
 
   // US-BK-01: booking steps 1 and 2 (W-11, W-12), customer portal only (NFR-SEC-01);
   // the router itself requires CUSTOMER and applies the AD-10 availability limiter.
