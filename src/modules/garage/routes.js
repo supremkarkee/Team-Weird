@@ -14,6 +14,8 @@ import { listManagedBays, retireBay, reactivateBay } from './bay-service.js';
 
 import { updateBookingSettings } from './booking-settings-service.js';
 
+import { updateContactDetails } from './contact-details-service.js';
+
 import {
   listManagedServices,
   createService,
@@ -39,6 +41,7 @@ const actionSchema = z
     'deactivateService',
     'reactivateService',
     'updateBookingSettings',
+    'updateContactDetails',
   ])
   .default('schedule');
 
@@ -99,6 +102,15 @@ function bookingFormValues(body) {
   };
 }
 
+// T-23.2: preserve only the three contact fields after a validation failure.
+function contactFormValues(body) {
+  return {
+    contactPhone: text(body.contactPhone),
+    contactEmail: text(body.contactEmail),
+    contactAddress: text(body.contactAddress),
+  };
+}
+
 // GET /settings
 // Display the configuration and one-time notifications.
 router.get('/', async (req, res) => {
@@ -128,6 +140,26 @@ async function saveBookingSettings(req, res) {
     return renderSettings(req, res.status(err.status), {
       bookingValues: bookingFormValues(req.body),
       bookingErrors: err.fields,
+    });
+  }
+}
+
+// T-23.2, US-PUB-01, BR-25: process the garage contact details.
+async function saveContactDetails(req, res) {
+  try {
+    const changed = await updateContactDetails(req.user, req.body, req.id);
+
+    setFlash(req, 'success', changed ? 'Contact details saved.' : 'No changes were needed.');
+
+    return res.redirect(303, '/settings');
+  } catch (err) {
+    if (!(err instanceof ValidationError)) {
+      throw err;
+    }
+
+    return renderSettings(req, res.status(err.status), {
+      contactValues: contactFormValues(req.body),
+      contactErrors: err.fields,
     });
   }
 }
@@ -279,6 +311,11 @@ router.post('/', async (req, res) => {
   // CFG-11, CFG-13, CFG-14 and CFG-15.
   if (action.data === 'updateBookingSettings') {
     return saveBookingSettings(req, res);
+  }
+
+  // T-23.2: garage contact details.
+  if (action.data === 'updateContactDetails') {
+    return saveContactDetails(req, res);
   }
 
   // US-BK-17: Service management operations.
