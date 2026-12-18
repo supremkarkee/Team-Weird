@@ -176,12 +176,18 @@ export function createApp({
 
   // US-VEH-01 to 03: customer portal only (NFR-SEC-01); the router itself requires CUSTOMER
   // US-PUB-02: a signed-out visitor is sent to sign in and comes back afterwards. Put
-  // promptCustomerSignIn in front of every customer-only router (bookings next).
+  // promptCustomerSignIn in front of every customer-only router.
   app.use('/vehicles', requirePortal('APP'), promptCustomerSignIn, vehiclesRouter);
 
   // US-BK-01: booking steps 1 and 2 (W-11, W-12), customer portal only (NFR-SEC-01);
   // the router itself requires CUSTOMER and applies the AD-10 availability limiter.
-  app.use('/book', requirePortal('APP'), createBookingRouter({ securityLog }));
+  // US-PUB-02: signed out, booking sends you to sign in and back, like /vehicles.
+  app.use(
+    '/book',
+    requirePortal('APP'),
+    promptCustomerSignIn,
+    createBookingRouter({ securityLog }),
+  );
 
   // US-BK-17: Garage settings are restricted to garage administrators on the staff portal.
   app.use('/settings', requirePortal('STAFF'), requireRole('GARAGE_ADMIN'), garageRouter);
