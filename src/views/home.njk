@@ -1,7 +1,76 @@
-﻿{# W-01 Home (public) #}
+﻿{# W-01 Home (public), US-PUB-01. Only active services, opening hours and contact details:
+   no customer, booking, staff or availability data (AC3). #}
 {% extends "layouts/public.njk" %}
+
 {% block title %}Garage: services and opening hours{% endblock %}
+
 {% block content %}
+{% set DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] %}
 <h1>Vehicle servicing</h1>
-<p>Skeleton is running on the customer portal. Services, hours and contact details arrive in Sprint 1 (US-PUB-01).</p>
+
+<h2>Our services</h2>
+{% if services | length %}
+  <table>
+    <caption>Services, how long they take and what they cost</caption>
+    <thead>
+      <tr>
+        <th scope="col">Service</th>
+        <th scope="col">Duration</th>
+        <th scope="col">Price</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for service in services %}
+        {% set hours = (service.durationMinutes / 60) | int %}
+        {% set minutes = service.durationMinutes % 60 %}
+        <tr>
+          <td>{{ service.name }}</td>
+          <td>
+            {%- if hours %}{{ hours }} {{ 'hour' if hours == 1 else 'hours' }}{% endif -%}
+            {%- if hours and minutes %} {% endif -%}
+            {%- if minutes %}{{ minutes }} minutes{% endif -%}
+          </td>
+          <td>{{ service.pricePence | pence }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% else %}
+  <p>No services are listed at the moment.</p>
+{% endif %}
+
+<h2>Opening hours</h2>
+<table>
+  <caption>Days and times the garage is open</caption>
+  <tbody>
+    {% for weekday in openingWeekdays %}
+      <tr>
+        <th scope="row">{{ DAY_NAMES[weekday - 1] }}</th>
+        <td>{{ openingTime }} to {{ closingTime }}</td>
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<h2>Contact us</h2>
+{% if contact.phone or contact.email or contact.address %}
+  <ul>
+    {% if contact.phone %}
+      <li>Phone: <a href="tel:{{ contact.phone }}">{{ contact.phone }}</a></li>
+    {% endif %}
+    {% if contact.email %}
+      <li>Email: <a href="mailto:{{ contact.email }}">{{ contact.email }}</a></li>
+    {% endif %}
+    {% if contact.address %}
+      <li>Address: {{ contact.address }}</li>
+    {% endif %}
+  </ul>
+{% else %}
+  <p>Contact details are not listed yet.</p>
+{% endif %}
+
+<p>
+  <a href="/login">Sign in</a>
+  <a href="/signup">Register</a>
+</p>
 {% endblock %}
