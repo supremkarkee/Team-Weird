@@ -1,0 +1,43 @@
+{# W-12 Book, step 2: date and time (US-BK-01). Only dates and start times (BR-09). #}
+{% extends "layouts/customer.njk" %}
+
+{% block title %}Book a service: date and time{% endblock %}
+
+{% block content %}
+<h1>Choose a date and time</h1>
+<p>Step 2 of 2: {{ service.name }} for {{ vehicle.registrationNumber }}.
+  <a href="{{ changeLink }}">Change vehicle or service</a></p>
+
+{% if dayNotAvailable %}
+  <p class="field-error" role="alert">That date is not available. Choose another date.</p>
+{% endif %}
+
+<h2>Date</h2>
+{# The next 60 days (CFG-07). Weekends, closed days and full days are greyed out (US-BK-01 AC1). #}
+<ul class="calendar">
+  {% for d in days %}
+    <li>
+      {% if d.available %}
+        <a href="/book/date?vehicleId={{ vehicle.id }}&amp;serviceId={{ service.id }}&amp;day={{ d.day }}"
+          {% if chosenDay and chosenDay.day == d.day %}aria-current="date"{% endif %}>{{ d.label }}</a>
+      {% else %}
+        <span class="unavailable" aria-disabled="true">{{ d.label }} (unavailable)</span>
+      {% endif %}
+    </li>
+  {% endfor %}
+</ul>
+
+{% if chosenDay %}
+  <h2>Start time on {{ chosenDay.label }}</h2>
+  {# The next step, the checkout hold (T-39), receives this choice and re-checks it. #}
+  <form method="post" action="/book/hold">
+    <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+    <input type="hidden" name="vehicleId" value="{{ vehicle.id }}">
+    <input type="hidden" name="serviceId" value="{{ service.id }}">
+    <input type="hidden" name="day" value="{{ chosenDay.day }}">
+    {% for time in chosenDay.times %}
+      <button type="submit" name="time" value="{{ time }}">{{ time }}</button>
+    {% endfor %}
+  </form>
+{% endif %}
+{% endblock %}

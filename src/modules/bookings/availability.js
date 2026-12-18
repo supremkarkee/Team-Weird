@@ -71,3 +71,25 @@ export function startTimes({ openingTime, closingTime, durationMinutes }) {
   }
   return times;
 }
+
+/**
+ * Every day from fromDay to toDay for the W-12 calendar, with its label and whether it
+ * has any start time. Days with none (weekends, closed, full) are shown greyed out.
+ */
+export function calendar({ fromDay, toDay, days }) {
+  const timesByDay = new Map(days.map((d) => [d.day, d.times]));
+  const format = new Intl.DateTimeFormat('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC', // the dates are already garage-local calendar dates
+  });
+  const result = [];
+  for (let d = new Date(`${fromDay}T00:00:00Z`); ; d.setUTCDate(d.getUTCDate() + 1)) {
+    const day = d.toISOString().slice(0, 10);
+    if (day > toDay) break;
+    const times = timesByDay.get(day) ?? [];
+    result.push({ day, label: format.format(d), times, available: times.length > 0 });
+  }
+  return result;
+}
