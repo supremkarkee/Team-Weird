@@ -32,7 +32,7 @@ export async function listActiveServices(db) {
   }));
 }
 
-/** The single settings row (CFG-01, 02, 04, 05, 07, 11 to 15). Times come back as HH:MM. */
+/** The single settings row (CFG-01, 02, 04, 05, 07, 11 to 15) and contact details (ERD §3). Times come back as HH:MM. */
 export async function findSettings(db) {
   const [r] = await select(
     db,
@@ -40,7 +40,8 @@ export async function findSettings(db) {
             to_char(opening_time, 'HH24:MI') AS opening_time,
             to_char(closing_time, 'HH24:MI') AS closing_time,
             horizon_days, deposit_percent, self_cancel_minutes,
-            max_active_bookings, max_checkout_holds, no_show_grace_minutes
+            max_active_bookings, max_checkout_holds, no_show_grace_minutes,
+            contact_phone, contact_email, contact_address
      FROM garage_config
      WHERE id = 1`,
   );
@@ -56,6 +57,9 @@ export async function findSettings(db) {
       maxActiveBookings: r.max_active_bookings,
       maxCheckoutHolds: r.max_checkout_holds,
       noShowGraceMinutes: r.no_show_grace_minutes,
+      contactPhone: r.contact_phone,
+      contactEmail: r.contact_email,
+      contactAddress: r.contact_address,
     }
   );
 }
