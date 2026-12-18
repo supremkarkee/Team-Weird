@@ -2,8 +2,8 @@
 // form (role, id, status, _csrf...) is dropped by validate() (US-AUTH-01 AC5).
 import { z } from 'zod';
 import { isCommonPassword } from './common-passwords.js';
+import { EMAIL_PATTERN, toUkE164 } from '../../shared/validate.js';
 
-const EMAIL = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:"]+$/;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/; // 32 random bytes as base64url
 
 // Emails are compared and stored in lower case, so one address is one account.
@@ -12,17 +12,11 @@ const email = z
   .trim()
   .toLowerCase()
   .pipe(
-    z.string().max(254, 'Enter a valid email address').regex(EMAIL, 'Enter a valid email address'),
+    z
+      .string()
+      .max(254, 'Enter a valid email address')
+      .regex(EMAIL_PATTERN, 'Enter a valid email address'),
   );
-
-/** ERD §2: UK numbers stored as E.164, e.g. "07700 900123" -> "+447700900123". */
-function toUkE164(value) {
-  const digits = value.replace(/[\s().-]/g, '');
-  if (/^0\d{10}$/.test(digits)) return `+44${digits.slice(1)}`;
-  if (/^\+44[1-9]\d{9}$/.test(digits)) return digits;
-  if (/^0044[1-9]\d{9}$/.test(digits)) return `+${digits.slice(2)}`;
-  return null;
-}
 
 export const registrationSchema = z.object({
   fullName: z

@@ -32,3 +32,20 @@ export function validate(schema, data) {
   }
   throw new ValidationError(fields);
 }
+
+/** Accepted email shape: one @, a dot in the domain, no spaces or brackets (ERD §1). */
+export const EMAIL_PATTERN = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:"]+$/;
+
+/**
+ * ERD §2: UK numbers stored as E.164, e.g. "07700 900123" -> "+447700900123".
+ * Returns null if the value is not a UK number.
+ * @param {string} value
+ * @returns {string|null}
+ */
+export function toUkE164(value) {
+  const digits = value.replace(/[\s().-]/g, '');
+  if (/^0[1-9]\d{9}$/.test(digits)) return `+44${digits.slice(1)}`;
+  if (/^\+44[1-9]\d{9}$/.test(digits)) return digits;
+  if (/^0044[1-9]\d{9}$/.test(digits)) return `+${digits.slice(2)}`;
+  return null;
+}
