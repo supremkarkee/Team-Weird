@@ -38,10 +38,14 @@ T-39 adds the checkout hold (US-BK-02, W-13) inside the module: `service.startCh
 `POST /book/hold/:id/cancel`. `startCheckout` runs F/C-1 transaction 1: an account lock
 first (`repository.lockCheckoutAccount`, so one account's checkouts never pass the BR-08
 caps together), then the BR-07 and BR-08 checks, then `allocation.allocateHold`.
-`allocateHold(db, input)` is T-40's: it takes the BR-12 day and bay locks, re-checks the
-slot, picks the bay and technician and inserts the hold, or throws `SlotTakenError`. Keep
-its signature; T-40 replaces the technician choice with BR-11. Hold timings are
+`allocateHold(db, input, { random })` (T-40) takes the BR-12 day and bay locks, re-checks
+the slot, picks the bay and technician and inserts the hold, or throws `SlotTakenError`.
+The choices are pure functions in `allocation.js`: `chooseBay` (BR-10, lowest free bay)
+and `chooseTechnician` (BR-11: fewest booked minutes on the date, D-01, unexpired holds
+included; ties by the injectable `random`, seeded in tests). Reuse them for moves and
+late payments (T-42, T-94) rather than writing new ones. Hold timings are
 `config.checkout` (CFG-09, CFG-10). These are internal, not exported from `index.js`.
+Tests that need several real connections use `tests/helpers/own-schema.js`.
 
 ## Rules and testing
 
