@@ -94,6 +94,62 @@ export async function allocateHold(db, input) {
   );
 }
 
+/**
+ * BR-10: the lowest-numbered bay with no active booking overlapping the slot.
+ *
+ * @param {number[]} bayNumbers the active bays
+ * @param {{ bayNumber: number, startAt: Date, endAt: Date }[]} bookings active bookings
+ * @param {{ startAt: Date, endAt: Date }} slot
+ * @returns {number | undefined} undefined if every bay is busy
+ */
+export function chooseBay(bayNumbers, bookings, slot) {
+  return [...bayNumbers]
+    .sort((a, b) => a - b)
+    .find((n) => !bookings.some((x) => x.bayNumber === n && overlaps(x, slot)));
+}
+
+/**
+ * BR-11, D-01: among the free technicians (BR-06), the one with the fewest booked minutes
+ * on the slot's date; a tie goes to the random source. Ties are sorted by ID first, so one
+ * random value always gives the same pick.
+ *
+ * Workload counts every active booking (BR-04), unexpired holds included, because a
+ * hold already holds its technician (decision, 21 Dec 2026).
+ *
+ * @param {object} input
+ * @param {string[]} input.technicianIds the active technicians
+ * @param {{ technicianId: string, startAt: Date, endAt: Date }[]} input.bookings active bookings
+ * @param {{ technicianId: string, startAt: Date, endAt: Date }[]} input.unavailability
+ * @param {Map<string, number>} input.minutesByTechnician active minutes on the date; missing = 0
+ * @param {{ startAt: Date, endAt: Date }} input.slot
+ * @param {() => number} input.random a value in [0, 1), like Math.random
+ * @returns {string | undefined} undefined if nobody is free
+ */
+export function chooseTechnician({
+  technicianIds,
+  bookings,
+  unavailability,
+  minutesByTechnician,
+  slot,
+  random,
+}) {
+  const free = technicianIds.filter(
+    (id) =>
+      !bookings.some((x) => x.technicianId === id && overlaps(x, slot)) &&
+      !unavailability.some((u) => u.technicianId === id && overlaps(u, slot)),
+  );
+  if (free.length === 0) return undefined;
+
+  const minutes = (id) => minutesByTechnician.get(id) ?? 0;
+  const least = Math.min(...free.map(minutes));
+  const tied = free.filter((id) => minutes(id) === least).sort();
+  if (tied.length === 1) return tied[0];
+
+  const r = random();
+  if (!(r >= 0 && r < 1)) throw new RangeError('random() must return a number in [0, 1)');
+  return tied[Math.floor(r * tied.length)];
+}
+
 function toDates(u) {
   return { startAt: new Date(u.startAt), endAt: new Date(u.endAt) };
 }
