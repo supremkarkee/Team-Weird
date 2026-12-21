@@ -21,6 +21,7 @@ const own = await createOwnSchema('t40_alloc', TABLES);
 
 const { pool } = await import('../../../shared/db.js');
 const { startCheckout } = await import('../service.js');
+const { SlotTakenError } = await import('../allocation.js');
 
 // Customers C1 to C3 each have one car. Technicians sort T1 < T2 by ID.
 const C1 = '00000000-0000-4000-8000-0000000040c1';
@@ -160,5 +161,85 @@ describe('T-40 / BR-10, BR-11: what a checkout is given', () => {
     await garage();
     const high = await checkout(C1, day, '09:00', { random: () => 0.99 });
     assert.equal((await allocationOf(high.id)).technician, T2);
+  });
+});
+
+describe('T-40 / BR-12: bookings for the same date at the same moment', () => {
+  /** Runs `rounds` rounds of two checkouts started together on separate connections. */
+  async function race(rounds, setup, [a, b], check) {
+    const day = await weekday();
+    for (let round = 0; round < rounds; round += 1) {
+      await garage(setup);
+      const { rows } = await pool.query('SELECT count(*)::int AS n FROM calendar_day');
+      assert.equal(rows[0].n, 0, 'no calendar_day row yet for the date');
+      const results = await Promise.allSettled([
+        checkout(a.customer, day, a.time),
+        checkout(b.customer, day, b.time),
+      ]);
+      await check(results, round, day);
+    }
+  }
+
+  test('BR-12: two checkouts for the last slot of a date with no calendar_day row: only one succeeds', async () => {
+    await race(
+      8,
+      { bays: [1] },
+      [
+        { customer: C1, time: '10:00' },
+        { customer: C2, time: '10:00' },
+      ],
+      async (results, round, day) => {
+        const held = results.filter((r) => r.status === 'fulfilled');
+        const lost = results.filter((r) => r.status === 'rejected');
+        assert.equal(held.length, 1, `round ${round}: exactly one hold`);
+        assert.ok(lost[0].reason instanceof SlotTakenError, String(lost[0].reason));
+
+        const { rows } = await pool.query(
+          `SELECT (SELECT count(*)::int FROM booking WHERE status = 'PENDING_PAYMENT') AS holds,
+                  (SELECT count(*)::int FROM calendar_day WHERE day = $1) AS days`,
+          [day],
+        );
+        assert.deepEqual(rows[0], { holds: 1, days: 1 }, `round ${round}`);
+      },
+    );
+  });
+
+  test('BR-12: two checkouts for the same slot with two bays both succeed, sharing nothing', async () => {
+    await race(
+      4,
+      { bays: [1, 2] },
+      [
+        { customer: C1, time: '10:00' },
+        { customer: C2, time: '10:00' },
+      ],
+      async (results, round) => {
+        assert.deepEqual(
+          results.map((r) => r.status),
+          ['fulfilled', 'fulfilled'],
+          `round ${round}`,
+        );
+        const [x, y] = await Promise.all(results.map((r) => allocationOf(r.value.id)));
+        assert.notEqual(x.bay, y.bay, `round ${round}: different bays`);
+        assert.notEqual(x.technician, y.technician, `round ${round}: different technicians`);
+      },
+    );
+  });
+
+  test('BR-12: two checkouts for different times on the same date both succeed', async () => {
+    await race(
+      4,
+      { bays: [1] },
+      [
+        { customer: C1, time: '09:00' },
+        { customer: C2, time: '11:00' },
+      ],
+      async (results, round) => {
+        assert.deepEqual(
+          results.map((r) => r.status),
+          ['fulfilled', 'fulfilled'],
+          `round ${round}`,
+        );
+      },
+    );
   });
 });
