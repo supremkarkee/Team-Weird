@@ -2,10 +2,9 @@
 // Internal to bookings: startCheckout (T-39) calls it inside its transaction, after the
 // account lock and the BR-07 and BR-08 checks.
 //
-// Placeholder until T-40: it keeps the agreed signature and the BR-12 lock order, and
-// picks the lowest free bay (BR-10) and the first free technician. T-40 replaces the
-// technician choice with BR-11 (least workload, injectable random tie-break) and adds
-// the concurrent-booking tests.
+// BR-12: the day's calendar_day row is locked first, so every booking for that date waits
+// its turn; then the chosen bay's row. chooseBay (BR-10) and chooseTechnician (BR-11) are
+// pure, so T-42 and T-94 can reuse them.
 import { ConflictError } from '../../shared/errors.js';
 import * as garage from '../garage/index.js';
 import * as staff from '../staff/index.js';
@@ -22,7 +21,8 @@ export class SlotTakenError extends ConflictError {
 }
 
 /**
- * TR-01: lock the day, re-check the slot, choose a bay and a technician, insert the hold.
+ * TR-01: lock the day, re-check the slot (BR-05), choose a bay (BR-10) and a technician
+ * (BR-11), lock the bay, insert the hold.
  *
  * @param {import('pg').PoolClient} db the caller's withTransaction() client
  * @param {object} input everything comes from the session or server lookups (BR-13)
@@ -34,10 +34,11 @@ export class SlotTakenError extends ConflictError {
  * @param {{ depositPence: number, balancePence: number }} input.money BR-19
  * @param {{ day: string, startAt: Date, endAt: Date }} input.slot a candidate slot (BR-01, BR-02)
  * @param {number} input.holdSeconds CFG-09
+ * @param {{ random?: () => number }} [options] BR-11's tie-break; seeded in tests
  * @returns {Promise<{ id: string, expiresAt: Date }>}
  * @throws {SlotTakenError} if no bay and technician are both free under the lock (BR-05)
  */
-export async function allocateHold(db, input) {
+export async function allocateHold(db, input, { random = Math.random } = {}) {
   const { slot } = input;
 
   // BR-12: the day first. lockDays creates the row if it is missing (ERD §3).
@@ -45,31 +46,37 @@ export async function allocateHold(db, input) {
 
   const startIso = slot.startAt.toISOString();
   const endIso = slot.endAt.toISOString();
-  const [closed, bays, technicians, bookings, unavailability] = await Promise.all([
-    garage.listClosedDays(slot.day, slot.day, { db }),
-    garage.listActiveBays({ db }),
-    staff.listActiveTechnicians({ db }),
-    repo.activeBookingsBetween(slot.startAt, slot.endAt, db),
-    garage.listUnavailability(startIso, endIso, { db }),
-  ]);
+  const [closed, bays, technicians, bookings, unavailability, minutesByTechnician] =
+    await Promise.all([
+      garage.listClosedDays(slot.day, slot.day, { db }),
+      garage.listActiveBays({ db }),
+      staff.listActiveTechnicians({ db }),
+      repo.activeBookingsBetween(slot.startAt, slot.endAt, db),
+      garage.listUnavailability(startIso, endIso, { db }),
+      repo.technicianMinutesOnDay(slot.day, db),
+    ]);
   if (closed.length > 0) throw new SlotTakenError();
 
-  // BR-10: lowest-numbered free bay (listActiveBays is lowest first).
-  const bay = bays.find(
-    (b) => !bookings.some((x) => x.bayNumber === b.bayNumber && overlaps(x, slot)),
+  // BR-05: a bay and a technician, both free for the whole slot.
+  const bayNumber = chooseBay(
+    bays.map((b) => b.bayNumber),
+    bookings,
+    slot,
   );
-  // BR-06: no conflicting booking and no unavailability. T-40: BR-11 choice.
-  const technician = technicians.find(
-    (t) =>
-      !bookings.some((x) => x.technicianId === t.id && overlaps(x, slot)) &&
-      !unavailability.some((u) => u.technicianId === t.id && overlaps(toDates(u), slot)),
-  );
-  if (!bay || !technician) throw new SlotTakenError();
+  const technicianId = chooseTechnician({
+    technicianIds: technicians.map((t) => t.id),
+    bookings,
+    unavailability: unavailability.map(toDates),
+    minutesByTechnician,
+    slot,
+    random,
+  });
+  if (bayNumber === undefined || technicianId === undefined) throw new SlotTakenError();
 
   // BR-12: then the bay. A bay retired before we got its lock is no longer free.
-  await garage.lockBays([bay.bayNumber], { db });
+  await garage.lockBays([bayNumber], { db });
   const stillActive = await garage.listActiveBays({ db });
-  if (!stillActive.some((b) => b.bayNumber === bay.bayNumber)) throw new SlotTakenError();
+  if (!stillActive.some((b) => b.bayNumber === bayNumber)) throw new SlotTakenError();
 
   return repo.insertHold(
     {
@@ -86,8 +93,8 @@ export async function allocateHold(db, input) {
       day: slot.day,
       startAt: slot.startAt,
       endAt: slot.endAt,
-      bayNumber: bay.bayNumber,
-      technicianId: technician.id,
+      bayNumber,
+      technicianId,
     },
     input.holdSeconds,
     db,
