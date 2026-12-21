@@ -152,3 +152,136 @@ export async function activeBookingsBetween(startAt, endAt, db) {
     endAt: r.end_at,
   }));
 }
+
+// ---------------------------------------------------------------------------
+// T-39, US-BK-02: checkout holds. Callers pass the transaction client.
+
+/**
+ * BR-08 (decision, 21 Dec 2026): serialise every checkout started by one account,
+ * whatever the date, so two tabs cannot both pass the caps. Taken first, before the
+ * BR-12 day and bay locks, and released when the transaction ends.
+ */
+export async function lockCheckoutAccount(accountId, db) {
+  await db.query(`SELECT pg_advisory_xact_lock(hashtextextended('checkout:' || $1::text, 0))`, [
+    accountId,
+  ]);
+}
+
+/**
+ * BR-08 counts, by BR-04 and the database clock: the account's open checkout holds,
+ * and the customer's active bookings (holds included).
+ * @returns {Promise<{ holds: number, active: number }>}
+ */
+export async function checkoutCounts(accountId, db) {
+  const { rows } = await db.query(
+    `SELECT
+       count(*) FILTER (WHERE b.created_by = $1 AND b.status = 'PENDING_PAYMENT'
+                          AND b.expires_at > now())::int AS holds,
+       count(*) FILTER (WHERE b.customer_id = $1 AND ${ACTIVE_SQL})::int AS active
+     FROM booking b
+     WHERE b.created_by = $1 OR b.customer_id = $1`,
+    [accountId],
+  );
+  return rows[0];
+}
+
+/** BR-07: does this vehicle already have an active booking overlapping [startAt, endAt) (BR-03)? */
+export async function vehicleHasOverlap(vehicleId, startAt, endAt, db) {
+  return exists(db, `b.vehicle_id = $1 AND ${ACTIVE_SQL} AND b.start_at < $3 AND b.end_at > $2`, [
+    vehicleId,
+    startAt,
+    endAt,
+  ]);
+}
+
+/**
+ * TR-01, BR-14, BR-30: insert a PENDING_PAYMENT hold that expires CFG-09 after now
+ * by the database clock (BR-45). Prices and snapshots come from the caller's server
+ * lookups, never from the request (BR-13).
+ * @returns {Promise<{ id: string, expiresAt: Date }>}
+ */
+export async function insertHold(hold, holdSeconds, db) {
+  const { rows } = await db.query(
+    `INSERT INTO booking (customer_id, vehicle_id, created_by, service_type_id,
+       service_name_snapshot, duration_minutes_snapshot, price_pence_snapshot,
+       deposit_pence, balance_pence, registration_snapshot, day, start_at, end_at,
+       bay_number, technician_id, status, expires_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+       'PENDING_PAYMENT', now() + make_interval(secs => $16::int))
+     RETURNING id, expires_at`,
+    [
+      hold.customerId,
+      hold.vehicleId,
+      hold.createdBy,
+      hold.serviceId,
+      hold.serviceName,
+      hold.durationMinutes,
+      hold.pricePence,
+      hold.depositPence,
+      hold.balancePence,
+      hold.registration,
+      hold.day,
+      hold.startAt,
+      hold.endAt,
+      hold.bayNumber,
+      hold.technicianId,
+      holdSeconds,
+    ],
+  );
+  return { id: rows[0].id, expiresAt: rows[0].expires_at };
+}
+
+/**
+ * W-13: one of the customer's own bookings with what the checkout page shows, read in
+ * the garage's time zone. secondsLeft is by the database clock, null once it is not a
+ * hold. Undefined if the booking is not this customer's, so the caller can refuse.
+ * Bay and technician are never read (BR-09).
+ */
+export async function findCustomerHold(bookingId, customerId, timeZone, db) {
+  db ??= (await import('../../shared/db.js')).pool;
+  const { rows } = await db.query(
+    `SELECT b.id, b.status, b.vehicle_id, b.service_type_id, b.service_name_snapshot,
+            b.registration_snapshot, b.price_pence_snapshot, b.deposit_pence, b.balance_pence,
+            to_char(b.day, 'YYYY-MM-DD') AS day,
+            to_char(b.start_at AT TIME ZONE $3, 'HH24:MI') AS start_time,
+            to_char(b.expires_at AT TIME ZONE $3, 'HH24:MI:SS') AS expires_time,
+            CASE WHEN b.status = 'PENDING_PAYMENT'
+                 THEN greatest(0, floor(extract(epoch FROM b.expires_at - now())))::int END
+              AS seconds_left
+     FROM booking b
+     WHERE b.id = $1 AND b.customer_id = $2`,
+    [bookingId, customerId, timeZone],
+  );
+  const r = rows[0];
+  return (
+    r && {
+      id: r.id,
+      status: r.status,
+      vehicleId: r.vehicle_id,
+      serviceId: r.service_type_id,
+      serviceName: r.service_name_snapshot,
+      registration: r.registration_snapshot,
+      pricePence: r.price_pence_snapshot,
+      depositPence: r.deposit_pence,
+      balancePence: r.balance_pence,
+      day: r.day,
+      startTime: r.start_time,
+      expiresTime: r.expires_time,
+      secondsLeft: r.seconds_left,
+    }
+  );
+}
+
+/**
+ * BR-21, TR-03: the customer abandons their hold. Guarded: only a PENDING_PAYMENT
+ * booking of theirs changes, and expires_at is cleared (booking_expires_at_ck).
+ * @returns {Promise<boolean>} whether a row changed
+ */
+export async function expireCustomerHold(bookingId, customerId, db) {
+  const { rowCount } = await db.query(
+    `UPDATE booking SET status = 'EXPIRED', expires_at = NULL, updated_at = now()
+     WHERE id = $1 AND customer_id = $2 AND status = 'PENDING_PAYMENT'`,
+    [bookingId, customerId],
+  );
+  return rowCount === 1;
+}
