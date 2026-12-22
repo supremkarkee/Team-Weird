@@ -1,0 +1,33 @@
+{# W-35 • US-BK-11 #}
+{% extends "layouts/staff.njk" %}
+{% from "partials/form.njk" import selectField %}
+{% from "partials/errors.njk" import errorSummary %}
+{% from "partials/flash.njk" import flashMessage %}
+{% block title %}Technician unavailability{% endblock %}
+{% block content %}
+  <h1>Technician unavailability</h1>
+  {% for item in messages %}
+    {{ flashMessage(item.message, 'alert' if item.type == 'warning' else 'status') }}
+  {% endfor %}
+  {{ errorSummary(errors) }}
+  <form method="post" action="/settings/unavailability">
+    <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+    <label for="field-technicianId">Technician</label>
+    <select id="field-technicianId" name="technicianId" required>
+      <option value="">Choose a technician</option>
+      {% for technician in technicians %}
+        <option value="{{ technician.id }}" {% if values.technicianId == technician.id %}selected{% endif %}>{{ technician.fullName }}</option>
+      {% endfor %}
+    </select>
+    <p>Enter dates and times in London time.</p>
+    {% for name, label in {startAt: 'Start', endAt: 'End'} %}
+      <div class="form-field">
+        <label for="field-{{ name }}">{{ label }}</label>
+        <input type="datetime-local" id="field-{{ name }}" name="{{ name }}" value="{{ values[name] }}" required>
+      </div>
+    {% endfor %}
+    {{ selectField('category', 'Category', categories, values, errors) }}
+    <button type="submit" data-disable-on-submit>Save unavailability</button>
+  </form>
+  <a href="/settings">Back to garage settings</a>
+{% endblock %}
