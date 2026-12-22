@@ -560,6 +560,62 @@ export async function confirmHold(bookingId, db) {
 }
 
 // ---------------------------------------------------------------------------
+// T-98: the garage admin's booking reads (US-GAD-01), behind bookings.find and .get.
+
+/**
+ * US-GAD-01 AC1, AC3, BR-36: bookings matching every filter given (validated by the
+ * caller), REASSIGNMENT_REQUIRED first, then soonest start, then ID. Each filter is a
+ * parameter; one that is not given matches everything. No contact details, notes or money.
+ * @returns {Promise<object[]>} BookingSummary
+ */
+export async function findBookings(filters, db) {
+  db ??= (await import('../../shared/db.js')).pool;
+  const { rows } = await db.query(
+    `SELECT ${SUMMARY_COLUMNS}
+     FROM booking b
+     WHERE ($1::date IS NULL OR b.day >= $1::date)
+       AND ($2::date IS NULL OR b.day <= $2::date)
+       AND ($3::text IS NULL OR b.status = $3::text)
+       AND ($4::uuid IS NULL OR b.technician_id = $4::uuid)
+       AND ($5::int IS NULL OR b.bay_number = $5::int)
+       AND ($6::text IS NULL
+            OR upper(regexp_replace(b.registration_snapshot, '\\s', '', 'g')) = $6::text)
+     ORDER BY (b.status = 'REASSIGNMENT_REQUIRED') DESC, b.start_at, b.id`,
+    [
+      filters.fromDay ?? null,
+      filters.toDay ?? null,
+      filters.status ?? null,
+      filters.technicianId ?? null,
+      filters.bayNumber ?? null,
+      filters.registrationNumber ?? null,
+    ],
+  );
+  return rows.map(toSummary);
+}
+
+/**
+ * US-GAD-01 AC2, BR-46: one booking's summary with the vehicle it is for (customer
+ * bookings) and the garage's note (admin bookings). Undefined if there is no such booking.
+ */
+export async function bookingDetail(bookingId, db) {
+  db ??= (await import('../../shared/db.js')).pool;
+  const { rows } = await db.query(
+    `SELECT ${SUMMARY_COLUMNS}, b.vehicle_id, b.customer_id, b.admin_note
+     FROM booking b WHERE b.id = $1`,
+    [bookingId],
+  );
+  const r = rows[0];
+  return (
+    r && {
+      summary: toSummary(r),
+      vehicleId: r.vehicle_id,
+      // BR-46: the note belongs to the garage's own bookings; a customer booking has none.
+      adminNote: r.customer_id === null ? r.admin_note : null,
+    }
+  );
+}
+
+// ---------------------------------------------------------------------------
 // T-42.2: the late payment path (F/C-6.2, BR-16). Callers pass the transaction client.
 
 /**
