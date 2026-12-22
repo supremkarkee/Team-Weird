@@ -139,10 +139,11 @@ describe('US-AUTH-03 staff sign-in with an emailed code', () => {
     const { rows } = await query('SELECT current_database() AS name');
     assert.equal(rows[0].name, 'garage_test', 'Identity tests need the garage_test database');
     passwordHash = await hash(PASSWORD, { type: argon2id });
-    app = createApp({ sendMail: async (email) => void sent.push(email) });
   });
 
   beforeEach(async () => {
+    // A new app for each test, so the NFR-SEC-05 rate limits start at zero (T-37.2)
+    app = createApp({ sendMail: async (email) => void sent.push(email) });
     await resetAccounts();
     sent.length = 0;
     const { rows } = await query('SELECT id FROM security_event WHERE user_id = ANY ($1::uuid[])', [

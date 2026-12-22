@@ -116,10 +116,11 @@ describe('US-AUTH-04 activate my staff account', () => {
   before(async () => {
     const { rows } = await query('SELECT current_database() AS name');
     assert.equal(rows[0].name, 'garage_test', 'Identity tests need the garage_test database');
-    app = createApp({ sendMail: fakeSendMail });
   });
 
   beforeEach(async () => {
+    // A new app for each test, so the NFR-SEC-05 rate limits start at zero (T-37.2)
+    app = createApp({ sendMail: fakeSendMail });
     await resetAccounts();
     sent.length = 0;
     const { rows } = await query('SELECT id FROM security_event WHERE user_id = ANY ($1::uuid[])', [

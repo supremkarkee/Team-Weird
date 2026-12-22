@@ -114,10 +114,11 @@ describe('US-AUTH-02 and US-AUTH-05 customer sign-in and sign-out', () => {
     const { rows } = await query('SELECT current_database() AS name');
     assert.equal(rows[0].name, 'garage_test', 'Identity tests need the garage_test database');
     passwordHash = await hash(PASSWORD, { type: argon2id });
-    app = createApp();
   });
 
   beforeEach(async () => {
+    // A new app for each test, so the NFR-SEC-05 rate limits start at zero (T-37.2)
+    app = createApp();
     const { rows } = await query(
       `SELECT id FROM security_event
        WHERE user_id = ANY($1::uuid[]) OR attempted_identifier_hash = $2`,
@@ -195,6 +196,9 @@ describe('US-AUTH-02 and US-AUTH-05 customer sign-in and sign-out', () => {
     assert.ok(row.locked_for_seconds > 14 * 60 && row.locked_for_seconds <= 15 * 60); // AD-02
     assert.equal((await eventsFor('LOCKOUT', ACCOUNTS.customer.id)).length, 1);
 
+    // A new app, so the per-account rate limit (5 per minute) starts at zero while the lock
+    // stays in the database: the 6th try reaches the lockout check, not a 429 (T-37.2)
+    app = createApp();
     const sixth = await signIn(request.agent(app), ACCOUNTS.customer.email); // right password
     assert.equal(sixth.status, 401);
     assert.match(sixth.text, /locked for 15 minutes/);

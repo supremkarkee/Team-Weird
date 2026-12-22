@@ -256,3 +256,64 @@ test('T-10 Done when: a valid event is written, an unknown type and a bad portal
   );
   assert.equal(calls.length, 1);
 });
+
+// T-37.2: the limits agreed for emailed-code and verification resends (EC-39)
+test('EC-39: the new resend limits have the agreed values', () => {
+  assert.deepEqual(RATE_LIMITS.signInCodeResendPerAccount, { windowMs: 10 * 60_000, limit: 3 });
+  assert.deepEqual(RATE_LIMITS.signInCodeResendPerIp, { windowMs: 60 * 60_000, limit: 20 });
+  assert.deepEqual(RATE_LIMITS.verificationResendPerEmail, { windowMs: 60 * 60_000, limit: 3 });
+  assert.deepEqual(RATE_LIMITS.verificationResendPerIp, { windowMs: 60 * 60_000, limit: 5 });
+});
+
+/** A tiny app whose session says which staff account is waiting for its code. */
+function createCodeStepApp(limiters) {
+  const app = express();
+  app.use((req, _res, next) => {
+    req.portal = 'STAFF';
+    const waiting = req.get('x-waiting');
+    req.session = waiting ? { signInStep: { userId: waiting } } : {};
+    next();
+  });
+  limiters.forEach((middleware) => app.use(middleware));
+  app.all('/', (_req, res) => res.send('ok'));
+  return app;
+}
+
+test('EC-39: code resends are counted per waiting account, not per IP', async () => {
+  const { signInCodeResendPerAccount } = createRateLimiters({ securityLog: fakeSecurityLog() });
+  const app = createCodeStepApp([signInCodeResendPerAccount]);
+
+  for (let index = 0; index < 3; index += 1) {
+    await request(app).post('/').set('x-waiting', 'account-a').expect(200);
+  }
+  await request(app).post('/').set('x-waiting', 'account-a').expect(429);
+  // The same IP, but another account waiting for its code, has its own count
+  await request(app).post('/').set('x-waiting', 'account-b').expect(200);
+});
+
+test('EC-39: code resends allow twenty per IP per hour across accounts', async () => {
+  const { signInCodeResendPerIp } = createRateLimiters({ securityLog: fakeSecurityLog() });
+  const app = createCodeStepApp([signInCodeResendPerIp]);
+
+  for (let index = 0; index < 20; index += 1) {
+    await request(app).post('/').set('x-waiting', `account-${index}`).expect(200);
+  }
+  await request(app).post('/').set('x-waiting', 'account-new').expect(429);
+});
+
+test('EC-39: verification resends count the trimmed, lower-cased email', async () => {
+  const { verificationResendPerEmail } = createRateLimiters({ securityLog: fakeSecurityLog() });
+  const app = createLimitApp(verificationResendPerEmail);
+
+  await expectAllowed(app, 3, { email: 'a@example.test' });
+  await request(app).post('/').type('form').send({ email: '  A@Example.TEST ' }).expect(429);
+  await request(app).post('/').type('form').send({ email: 'b@example.test' }).expect(200);
+});
+
+test('EC-39: verification resends allow five per IP per hour', async () => {
+  const { verificationResendPerIp } = createRateLimiters({ securityLog: fakeSecurityLog() });
+  const app = createLimitApp(verificationResendPerIp);
+
+  await expectAllowed(app, 5);
+  await request(app).post('/').expect(429);
+});

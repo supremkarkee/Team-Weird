@@ -179,7 +179,7 @@ export function createApp({
 
   // US-AUTH-01: public registration and email verification (W-02, W-03), customer portal only
   app.use(['/signup', '/verify-email'], requirePortal('APP'));
-  app.use(createRegistrationRouter({ sendMail }));
+  app.use(createRegistrationRouter({ sendMail, securityLog }));
 
   // /login and /logout exist on both portals, each with its own router:
   // US-AUTH-02, US-AUTH-05: customer sign-in and sign-out (W-04) on the customer portal;

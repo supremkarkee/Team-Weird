@@ -4,6 +4,7 @@
 // (requirePortal('APP')), and the app-wide CSRF check runs for every POST first.
 import { Router } from 'express';
 import { validate } from '../../shared/validate.js';
+import { createRateLimiters } from '../../shared/rateLimit.js';
 import { ValidationError } from '../../shared/errors.js';
 import { signInSchema } from './validation.js';
 import { safeReturnPath } from './return-path.js';
@@ -45,6 +46,8 @@ export function createSignInRouter({ securityLog }) {
   if (!securityLog || typeof securityLog.record !== 'function') {
     throw new TypeError('The sign-in router needs the security logger');
   }
+  // NFR-SEC-05, AD-10: this router's own counters, separate from the staff portal's
+  const { signInPerIp, signInPerAccount } = createRateLimiters({ securityLog });
   const router = Router();
 
   // W-04 Customer sign in
@@ -53,7 +56,7 @@ export function createSignInRouter({ securityLog }) {
     res.render(LOGIN, { values: {}, errors: {}, next: safeReturnPath(req.query.next) });
   });
 
-  router.post('/login', async (req, res) => {
+  router.post('/login', signInPerIp, signInPerAccount, async (req, res) => {
     // Checked again here: the form field can be edited (US-PUB-02 AC3)
     const next = safeReturnPath(req.body.next);
     let input;

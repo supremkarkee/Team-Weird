@@ -44,10 +44,11 @@ describe('US-PUB-02 be prompted to sign in, then return', () => {
     const { rows } = await query('SELECT current_database() AS name');
     assert.equal(rows[0].name, 'garage_test', 'Identity tests need the garage_test database');
     passwordHash = await hash(PASSWORD, { type: argon2id });
-    app = createApp();
   });
 
   beforeEach(async () => {
+    // A new app for each test, so the NFR-SEC-05 rate limits start at zero (T-37.2)
+    app = createApp();
     await query(
       `INSERT INTO app_user (id, email, password_hash, role, status, email_verified_at)
        VALUES ($1, $2, $3, 'CUSTOMER', 'ACTIVE', now())
