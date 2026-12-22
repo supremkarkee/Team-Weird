@@ -77,3 +77,16 @@ Implemented on T-34.2 (staff activation, US-AUTH-04, W-24):
   link functions (T-51 decides who gets a link); a disabled account cannot use one.
 - `activation-routes.js`: `/activate` on the staff portal. Opening the link does not use it up.
 
+Implemented on T-35.2 (customer password reset, US-AUTH-08, W-05, W-06):
+
+- `createPasswordResetRouter({ sendMail, securityLog })` serves `/forgot-password` and
+  `/reset-password` on the customer portal. Everyone sees the same confirmation; only ACTIVE
+  customers are emailed a link (30 minutes, single use, hash only). A new request cancels older
+  links. The GET only shows the form; the token is used up on the POST (mail scanners open
+  links). A reset clears a lockout (EC-34), verifies an unverified email (EC-35), cancels every
+  open reset link and ends every session, and logs PASSWORD_CHANGED. Requests are limited to
+  5 per hour per IP and 3 per hour per email (AD-10).
+- The reset-token functions in `repository.js` check only the link, never the role, so T-51
+  (US-STF-04) can reuse them for staff.
+- `endOldCredentials(userId, { db })` (exported) cancels open reset links and ends every
+  session. T-36 (US-AUTH-07) must call it whenever a password changes.
