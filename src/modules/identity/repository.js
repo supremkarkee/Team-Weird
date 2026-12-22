@@ -190,6 +190,70 @@ export async function recordWrongSignInCode(tokenId, db = pool) {
   ]);
 }
 
+// AD-03, AD-13: a staff activation link is valid for 72 hours (database clock, BR-45).
+const ACTIVATION_LIFETIME = '72 hours';
+
+/** Store an activation link's hash, valid for 72 hours from now. No role checks here (T-51). */
+export async function insertActivationToken(userId, tokenHash, db = pool) {
+  await db.query(
+    `INSERT INTO email_token (user_id, purpose, token_hash, expires_at)
+     VALUES ($1, 'STAFF_ACTIVATION', $2, now() + $3::interval)`,
+    [userId, tokenHash, ACTIVATION_LIFETIME],
+  );
+}
+
+/**
+ * EC-36: cancel the user's open activation links. A new link cancels any older open one,
+ * and setting the password cancels any others.
+ */
+export async function cancelOpenActivationTokens(userId, db = pool) {
+  await db.query(
+    `UPDATE email_token SET used_at = now()
+     WHERE user_id = $1 AND purpose = 'STAFF_ACTIVATION' AND used_at IS NULL`,
+    [userId],
+  );
+}
+
+/**
+ * The account an activation link belongs to, if the link is unused and unexpired.
+ * Read-only: opening the page does not use up the link.
+ */
+export async function findOpenActivation(tokenHash, db = pool) {
+  const { rows } = await db.query(
+    `SELECT u.id, u.status
+     FROM email_token t JOIN app_user u ON u.id = t.user_id
+     WHERE t.token_hash = $1 AND t.purpose = 'STAFF_ACTIVATION'
+       AND t.used_at IS NULL AND t.expires_at > now()`,
+    [tokenHash],
+  );
+  return rows[0];
+}
+
+/**
+ * US-AUTH-04 AC2: mark the link used, only if it is unused and unexpired.
+ * Returns the user ID, or undefined if the link is unknown, used or expired.
+ */
+export async function useActivationToken(tokenHash, db) {
+  const { rows } = await db.query(
+    `UPDATE email_token SET used_at = now()
+     WHERE token_hash = $1 AND purpose = 'STAFF_ACTIVATION'
+       AND used_at IS NULL AND expires_at > now()
+     RETURNING user_id AS "userId"`,
+    [tokenHash],
+  );
+  return rows[0]?.userId;
+}
+
+/** US-AUTH-04 AC1: the staff member's own password; any lockout is cleared. */
+export async function setPassword(userId, passwordHash, db) {
+  await db.query(
+    `UPDATE app_user
+     SET password_hash = $2, failed_login_count = 0, locked_until = NULL
+     WHERE id = $1`,
+    [userId, passwordHash],
+  );
+}
+
 // AD-13: password-reset links are valid for 30 minutes, by the database clock (BR-45).
 // These token functions check only the link, never the account's role: T-51 (US-STF-04)
 // reuses them for staff resets. Who may get a link is decided by the service.
@@ -237,9 +301,4 @@ export async function usePasswordResetToken(tokenHash, db) {
     [tokenHash],
   );
   return rows[0]?.userId;
-}
-
-/** The new password, as an Argon2id hash. */
-export async function updatePasswordHash(userId, passwordHash, db) {
-  await db.query(`UPDATE app_user SET password_hash = $2 WHERE id = $1`, [userId, passwordHash]);
 }

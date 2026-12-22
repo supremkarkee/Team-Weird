@@ -164,8 +164,8 @@ The tech admin controls who can reach the staff portal and with which role, but 
 
 **US-STF-01 · Create a staff account** (from TA1) As the tech admin, I want to create an account for a new staff member with one role, so that they can do their job and nothing more.
 
-1. *Given* I enter a full name, work email and a role of TECHNICIAN, GARAGE_ADMIN or TECH_ADMIN, *when* I save, *then* the account is created and an activation email is sent to the new staff member (US-AUTH-04); I never see or set their password.
-2. **[Sec]** *Given* I choose SUPER_ADMIN or SUPPORT, *when* I save, *then* it is refused: the super admin is never created in the app, and support is reserved for a later iteration.
+1. *Given* I enter a full name, work email and a role of TECHNICIAN, GARAGE\_ADMIN or TECH\_ADMIN, *when* I save, *then* the account is created and an activation email is sent to the new staff member (US-AUTH-04); I never see or set their password.
+2. **[Sec]** *Given* I choose SUPER\_ADMIN or SUPPORT, *when* I save, *then* it is refused: the super admin is never created in the app, and support is reserved for a later iteration.
 3. **[Sec]** *Given* any other role than tech admin, *when* the create-staff page or API is called, *then* it returns 403 and the attempt is logged.
 
 **US-STF-02 · Disable or re-enable a staff member** (from TA1) As the tech admin, I want to switch a staff account off and back on, so that access always matches who currently works at the garage.
@@ -179,7 +179,7 @@ The tech admin controls who can reach the staff portal and with which role, but 
 
 1. *Given* I pick a new role, *when* I save, *then* the role changes and all their sessions end, so the new capabilities apply from their next sign-in.
 2. *Given* they were a technician, *when* the role changes away from TECHNICIAN, *then* BR-34 runs for their future bookings.
-3. **[Sec]** *Given* SUPER_ADMIN as the new role, or my own account as the target, *when* I save, *then* it is refused.
+3. **[Sec]** *Given* SUPER\_ADMIN as the new role, or my own account as the target, *when* I save, *then* it is refused.
 
 **US-STF-04 · Send a password reset to another user** (from TA2) As the tech admin, I want to send a password-reset link to a user's registered email, so that a locked-out or compromised account can be recovered without me ever knowing the new password.
 
@@ -335,13 +335,13 @@ All fourteen decisions are settled; three (AD-05, AD-11, AD-12) were changed by 
 | AD-07 | Lockout protection | A tech admin cannot disable or re-role themselves, or disable the last active tech admin | US-STF-02, US-STF-03 | Agreed |
 | AD-08 | Super admin powers | Only restore garage admin and tech admin access | US-SA-02 | Agreed for this sprint; later sprints may combine powers |
 | AD-09 | Recovery code after use | Replaced at sign-out; new code shown once for offline storage | US-SA-03 | Agreed |
-| AD-10 | Rate limit values | Sign-in: 5 per minute per account and 20 per minute per IP. Registration: 5 per hour per IP. Checkout starts: 10 per hour per customer. Failed payments: 5 per 10 minutes per customer. Availability: 60 per minute per user. Password-reset requests: 5 per hour per IP and 3 per hour per email (EC-31) | NFR-SEC-05 | Agreed |
+| AD-10 | Rate limit values | Sign-in: 5 per minute per account and 20 per minute per IP. Registration: 5 per hour per IP. Checkout starts: 10 per hour per customer. Failed payments: 5 per 10 minutes per customer. Availability: 60 per minute per user. Password-reset requests: 5 per hour per IP and 3 per hour per email address | NFR-SEC-05 | Agreed |
 | AD-11 | Technical choices | Argon2id for passwords; TOTP authenticator apps; `SameSite=Lax` cookies for customers and `Strict` for staff; synchroniser CSRF tokens | NFR-SEC-04, -06, -07, -08 | Changed: emailed sign-in codes instead of TOTP; the rest agreed |
 | AD-12 | Email verification at registration | Not in this iteration | US-AUTH-01 | Changed: registration emails a verification link |
 | AD-13 | Email link and code lifetimes | Staff sign-in code: 10 minutes. Password-reset link: 30 minutes. Verification link: 24 hours. Staff activation: 72 hours (AD-03) | US-AUTH-01, -03, -04, -08, US-STF-04 | Agreed |
 | AD-14 | Break-glass mailbox | A dedicated mailbox for super admin codes, separate from every admin mailbox | US-SA-01 | Agreed |
 
-**ERD change approved and applied:** ERD §1 now has `email_verified_at` on USER and an EMAIL_TOKEN table for hashed one-time links and codes, replacing the authenticator secret (see the change log in ERD §1).
+**ERD change approved and applied:** ERD §1 now has `email_verified_at` on USER and an EMAIL\_TOKEN table for hashed one-time links and codes, replacing the authenticator secret (see the change log in ERD §1).
 
 ## Change log
 
@@ -349,3 +349,4 @@ All fourteen decisions are settled; three (AD-05, AD-11, AD-12) were changed by 
 | --- | --- |
 | 25 Nov 2026 | First version of the application-wide stories. |
 | 25 Nov 2026 | Team decisions applied: emailed sign-in codes replace authenticator apps; registration email verification; self-service customer password reset; activation and reset links replace temporary passwords; portal addresses added; AD-01 to AD-14 settled. US-ACC-02 now verifies a new email address before switching to it. |
+| 22 Dec 2026 | AD-10 gains the password-reset request limits that NFR-SEC-05 requires: 5 per hour per IP and 3 per hour per email address. Nothing else changed. |

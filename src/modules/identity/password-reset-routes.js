@@ -29,7 +29,7 @@ export function createPasswordResetRouter({ sendMail = defaultSendMail, security
     res.render(FORGOT, { state: 'form', values: {}, errors: {} });
   });
 
-  // US-AUTH-08 AC3: rate-limited per IP and per email typed (EC-31)
+  // US-AUTH-08 AC3: rate-limited per IP and per email typed (AD-10)
   router.post('/forgot-password', passwordResetPerIp, passwordResetPerEmail, async (req, res) => {
     let email;
     try {

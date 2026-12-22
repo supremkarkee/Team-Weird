@@ -19,7 +19,7 @@ const email = z
   );
 
 // AD-01: at least 12 characters and not a common password. Not trimmed.
-// Shared by registration (US-AUTH-01) and password reset (US-AUTH-08).
+// Shared by registration (US-AUTH-01), staff activation (US-AUTH-04) and password reset (US-AUTH-08).
 const newPassword = z
   .string({ message: 'Enter a password' })
   .min(12, 'Your password must be at least 12 characters')
@@ -42,6 +42,9 @@ export const registrationSchema = z.object({
 });
 
 export const resendSchema = z.object({ email });
+
+// US-AUTH-04 (W-24): the new staff member's own password, same rule as registration (AD-01)
+export const activationSchema = z.object({ password: newPassword });
 
 // US-AUTH-02: only email and password; the password is checked, never validated for
 // strength here (old passwords must still work), and never trimmed.

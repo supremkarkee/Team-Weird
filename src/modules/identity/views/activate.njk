@@ -1,0 +1,44 @@
+{# W-24 Activate staff account (from the email link), US-AUTH-04 #}
+{% extends "layouts/staff.njk" %}
+
+{% block title %}Activate your staff account{% endblock %}
+
+{% block content %}
+{% from "partials/errors.njk" import errorSummary %}
+
+{% if state == 'form' %}
+  <h1>Set your password</h1>
+  <p>Choose a password of at least 12 characters. Avoid common passwords.</p>
+  {{ errorSummary(errors) }}
+  <form method="post" action="/activate" novalidate>
+    <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    {# Not the textField partial: a password needs type="password" and is never re-filled #}
+    {% set passwordError = errors.password | default('') %}
+    <div class="form-field">
+      <label for="field-password">New password</label>
+      <input
+        type="password"
+        id="field-password"
+        name="password"
+        autocomplete="new-password"
+        {% if passwordError %}aria-invalid="true" aria-describedby="field-password-error"{% endif %}
+      >
+      {% if passwordError %}
+        <p id="field-password-error" class="field-error">{{ passwordError }}</p>
+      {% endif %}
+    </div>
+    <button type="submit" data-disable-on-submit>Set password</button>
+  </form>
+
+{% elif state == 'done' %}
+  <h1>Your password is set</h1>
+  <p>From now on you sign in with your email, your password and a code we email you.</p>
+  <p><a href="/login">Sign in</a></p>
+
+{% else %}
+  {# W-24 state: link expired or used (US-AUTH-04 AC2) #}
+  <h1>This link has expired or has already been used</h1>
+  <p>Ask the tech admin to send you a new activation link.</p>
+{% endif %}
+{% endblock %}

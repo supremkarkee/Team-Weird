@@ -29,6 +29,7 @@ import {
   createSignInRouter,
   createStaffSignInRouter,
   holdForSignInCode,
+  createActivationRouter,
 } from './modules/identity/index.js';
 import { sendMail as defaultSendMail } from './shared/mail.js';
 // Imported from routes.js, not index.js, so importing bookings' public interface stays
@@ -208,6 +209,9 @@ export function createApp({
     promptCustomerSignIn,
     createBookingRouter({ securityLog }),
   );
+
+  // US-AUTH-04: new staff set their own password from the emailed link (W-24), staff portal only
+  app.use('/activate', requirePortal('STAFF'), createActivationRouter({ securityLog }));
 
   // US-BK-17: Garage settings are restricted to garage administrators on the staff portal.
   app.use('/settings', requirePortal('STAFF'), requireRole('GARAGE_ADMIN'), garageRouter);

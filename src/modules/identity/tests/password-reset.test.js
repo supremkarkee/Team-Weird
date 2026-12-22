@@ -195,7 +195,7 @@ describe('US-AUTH-08 reset a forgotten password', () => {
     }
     assert.deepEqual(
       sent.map((m) => m.to),
-      [ACCOUNTS.customer.email, ACCOUNTS.unverified.email], // EC-33: unverified may reset
+      [ACCOUNTS.customer.email, ACCOUNTS.unverified.email], // EC-35: unverified may reset
     );
     const page = await request(app).get(SENT).set('Host', APP).expect(200);
     assert.match(page.text, /If that address belongs to an account/);
@@ -208,7 +208,7 @@ describe('US-AUTH-08 reset a forgotten password', () => {
     assert.equal(res.headers.location, SENT);
   });
 
-  test('US-AUTH-08 AC1 (EC-31): a new request cancels the older link', async () => {
+  test('US-AUTH-08 AC1, NFR-SEC-12: a new request cancels the older link', async () => {
     const first = await emailedToken();
     const second = await emailedToken();
     assert.equal((await setPassword(first)).status, 400);
@@ -324,7 +324,7 @@ describe('US-AUTH-08 reset a forgotten password', () => {
     assert.equal((await setPassword(token)).status, 302);
   });
 
-  test('US-AUTH-08 (EC-32): a request leaves a lockout alone; a successful reset clears it', async () => {
+  test('US-AUTH-08 (EC-34): a request leaves a lockout alone; a successful reset clears it', async () => {
     await query(
       `UPDATE app_user SET failed_login_count = 3, locked_until = now() + interval '15 minutes'
        WHERE id = $1`,
@@ -342,7 +342,7 @@ describe('US-AUTH-08 reset a forgotten password', () => {
     assert.equal((await signIn(request.agent(app), NEW_PASSWORD)).headers.location, '/vehicles');
   });
 
-  test('US-AUTH-08 (EC-33): an unverified customer can reset, and the reset verifies their email', async () => {
+  test('US-AUTH-08 (EC-35): an unverified customer can reset, and the reset verifies their email', async () => {
     const token = await emailedToken(ACCOUNTS.unverified);
     assert.equal((await userRow(ACCOUNTS.unverified)).email_verified_at, null); // request: no change
     assert.equal((await setPassword(token)).status, 302);

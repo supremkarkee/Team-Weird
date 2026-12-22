@@ -68,6 +68,14 @@ Implemented on T-33.2 (staff sign-in with an emailed code, US-AUTH-03, W-22, W-2
   `/login/code/resend`, `/logout` on the staff portal) and `holdForSignInCode`, which keeps a
   half-signed-in session (`signInStep`, no `user`) on the code page (AC5, MS-APP-12).
 
+Implemented on T-34.2 (staff activation, US-AUTH-04, W-24):
+
+- `activation-service.js`: `sendStaffActivation(userId, { sendMail })` (published for T-51.3)
+  emails a 72-hour, single-use link (`STAFF_ACTIVATION`, hash only). EC-36: a new link cancels
+  any older open one in the same transaction. `activateStaffAccount` sets the password (AD-01)
+  and uses up the link in one transaction, then logs PASSWORD_CHANGED. No role checks in the
+  link functions (T-51 decides who gets a link); a disabled account cannot use one.
+- `activation-routes.js`: `/activate` on the staff portal. Opening the link does not use it up.
 
 Implemented on T-35.2 (customer password reset, US-AUTH-08, W-05, W-06):
 
@@ -75,7 +83,7 @@ Implemented on T-35.2 (customer password reset, US-AUTH-08, W-05, W-06):
   `/reset-password` on the customer portal. Everyone sees the same confirmation; only ACTIVE
   customers are emailed a link (30 minutes, single use, hash only). A new request cancels older
   links. The GET only shows the form; the token is used up on the POST (mail scanners open
-  links). A reset clears a lockout (EC-32), verifies an unverified email (EC-33), cancels every
+  links). A reset clears a lockout (EC-34), verifies an unverified email (EC-35), cancels every
   open reset link and ends every session, and logs PASSWORD_CHANGED. Requests are limited to
   5 per hour per IP and 3 per hour per email (AD-10).
 - The reset-token functions in `repository.js` check only the link, never the role, so T-51

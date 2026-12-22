@@ -24,9 +24,9 @@ function resetEmail(to, token) {
 /**
  * US-AUTH-08 AC1. The caller shows the same confirmation whatever happens here, so
  * nobody can tell whether an email has an account. Only active customers get a link:
- * staff ask the tech admin (US-STF-04). Unverified customers may reset (EC-33). A new
- * link cancels any older one still open, in the same transaction (EC-31). Nothing else
- * changes: a request does not touch a sign-in lockout (EC-32).
+ * staff ask the tech admin (US-STF-04). Unverified customers may reset (EC-35). A new
+ * link cancels any older one still open, in the same transaction (NFR-SEC-12). Nothing else
+ * changes: a request does not touch a sign-in lockout (EC-34).
  * @param {string} email Validated, lower case.
  * @param {{ sendMail: Function }} deps
  */
@@ -49,8 +49,8 @@ export async function requestPasswordReset(email, { sendMail }) {
 
 /**
  * US-AUTH-08 AC2, MS-APP-15: a valid link sets the new password once. In the same
- * transaction: a sign-in lockout is cleared (EC-32), an unverified email counts as
- * verified (EC-33), every open reset link is cancelled and every session ends.
+ * transaction: a sign-in lockout is cleared (EC-34), an unverified email counts as
+ * verified (EC-35), every open reset link is cancelled and every session ends.
  * @param {string} token Raw token from the link.
  * @param {string} password Validated against the password policy (AD-01).
  * @param {{ securityLog: { record: Function }, request: object }} deps
@@ -65,9 +65,8 @@ export async function resetPassword(token, password, { securityLog, request }) {
   const userId = await withTransaction(async (db) => {
     const id = await repo.usePasswordResetToken(hashEmailToken(token), db);
     if (!id) return undefined;
-    await repo.updatePasswordHash(id, passwordHash, db);
-    await repo.clearFailedSignIns(id, db); // EC-32
-    await repo.markEmailVerified(id, db); // EC-33: only if still empty
+    await repo.setPassword(id, passwordHash, db); // also clears a lockout (EC-34)
+    await repo.markEmailVerified(id, db); // EC-35: only if still empty
     await endOldCredentials(id, { db }); // NFR-SEC-12
     return id;
   });
