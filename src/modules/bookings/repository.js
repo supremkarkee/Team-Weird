@@ -590,3 +590,25 @@ export async function findBookings(filters, db) {
   );
   return rows.map(toSummary);
 }
+
+/**
+ * US-GAD-01 AC2, BR-46: one booking's summary with the vehicle it is for (customer
+ * bookings) and the garage's note (admin bookings). Undefined if there is no such booking.
+ */
+export async function bookingDetail(bookingId, db) {
+  db ??= (await import('../../shared/db.js')).pool;
+  const { rows } = await db.query(
+    `SELECT ${SUMMARY_COLUMNS}, b.vehicle_id, b.customer_id, b.admin_note
+     FROM booking b WHERE b.id = $1`,
+    [bookingId],
+  );
+  const r = rows[0];
+  return (
+    r && {
+      summary: toSummary(r),
+      vehicleId: r.vehicle_id,
+      // BR-46: the note belongs to the garage's own bookings; a customer booking has none.
+      adminNote: r.customer_id === null ? r.admin_note : null,
+    }
+  );
+}

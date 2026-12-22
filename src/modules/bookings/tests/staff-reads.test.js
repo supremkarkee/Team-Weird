@@ -12,7 +12,8 @@ const own = await createOwnSchema('t98_reads', TABLES);
 
 const { pool } = await import('../../../shared/db.js');
 const bookings = await import('../index.js');
-const { ForbiddenError, ValidationError } = await import('../../../shared/errors.js');
+const { ForbiddenError, NotFoundError, ValidationError } =
+  await import('../../../shared/errors.js');
 
 const GARAGE_ADMIN = Object.freeze({ id: randomUUID(), role: 'GARAGE_ADMIN' });
 const NOT_ADMINS = [
@@ -81,6 +82,19 @@ async function book({
 }
 
 const ids = (list) => list.map((b) => b.id);
+
+/** A vehicle row, as vehicles keeps it; `archived` sets archived_at (US-VEH-03 AC2). */
+async function vehicle({ archived = false, registration = 'AB12CDE' } = {}) {
+  const id = randomUUID();
+  await pool.query(
+    `INSERT INTO vehicle (id, owner_id, registration_number, make, model, manufacture_year,
+       fuel_type, transmission, last_known_mileage, vin, archived_at)
+     VALUES ($1, $2, $3, 'Ford', 'Focus', 2019, 'PETROL', 'MANUAL', 42000,
+       'WF0AXXGCDA1234567', CASE WHEN $4 THEN now() END)`,
+    [id, randomUUID(), registration, archived],
+  );
+  return id;
+}
 
 describe('T-98 / US-GAD-01 AC1: bookings.find', () => {
   test('US-GAD-01 AC1: each result has date, time, service, technician, bay, status and balance status', async () => {
@@ -232,6 +246,64 @@ describe('T-98 / US-GAD-01 AC1: bookings.find', () => {
     const shown = JSON.stringify(await bookings.find({}, GARAGE_ADMIN));
     assert.equal(shown.includes('Jane'), false);
     for (const key of ['customerId', 'vehicleId', 'adminNote', 'pricePence', 'depositPence']) {
+      assert.equal(shown.includes(`"${key}"`), false, key);
+    }
+  });
+});
+
+describe('T-98 / US-GAD-01 AC2: bookings.get', () => {
+  test('US-GAD-01 AC2: a customer booking with its vehicle’s details, and no note', async () => {
+    const car = await vehicle();
+    const id = await book({ vehicleId: car });
+    const detail = await bookings.get(id, GARAGE_ADMIN);
+    assert.equal(detail.id, id);
+    assert.equal(detail.status, 'CONFIRMED');
+    assert.equal(detail.startAt, '2099-01-05T09:00:00.000Z');
+    assert.deepEqual(detail.vehicle, {
+      id: car,
+      registrationNumber: 'AB12CDE',
+      make: 'Ford',
+      model: 'Focus',
+      manufactureYear: 2019,
+      fuelType: 'PETROL',
+      transmission: 'MANUAL',
+      mileage: 42000,
+      vin: 'WF0AXXGCDA1234567',
+    });
+    assert.equal(detail.adminNote, null);
+  });
+
+  test('US-GAD-01 AC2: a vehicle archived since is still shown on its booking', async () => {
+    const car = await vehicle({ archived: true });
+    const id = await book({ vehicleId: car, status: 'COMPLETED' });
+    assert.equal((await bookings.get(id, GARAGE_ADMIN)).vehicle.id, car);
+  });
+
+  test('US-GAD-01 AC2, BR-46: the garage’s own booking shows its note and no vehicle', async () => {
+    const id = await book({ adminNote: 'Courtesy car service' });
+    const detail = await bookings.get(id, GARAGE_ADMIN);
+    assert.equal(detail.adminNote, 'Courtesy car service');
+    assert.equal(detail.vehicle, null);
+    assert.equal(detail.registrationSnapshot, null);
+  });
+
+  test('an unknown booking, or a malformed ID, is not found (404)', async () => {
+    await assert.rejects(bookings.get(randomUUID(), GARAGE_ADMIN), NotFoundError);
+    await assert.rejects(bookings.get("1' OR '1'='1", GARAGE_ADMIN), NotFoundError);
+    await assert.rejects(bookings.get(undefined, GARAGE_ADMIN), NotFoundError);
+  });
+
+  test('MS-BK-09 [Sec]: garage admin only (403)', async () => {
+    const id = await book({ vehicleId: await vehicle() });
+    for (const actor of NOT_ADMINS) {
+      await assert.rejects(bookings.get(id, actor), ForbiddenError);
+    }
+  });
+
+  test('US-GAD-01 [Sec]: no customer contact, money or owner fields in the details', async () => {
+    const id = await book({ vehicleId: await vehicle() });
+    const shown = JSON.stringify(await bookings.get(id, GARAGE_ADMIN));
+    for (const key of ['customerId', 'ownerId', 'email', 'phone', 'pricePence', 'depositPence']) {
       assert.equal(shown.includes(`"${key}"`), false, key);
     }
   });

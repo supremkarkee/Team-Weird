@@ -2,10 +2,9 @@
  * T-22.1 / #57: public booking contracts for other pairs.
  * Implemented: hasActiveBookingForVehicle (T-22.1), hasActiveBookingsAffecting and
  * customerBlockers (T-22.2), and the admin actions reassign, reschedule, cancelAsAdmin,
- * markNoShow and flagForReassignment (T-94), and find (T-98). get is a stub that rejects
- * with ERR_NOT_IMPLEMENTED until built. Consumers must propagate
- * rejection, never treat it as an empty result or permission to archive, delete or
- * reduce capacity.
+ * markNoShow and flagForReassignment (T-94), and find and get (T-98). Every booking
+ * contract is now built. Consumers must propagate rejection, never treat it as an empty
+ * result or permission to archive, delete or reduce capacity.
  * Importing this module does not load configuration or open a database pool.
  */
 
@@ -109,18 +108,16 @@ export async function find(filters, actor, options = {}) {
 
 /**
  * Read operational booking detail as GARAGE_ADMIN (US-GAD-01 AC2, ERD 2/4).
- * Future implementation throws ForbiddenError for a disallowed actor and
- * NotFoundError for a missing booking; it never returns a raw database row.
+ * Throws ForbiddenError for a disallowed actor and NotFoundError for a missing or
+ * malformed booking ID; it never returns a raw database row.
  * @param {string} bookingId Booking UUID.
  * @param {Actor} actor Trusted session identity; service must enforce GARAGE_ADMIN.
  * @param {ReadOptions} [options] Optional shared database connection.
  * @returns {Promise<BookingDetails>} Booking and permitted vehicle/note details.
  */
 export async function get(bookingId, actor, options = {}) {
-  void bookingId;
-  void actor;
-  void options;
-  notImplemented('get');
+  const reads = await import('./staff-reads.js');
+  return reads.get(bookingId, actor, options);
 }
 
 /**
@@ -307,10 +304,4 @@ function requireTransaction(db, name) {
   if (!db || typeof db.query !== 'function' || !isInTransaction()) {
     throw new TypeError(`bookings.${name} needs the client from withTransaction()`);
   }
-}
-
-function notImplemented(name) {
-  throw Object.assign(new Error(`bookings.${name} is not implemented (T-22.1).`), {
-    code: 'ERR_NOT_IMPLEMENTED',
-  });
 }
