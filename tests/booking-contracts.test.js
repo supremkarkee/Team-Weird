@@ -60,8 +60,8 @@ test('T-22.1: every published function imports without app configuration or depe
 // Calling an unbuilt guard must never look like an empty search, no blockers,
 // a successful mutation or a successful token purge. No SQL may run in a stub.
 const cases = [
-  ['bookings.find', (options) => bookings.find({}, actor, options)],
   ['bookings.get', (options) => bookings.get(id, actor, options)],
+  // bookings.find is built (T-98): see bookings/tests/staff-reads.test.js.
   // bookings.flagForReassignment is built (T-94): see bookings/tests/flag-for-reassignment.test.js.
   // bookings.markNoShow, cancelAsAdmin, reassign and reschedule are built (T-94): see
   // bookings/tests/admin-booking-actions.test.js.

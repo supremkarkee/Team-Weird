@@ -2,8 +2,8 @@
  * T-22.1 / #57: public booking contracts for other pairs.
  * Implemented: hasActiveBookingForVehicle (T-22.1), hasActiveBookingsAffecting and
  * customerBlockers (T-22.2), and the admin actions reassign, reschedule, cancelAsAdmin,
- * markNoShow and flagForReassignment (T-94). find and get are stubs that reject with
- * ERR_NOT_IMPLEMENTED until built. Consumers must propagate
+ * markNoShow and flagForReassignment (T-94), and find (T-98). get is a stub that rejects
+ * with ERR_NOT_IMPLEMENTED until built. Consumers must propagate
  * rejection, never treat it as an empty result or permission to archive, delete or
  * reduce capacity.
  * Importing this module does not load configuration or open a database pool.
@@ -95,17 +95,16 @@ import * as repo from './repository.js';
 /**
  * Search operational bookings as GARAGE_ADMIN (US-GAD-01, US-BK-12).
  * Results put REASSIGNMENT_REQUIRED first, then startAt ascending (BR-36).
- * Future implementation validates filters and uses parameterised SQL.
+ * Filters are validated (unknown ones refused, 400) and passed as parameters (US-GAD-01 AC3).
  * @param {BookingFilters} filters Search criteria; use {} for all permitted records.
  * @param {Actor} actor Trusted session identity; service must enforce GARAGE_ADMIN.
  * @param {ReadOptions} [options] Optional shared database connection.
  * @returns {Promise<BookingSummary[]>} Matching bookings, or [] when none match.
  */
 export async function find(filters, actor, options = {}) {
-  void filters;
-  void actor;
-  void options;
-  notImplemented('find');
+  // T-98: loaded on first use, so importing this module stays configuration-free.
+  const reads = await import('./staff-reads.js');
+  return reads.find(filters, actor, options);
 }
 
 /**
