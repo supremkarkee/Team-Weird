@@ -409,6 +409,7 @@ Add a row the moment you spot something while drawing, then carry on; triage it 
 | EC-34 | 22 Dec 2026 | Planning T-35 (password reset) | Spec silent on whether a reset clears a sign-in lockout (AD-02). Decision: a successful reset clears it; a reset request changes nothing. | AC: US-AUTH-08 | No |
 | EC-35 | 22 Dec 2026 | Planning T-35 (password reset) | Spec silent on resets for a customer who never verified their email. Decision: allowed, and a successful reset sets email\_verified\_at if it is still empty, since opening the link proves the inbox. | AC: US-AUTH-08 | No |
 | EC-36 | 22 Dec 2026 | Building T-34 (staff activation) | US-AUTH-04 says the tech admin sends a new activation link, but not what happens to an older one still open. Decision: a new activation link cancels any older open one, as verification links, reset links and sign-in codes already do. | AC: US-AUTH-04 | No |
+| EC-37 | 22 Dec 2026 | Building T-36 (change password) | W-20 has no URL, and US-AUTH-07 says any signed-in user. Decision: /change-password on the user's own portal (customer and staff), after sign-in; a wrong current password changes nothing and is logged as REAUTH\_FAILED but does not count toward the AD-02 lockout, because the user is already signed in. | AC: US-AUTH-07 | No |
 
 ### Deferred to later iterations
 
