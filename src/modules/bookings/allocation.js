@@ -157,6 +157,7 @@ export function chooseTechnician({
   return tied[Math.floor(r * tied.length)];
 }
 
+/** An unavailability window with Date instants, keeping whose it is. */
 function toDates(u) {
-  return { startAt: new Date(u.startAt), endAt: new Date(u.endAt) };
+  return { technicianId: u.technicianId, startAt: new Date(u.startAt), endAt: new Date(u.endAt) };
 }
