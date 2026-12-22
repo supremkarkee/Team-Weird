@@ -90,3 +90,15 @@ Implemented on T-35.2 (customer password reset, US-AUTH-08, W-05, W-06):
   (US-STF-04) can reuse them for staff.
 - `endOldCredentials(userId, { db })` (exported) cancels open reset links and ends every
   session. T-36 (US-AUTH-07) must call it whenever a password changes.
+
+Implemented on T-37.2 (rate limits, NFR-SEC-05, AD-10, EC-37):
+
+- Customer and staff `POST /login`: 20 per minute per IP, then 5 per minute per account (the
+  trimmed, lower-cased email). Each portal's router has its own counters.
+- `POST /signup`: 5 per hour per IP. `POST /verify-email/resend`: 5 per hour per IP, then 3 per
+  hour per email, counted whether or not the account exists.
+- Staff `POST /login/code/resend`: 20 per hour per IP, then 3 per 10 minutes per account, keyed
+  on `req.session.signInStep.userId` (the form has no email). Entering the code has no limiter:
+  wrong codes count toward the AD-02 lockout.
+- The per-IP limiter always comes first. `createRegistrationRouter` now needs `securityLog`.
+- Limiter counts live in each app instance, so route tests create a new app in `beforeEach`.

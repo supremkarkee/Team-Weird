@@ -10,6 +10,12 @@ export const RATE_LIMITS = Object.freeze({
   // US-AUTH-08 AC3 (AD-10). Applied by T-35.2 on the reset route; T-37.2 leaves them.
   passwordResetPerIp: Object.freeze({ windowMs: 60 * 60_000, limit: 5 }),
   passwordResetPerEmail: Object.freeze({ windowMs: 60 * 60_000, limit: 3 }),
+  // NFR-SEC-05 emailed-code requests (T-37.2, agreed with the team, EC-37)
+  signInCodeResendPerAccount: Object.freeze({ windowMs: 10 * 60_000, limit: 3 }),
+  signInCodeResendPerIp: Object.freeze({ windowMs: 60 * 60_000, limit: 20 }),
+  // W-03 "Resend link" (T-37.2, agreed with the team, EC-37)
+  verificationResendPerEmail: Object.freeze({ windowMs: 60 * 60_000, limit: 3 }),
+  verificationResendPerIp: Object.freeze({ windowMs: 60 * 60_000, limit: 5 }),
 });
 
 function requestKey(req, fallback = req.ip) {
@@ -21,6 +27,15 @@ function accountKey(req) {
   return typeof email === 'string' && email.trim() !== ''
     ? `account:${email.trim().toLowerCase()}`
     : `ip:${ipKeyGenerator(req.ip)}`;
+}
+
+/**
+ * The staff account waiting for its sign-in code (US-AUTH-03). The code form has no email,
+ * so accountKey would fall back to the IP; the half-signed-in session names the account.
+ */
+function signInStepKey(req) {
+  const userId = req.session?.signInStep?.userId;
+  return typeof userId === 'string' ? `step:${userId}` : `ip:${ipKeyGenerator(req.ip)}`;
 }
 
 function logRateLimit(req, record) {
@@ -99,6 +114,28 @@ export function createRateLimiters({ securityLog }) {
     // 429 reveals nothing
     passwordResetPerEmail: createRateLimiter({
       ...RATE_LIMITS.passwordResetPerEmail,
+      keyGenerator: accountKey,
+      record,
+    }),
+    signInCodeResendPerIp: createRateLimiter({
+      ...RATE_LIMITS.signInCodeResendPerIp,
+      keyGenerator: (req) => ipKeyGenerator(req.ip),
+      record,
+    }),
+    signInCodeResendPerAccount: createRateLimiter({
+      ...RATE_LIMITS.signInCodeResendPerAccount,
+      keyGenerator: signInStepKey,
+      record,
+    }),
+    verificationResendPerIp: createRateLimiter({
+      ...RATE_LIMITS.verificationResendPerIp,
+      keyGenerator: (req) => ipKeyGenerator(req.ip),
+      record,
+    }),
+    // Keyed on the trimmed, lower-cased email, whether or not it has an account, so a
+    // 429 reveals nothing
+    verificationResendPerEmail: createRateLimiter({
+      ...RATE_LIMITS.verificationResendPerEmail,
       keyGenerator: accountKey,
       record,
     }),

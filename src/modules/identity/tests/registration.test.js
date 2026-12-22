@@ -97,10 +97,11 @@ describe('US-AUTH-01 register as a customer', () => {
   before(async () => {
     const { rows } = await query('SELECT current_database() AS name');
     assert.equal(rows[0].name, 'garage_test', 'Identity tests need the garage_test database');
-    app = createApp({ sendMail: fakeSendMail });
   });
 
   beforeEach(async () => {
+    // A new app for each test, so the NFR-SEC-05 rate limits start at zero (T-37.2)
+    app = createApp({ sendMail: fakeSendMail });
     sent.length = 0;
     mailFails = false;
     await removeTestAccounts();
