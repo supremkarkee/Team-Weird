@@ -186,13 +186,18 @@ export async function checkoutCounts(accountId, db) {
   return rows[0];
 }
 
-/** BR-07: does this vehicle already have an active booking overlapping [startAt, endAt) (BR-03)? */
-export async function vehicleHasOverlap(vehicleId, startAt, endAt, db) {
-  return exists(db, `b.vehicle_id = $1 AND ${ACTIVE_SQL} AND b.start_at < $3 AND b.end_at > $2`, [
-    vehicleId,
-    startAt,
-    endAt,
-  ]);
+/**
+ * BR-07: does this vehicle already have an active booking overlapping [startAt, endAt)
+ * (BR-03)? A reschedule passes `excludeBookingId` so the booking does not clash with
+ * itself (BR-35).
+ */
+export async function vehicleHasOverlap(vehicleId, startAt, endAt, db, { excludeBookingId } = {}) {
+  return exists(
+    db,
+    `b.vehicle_id = $1 AND ${ACTIVE_SQL} AND b.start_at < $3 AND b.end_at > $2
+     AND ($4::uuid IS NULL OR b.id <> $4::uuid)`,
+    [vehicleId, startAt, endAt, excludeBookingId ?? null],
+  );
 }
 
 /**
@@ -396,6 +401,93 @@ export async function flagBooking(bookingId, technicianId, db) {
     [bookingId, technicianId],
   );
   return toSummary(rows[0]);
+}
+
+/**
+ * T-94 part 2: one booking under a row lock for a garage admin action, after the
+ * caller's BR-12 day lock. The clock checks use the database clock (BR-45):
+ * `started` is start_at at or before now; `noShowDue` is now at or after start +
+ * `graceMinutes` (CFG-15, BR-40).
+ */
+export async function bookingForAdmin(bookingId, graceMinutes, db) {
+  const { rows } = await db.query(
+    `SELECT ${SUMMARY_COLUMNS}, b.vehicle_id, b.duration_minutes_snapshot,
+            b.start_at <= now() AS started,
+            now() >= b.start_at + make_interval(mins => $2::int) AS no_show_due
+     FROM booking b WHERE b.id = $1 FOR UPDATE`,
+    [bookingId, graceMinutes],
+  );
+  const r = rows[0];
+  return (
+    r && {
+      ...toSummary(r),
+      vehicleId: r.vehicle_id,
+      durationMinutes: r.duration_minutes_snapshot,
+      started: r.started,
+      noShowDue: r.no_show_due,
+    }
+  );
+}
+
+/** TR-07, BR-40: CONFIRMED to NO_SHOW. The deposit is kept; balance_status is untouched. */
+export async function markNoShow(bookingId, db) {
+  const { rows } = await db.query(
+    `UPDATE booking b SET status = 'NO_SHOW', no_show_marked_at = now(), updated_at = now()
+     WHERE b.id = $1 AND b.status = 'CONFIRMED'
+     RETURNING ${SUMMARY_COLUMNS}`,
+    [bookingId],
+  );
+  return toSummary(rows[0]);
+}
+
+/**
+ * TR-10, BR-26: CONFIRMED or REASSIGNMENT_REQUIRED to CANCELLED_ADMIN, guarded on the
+ * status the caller read. Ending the active status frees the bay and technician (BR-04).
+ */
+export async function cancelByAdmin(bookingId, fromStatus, { actorId, reason, refundPercent }, db) {
+  const { rows } = await db.query(
+    `UPDATE booking b
+     SET status = 'CANCELLED_ADMIN', cancelled_at = now(), cancelled_by = $3,
+         cancellation_reason = $4, cancellation_refund_percent = $5, updated_at = now()
+     WHERE b.id = $1 AND b.status = $2 AND b.status IN ('CONFIRMED', 'REASSIGNMENT_REQUIRED')
+     RETURNING ${SUMMARY_COLUMNS}`,
+    [bookingId, fromStatus, actorId, reason, refundPercent],
+  );
+  return toSummary(rows[0]);
+}
+
+/**
+ * TR-05, BR-35, BR-47: give a CONFIRMED or REASSIGNMENT_REQUIRED booking its new
+ * technician, bay and start; it ends CONFIRMED. The end comes from the duration
+ * snapshot, never the caller. Guarded on the status the caller read.
+ */
+export async function moveBooking(
+  bookingId,
+  fromStatus,
+  { technicianId, bayNumber, day, startAt },
+  db,
+) {
+  const { rows } = await db.query(
+    `UPDATE booking b
+     SET status = 'CONFIRMED', technician_id = $3, bay_number = $4, day = $5::date,
+         start_at = $6, end_at = $6::timestamptz + make_interval(mins => b.duration_minutes_snapshot),
+         updated_at = now()
+     WHERE b.id = $1 AND b.status = $2 AND b.status IN ('CONFIRMED', 'REASSIGNMENT_REQUIRED')
+     RETURNING ${SUMMARY_COLUMNS}`,
+    [bookingId, fromStatus, technicianId, bayNumber, day, startAt],
+  );
+  return toSummary(rows[0]);
+}
+
+/** An instant as the garage's local date and HH:MM time (CFG-01). */
+export async function localDayAndTime(instant, timeZone, db) {
+  db ??= (await import('../../shared/db.js')).pool;
+  const { rows } = await db.query(
+    `SELECT to_char($1::timestamptz AT TIME ZONE $2, 'YYYY-MM-DD') AS day,
+            to_char($1::timestamptz AT TIME ZONE $2, 'HH24:MI') AS time`,
+    [instant, timeZone],
+  );
+  return rows[0];
 }
 
 // ---------------------------------------------------------------------------
