@@ -349,6 +349,8 @@ erDiagram
 | Admin booking invoices | Customer reference taken from the admin's note; address shown as "paid at counter, see note" | The customer pays at the counter outside the system (BP-02). |
 | VAT | Gross amounts, no VAT breakdown, for now | Out of scope for this iteration. |
 
+**Change log, 22 Dec 2026 (invoice numbers):** invoice numbers are `INV-` followed by six digits (`INV-000001`), and credit-note numbers `CN-` followed by six digits (`CN-000001`), each from its own PostgreSQL sequence. A number is unique and increasing; a rolled-back transaction can leave a gap. No table or column changed; the migration adds the two sequences only.
+
 ### What the mock gateway must support
 
 The gateway is a separate Node simulation, but it behaves like a real one so the money mechanics stay realistic.
