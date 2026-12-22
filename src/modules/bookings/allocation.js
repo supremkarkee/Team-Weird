@@ -2,10 +2,9 @@
 // Internal to bookings: startCheckout (T-39) calls it inside its transaction, after the
 // account lock and the BR-07 and BR-08 checks.
 //
-// Placeholder until T-40: it keeps the agreed signature and the BR-12 lock order, and
-// picks the lowest free bay (BR-10) and the first free technician. T-40 replaces the
-// technician choice with BR-11 (least workload, injectable random tie-break) and adds
-// the concurrent-booking tests.
+// BR-12: the day's calendar_day row is locked first, so every booking for that date waits
+// its turn; then the chosen bay's row. chooseBay (BR-10) and chooseTechnician (BR-11) are
+// pure, so T-42 and T-94 can reuse them.
 import { ConflictError } from '../../shared/errors.js';
 import * as garage from '../garage/index.js';
 import * as staff from '../staff/index.js';
@@ -22,7 +21,8 @@ export class SlotTakenError extends ConflictError {
 }
 
 /**
- * TR-01: lock the day, re-check the slot, choose a bay and a technician, insert the hold.
+ * TR-01: lock the day, re-check the slot (BR-05), choose a bay (BR-10) and a technician
+ * (BR-11), lock the bay, insert the hold.
  *
  * @param {import('pg').PoolClient} db the caller's withTransaction() client
  * @param {object} input everything comes from the session or server lookups (BR-13)
@@ -34,10 +34,11 @@ export class SlotTakenError extends ConflictError {
  * @param {{ depositPence: number, balancePence: number }} input.money BR-19
  * @param {{ day: string, startAt: Date, endAt: Date }} input.slot a candidate slot (BR-01, BR-02)
  * @param {number} input.holdSeconds CFG-09
+ * @param {{ random?: () => number }} [options] BR-11's tie-break; seeded in tests
  * @returns {Promise<{ id: string, expiresAt: Date }>}
  * @throws {SlotTakenError} if no bay and technician are both free under the lock (BR-05)
  */
-export async function allocateHold(db, input) {
+export async function allocateHold(db, input, { random = Math.random } = {}) {
   const { slot } = input;
 
   // BR-12: the day first. lockDays creates the row if it is missing (ERD §3).
@@ -45,31 +46,37 @@ export async function allocateHold(db, input) {
 
   const startIso = slot.startAt.toISOString();
   const endIso = slot.endAt.toISOString();
-  const [closed, bays, technicians, bookings, unavailability] = await Promise.all([
-    garage.listClosedDays(slot.day, slot.day, { db }),
-    garage.listActiveBays({ db }),
-    staff.listActiveTechnicians({ db }),
-    repo.activeBookingsBetween(slot.startAt, slot.endAt, db),
-    garage.listUnavailability(startIso, endIso, { db }),
-  ]);
+  const [closed, bays, technicians, bookings, unavailability, minutesByTechnician] =
+    await Promise.all([
+      garage.listClosedDays(slot.day, slot.day, { db }),
+      garage.listActiveBays({ db }),
+      staff.listActiveTechnicians({ db }),
+      repo.activeBookingsBetween(slot.startAt, slot.endAt, db),
+      garage.listUnavailability(startIso, endIso, { db }),
+      repo.technicianMinutesOnDay(slot.day, db),
+    ]);
   if (closed.length > 0) throw new SlotTakenError();
 
-  // BR-10: lowest-numbered free bay (listActiveBays is lowest first).
-  const bay = bays.find(
-    (b) => !bookings.some((x) => x.bayNumber === b.bayNumber && overlaps(x, slot)),
+  // BR-05: a bay and a technician, both free for the whole slot.
+  const bayNumber = chooseBay(
+    bays.map((b) => b.bayNumber),
+    bookings,
+    slot,
   );
-  // BR-06: no conflicting booking and no unavailability. T-40: BR-11 choice.
-  const technician = technicians.find(
-    (t) =>
-      !bookings.some((x) => x.technicianId === t.id && overlaps(x, slot)) &&
-      !unavailability.some((u) => u.technicianId === t.id && overlaps(toDates(u), slot)),
-  );
-  if (!bay || !technician) throw new SlotTakenError();
+  const technicianId = chooseTechnician({
+    technicianIds: technicians.map((t) => t.id),
+    bookings,
+    unavailability: unavailability.map(toDates),
+    minutesByTechnician,
+    slot,
+    random,
+  });
+  if (bayNumber === undefined || technicianId === undefined) throw new SlotTakenError();
 
   // BR-12: then the bay. A bay retired before we got its lock is no longer free.
-  await garage.lockBays([bay.bayNumber], { db });
+  await garage.lockBays([bayNumber], { db });
   const stillActive = await garage.listActiveBays({ db });
-  if (!stillActive.some((b) => b.bayNumber === bay.bayNumber)) throw new SlotTakenError();
+  if (!stillActive.some((b) => b.bayNumber === bayNumber)) throw new SlotTakenError();
 
   return repo.insertHold(
     {
@@ -86,12 +93,68 @@ export async function allocateHold(db, input) {
       day: slot.day,
       startAt: slot.startAt,
       endAt: slot.endAt,
-      bayNumber: bay.bayNumber,
-      technicianId: technician.id,
+      bayNumber,
+      technicianId,
     },
     input.holdSeconds,
     db,
   );
+}
+
+/**
+ * BR-10: the lowest-numbered bay with no active booking overlapping the slot.
+ *
+ * @param {number[]} bayNumbers the active bays
+ * @param {{ bayNumber: number, startAt: Date, endAt: Date }[]} bookings active bookings
+ * @param {{ startAt: Date, endAt: Date }} slot
+ * @returns {number | undefined} undefined if every bay is busy
+ */
+export function chooseBay(bayNumbers, bookings, slot) {
+  return [...bayNumbers]
+    .sort((a, b) => a - b)
+    .find((n) => !bookings.some((x) => x.bayNumber === n && overlaps(x, slot)));
+}
+
+/**
+ * BR-11, D-01: among the free technicians (BR-06), the one with the fewest booked minutes
+ * on the slot's date; a tie goes to the random source. Ties are sorted by ID first, so one
+ * random value always gives the same pick.
+ *
+ * Workload counts every active booking (BR-04), unexpired holds included, because a
+ * hold already holds its technician (decision, 21 Dec 2026).
+ *
+ * @param {object} input
+ * @param {string[]} input.technicianIds the active technicians
+ * @param {{ technicianId: string, startAt: Date, endAt: Date }[]} input.bookings active bookings
+ * @param {{ technicianId: string, startAt: Date, endAt: Date }[]} input.unavailability
+ * @param {Map<string, number>} input.minutesByTechnician active minutes on the date; missing = 0
+ * @param {{ startAt: Date, endAt: Date }} input.slot
+ * @param {() => number} input.random a value in [0, 1), like Math.random
+ * @returns {string | undefined} undefined if nobody is free
+ */
+export function chooseTechnician({
+  technicianIds,
+  bookings,
+  unavailability,
+  minutesByTechnician,
+  slot,
+  random,
+}) {
+  const free = technicianIds.filter(
+    (id) =>
+      !bookings.some((x) => x.technicianId === id && overlaps(x, slot)) &&
+      !unavailability.some((u) => u.technicianId === id && overlaps(u, slot)),
+  );
+  if (free.length === 0) return undefined;
+
+  const minutes = (id) => minutesByTechnician.get(id) ?? 0;
+  const least = Math.min(...free.map(minutes));
+  const tied = free.filter((id) => minutes(id) === least).sort();
+  if (tied.length === 1) return tied[0];
+
+  const r = random();
+  if (!(r >= 0 && r < 1)) throw new RangeError('random() must return a number in [0, 1)');
+  return tied[Math.floor(r * tied.length)];
 }
 
 function toDates(u) {

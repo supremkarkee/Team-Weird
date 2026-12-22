@@ -126,14 +126,15 @@ async function chosenSlot(settings, service, day, time) {
  *
  * @param {{ id: string, role: string }} actor req.user
  * @param {{ vehicleId: string, serviceId: string, day: string, time: string }} input
- * @param {{ requestId?: string }} [options]
+ * @param {{ requestId?: string, random?: () => number }} [options] `random` is BR-11's
+ *   tie-break, for tests; routes leave it out (Math.random)
  * @returns {Promise<{ id: string }>} the hold
  * @throws {ValidationError} the service is not active or the slot is not bookable (400)
  * @throws {ForbiddenError} not a customer, or not their own active vehicle (403)
  * @throws {CheckoutRefusedError} BR-07 or BR-08 (409)
  * @throws {import('./allocation.js').SlotTakenError} the slot went first (409)
  */
-export async function startCheckout(actor, input, { requestId } = {}) {
+export async function startCheckout(actor, input, { requestId, random } = {}) {
   // Garage admin bookings (US-BK-19) arrive with T-70.
   if (actor?.role !== 'CUSTOMER') throw new ForbiddenError('wrong_role');
 
@@ -163,16 +164,20 @@ export async function startCheckout(actor, input, { requestId } = {}) {
       throw new CheckoutRefusedError('vehicle_clash');
     }
 
-    const hold = await allocateHold(db, {
-      createdBy: actor.id,
-      customerId: actor.id,
-      vehicleId: vehicle.id,
-      registration: vehicle.registrationNumber,
-      service,
-      money,
-      slot,
-      holdSeconds: config.checkout.holdServerSeconds,
-    });
+    const hold = await allocateHold(
+      db,
+      {
+        createdBy: actor.id,
+        customerId: actor.id,
+        vehicleId: vehicle.id,
+        registration: vehicle.registrationNumber,
+        service,
+        money,
+        slot,
+        holdSeconds: config.checkout.holdServerSeconds,
+      },
+      { random },
+    );
 
     // BR-44
     await audit.record(

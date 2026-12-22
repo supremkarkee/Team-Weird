@@ -285,3 +285,25 @@ export async function expireCustomerHold(bookingId, customerId, db) {
   );
   return rowCount === 1;
 }
+
+// ---------------------------------------------------------------------------
+// T-40: allocation.
+
+/**
+ * BR-11, D-01: each technician's booked minutes on a date, counting every active
+ * booking (BR-04, holds included) by its snapshot duration. Technicians with nothing
+ * booked are not in the map.
+ * @param {string} day YYYY-MM-DD, the booking's garage-local date
+ * @returns {Promise<Map<string, number>>}
+ */
+export async function technicianMinutesOnDay(day, db) {
+  db ??= (await import('../../shared/db.js')).pool;
+  const { rows } = await db.query(
+    `SELECT b.technician_id, sum(b.duration_minutes_snapshot)::int AS minutes
+     FROM booking b
+     WHERE b.day = $1 AND ${ACTIVE_SQL}
+     GROUP BY b.technician_id`,
+    [day],
+  );
+  return new Map(rows.map((r) => [r.technician_id, r.minutes]));
+}
