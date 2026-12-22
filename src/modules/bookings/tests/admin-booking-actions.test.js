@@ -27,7 +27,11 @@ const own = await createOwnSchema('t94_admin', TABLES, {
 
 const { pool } = await import('../../../shared/db.js');
 const bookings = await import('../index.js');
-const { ConflictError, ForbiddenError, NotFoundError } = await import('../../../shared/errors.js');
+const actions = await import('../admin-actions.js');
+const { createTokenCrypto } = await import('../../payments/crypto.js');
+const { GatewayError } = await import('../../payments/gateway-client.js');
+const { ConflictError, ForbiddenError, NotFoundError, ValidationError } =
+  await import('../../../shared/errors.js');
 
 const T1 = '00000000-0000-4000-8000-0000000094e1';
 const T2 = '00000000-0000-4000-8000-0000000094e2';
@@ -150,6 +154,61 @@ async function auditsFor(id) {
   return rows;
 }
 
+/** The deposit T-41 leaves on a confirmed booking: SUCCEEDED, with its invoice. */
+async function paidDeposit(bookingId, amountPence = 600) {
+  const { rows } = await pool.query(
+    `INSERT INTO payment_transaction (booking_id, type, status, amount_pence, idempotency_key,
+       gateway_tx_ref, completed_at)
+     VALUES ($1, 'DEPOSIT', 'SUCCEEDED', $2, $3, $4, now()) RETURNING id`,
+    [bookingId, amountPence, `${bookingId}:DEPOSIT`, `ch_${bookingId.slice(0, 8)}`],
+  );
+  await pool.query(
+    `INSERT INTO invoice (invoice_number, document_type, transaction_id, booking_id,
+       customer_name_snapshot, billing_address_snapshot, registration_snapshot,
+       service_name_snapshot, amount_pence)
+     VALUES ('INV-' || $3, 'INVOICE', $1, $2, 'Cara Customer', '9 Mill Lane', 'T94 ADM',
+       'Full service', $4)`,
+    [rows[0].id, bookingId, bookingId.slice(0, 6), amountPence],
+  );
+  return rows[0].id;
+}
+
+/** A fake gateway for refunds: `answer` is 'ok', 'declined' or an error to throw. */
+function fakeGateway(answer = 'ok') {
+  const calls = [];
+  return {
+    calls,
+    async refund(input) {
+      calls.push(input);
+      if (answer instanceof Error) throw answer;
+      if (answer === 'declined') return { status: 'FAILED', failureCode: 'refund_failed' };
+      return { status: 'SUCCEEDED', refundRef: `rf_${input.bookingId.slice(0, 8)}`, ...input };
+    },
+  };
+}
+const paymentDeps = (gateway) => ({
+  gateway,
+  tokenCrypto: createTokenCrypto({ tokenEncryptionKey: '94'.repeat(32) }),
+});
+
+async function refunds(bookingId) {
+  const { rows } = await pool.query(
+    `SELECT status, amount_pence, reason, processed_by FROM payment_transaction
+     WHERE booking_id = $1 AND type = 'DEPOSIT_REFUND'`,
+    [bookingId],
+  );
+  return rows;
+}
+
+async function creditNotes(bookingId) {
+  const { rows } = await pool.query(
+    `SELECT invoice_number, amount_pence FROM invoice
+     WHERE booking_id = $1 AND document_type = 'CREDIT_NOTE'`,
+    [bookingId],
+  );
+  return rows;
+}
+
 describe('T-94 / US-BK-16: markNoShow', () => {
   test('US-BK-16 AC1, TR-07, BR-40: past start + grace, it becomes NO_SHOW; the deposit is kept', async () => {
     const id = await book({ minutesFromNow: -31 });
@@ -221,5 +280,200 @@ describe('T-94 / US-BK-16: markNoShow', () => {
     await bookings.markNoShow(id, GARAGE_ADMIN);
     await assert.rejects(bookings.markNoShow(id, GARAGE_ADMIN), ConflictError);
     assert.equal((await auditsFor(id)).length, 1);
+  });
+});
+
+describe('T-94 / US-BK-13: cancelAsAdmin', () => {
+  const cancel = (id, input, deps = fakeGateway()) =>
+    actions.cancelAsAdmin(id, input, GARAGE_ADMIN, { paymentDeps: paymentDeps(deps) });
+
+  test('US-BK-13 AC1, TR-10, F/C-2.2: CANCELLED_ADMIN with reason and %, then the refund and credit note', async () => {
+    const id = await book({ minutesFromNow: 24 * 60 });
+    await paidDeposit(id);
+    const gateway = fakeGateway();
+    const result = await cancel(
+      id,
+      { refundPercent: 50, reason: '  Ramp out of action  ' },
+      gateway,
+    );
+    assert.deepEqual(result, { refund: 'SUCCEEDED' });
+
+    const b = await row(id);
+    assert.equal(b.status, 'CANCELLED_ADMIN');
+    assert.equal(b.cancellation_reason, 'Ramp out of action', 'trimmed');
+    assert.equal(b.cancellation_refund_percent, 50);
+    assert.equal(b.cancelled_by, ADMIN);
+    assert.ok(b.cancelled_at);
+
+    assert.equal(gateway.calls[0].amountPence, 300, '50% of 600p');
+    assert.deepEqual(await refunds(id), [
+      { status: 'SUCCEEDED', amount_pence: 300, reason: 'Ramp out of action', processed_by: ADMIN },
+    ]);
+    const notes = await creditNotes(id);
+    assert.equal(notes.length, 1);
+    assert.match(notes[0].invoice_number, /^CN-\d{6}$/);
+    assert.equal(notes[0].amount_pence, 300);
+
+    const [event] = await auditsFor(id);
+    assert.deepEqual(event, {
+      action: 'BOOKING_CANCELLED_BY_ADMIN',
+      from_state: 'CONFIRMED',
+      to_state: 'CANCELLED_ADMIN',
+      reason: 'Ramp out of action',
+      actor_user_id: ADMIN,
+      actor_role_snapshot: 'GARAGE_ADMIN',
+    });
+  });
+
+  test('BR-26, TR-10: a flagged booking can be cancelled too, with a full refund (BP-03)', async () => {
+    const id = await book({ minutesFromNow: 24 * 60, status: 'REASSIGNMENT_REQUIRED' });
+    await paidDeposit(id);
+    await cancel(id, { refundPercent: 100, reason: 'No technician' });
+    assert.equal((await row(id)).status, 'CANCELLED_ADMIN');
+    assert.equal((await refunds(id))[0].amount_pence, 600);
+  });
+
+  test('F/C-2.2: at 0% the deposit is kept: no refund row and no gateway call', async () => {
+    const id = await book({ minutesFromNow: 24 * 60 });
+    await paidDeposit(id);
+    const gateway = fakeGateway();
+    assert.deepEqual(await cancel(id, { refundPercent: 0, reason: 'Late request' }, gateway), {
+      refund: 'NONE',
+    });
+    assert.equal((await row(id)).cancellation_refund_percent, 0);
+    assert.deepEqual(await refunds(id), []);
+    assert.equal(gateway.calls.length, 0);
+  });
+
+  test('BR-26: no cancellation window; a booking that has started can still be cancelled', async () => {
+    const id = await book({ minutesFromNow: -10 });
+    await cancel(id, { refundPercent: 0, reason: 'Customer phoned' });
+    assert.equal((await row(id)).status, 'CANCELLED_ADMIN');
+  });
+
+  test('BR-28: a declined refund leaves the booking cancelled and the refund FAILED', async () => {
+    const id = await book({ minutesFromNow: 24 * 60 });
+    await paidDeposit(id);
+    const result = await cancel(
+      id,
+      { refundPercent: 100, reason: 'Closed' },
+      fakeGateway('declined'),
+    );
+    assert.deepEqual(result, { refund: 'FAILED' });
+    assert.equal((await row(id)).status, 'CANCELLED_ADMIN');
+    assert.equal((await refunds(id))[0].status, 'FAILED');
+    assert.deepEqual(await creditNotes(id), []);
+  });
+
+  test('BR-28, F/C-8: a gateway that cannot be reached leaves the refund PENDING; still cancelled', async () => {
+    const id = await book({ minutesFromNow: 24 * 60 });
+    await paidDeposit(id);
+    const result = await cancel(
+      id,
+      { refundPercent: 100, reason: 'Closed' },
+      fakeGateway(new GatewayError('GATEWAY_TIMEOUT')),
+    );
+    assert.deepEqual(result, { refund: 'UNKNOWN' });
+    assert.equal((await row(id)).status, 'CANCELLED_ADMIN');
+    assert.equal((await refunds(id))[0].status, 'PENDING');
+  });
+
+  test('BR-04: once cancelled, the bay and technician are free for a new booking', async () => {
+    const id = await book({ minutesFromNow: 24 * 60, bay: 1, technician: T1 });
+    await cancel(id, { refundPercent: 0, reason: 'Closed' });
+    // The exclusion constraints only cover active bookings: the same bay and technician fit.
+    await book({ minutesFromNow: 24 * 60, bay: 1, technician: T1 });
+  });
+
+  test('BR-26: no paid deposit (none was taken): cancelled, nothing to refund', async () => {
+    const id = await book({ minutesFromNow: 24 * 60 });
+    assert.deepEqual(await cancel(id, { refundPercent: 100, reason: 'Closed' }), {
+      refund: 'NONE',
+    });
+    assert.equal((await row(id)).status, 'CANCELLED_ADMIN');
+  });
+
+  test('BR-26: the reason is required and the refund a whole 0 to 100 (400, unchanged)', async () => {
+    const id = await book({ minutesFromNow: 24 * 60 });
+    for (const input of [
+      { refundPercent: 50, reason: '' },
+      { refundPercent: 50, reason: '   ' },
+      { refundPercent: 50 },
+      { refundPercent: 50, reason: 'x'.repeat(501) },
+      { refundPercent: -1, reason: 'Closed' },
+      { refundPercent: 101, reason: 'Closed' },
+      { refundPercent: 12.5, reason: 'Closed' },
+      { refundPercent: '50', reason: 'Closed' },
+      undefined,
+    ]) {
+      await assert.rejects(cancel(id, input), ValidationError);
+    }
+    assert.equal((await row(id)).status, 'CONFIRMED');
+  });
+
+  test('BR-26: only CONFIRMED or REASSIGNMENT_REQUIRED (409, unchanged, nothing refunded)', async () => {
+    for (const status of [
+      'COMPLETED',
+      'NO_SHOW',
+      'CUSTOMER_CANCELLED',
+      'CANCELLED_ADMIN',
+      'UNRESOLVED',
+    ]) {
+      const id = await book({ minutesFromNow: 24 * 60, status, bay: 2 });
+      await paidDeposit(id);
+      await assert.rejects(cancel(id, { refundPercent: 100, reason: 'Closed' }), {
+        name: 'ConflictError',
+        message: 'not_cancellable',
+      });
+      assert.equal((await row(id)).status, status);
+      assert.deepEqual(await refunds(id), []);
+      await pool.query('DELETE FROM invoice WHERE booking_id = $1', [id]);
+      await pool.query('DELETE FROM payment_transaction WHERE booking_id = $1', [id]);
+      await pool.query('DELETE FROM booking WHERE id = $1', [id]);
+    }
+  });
+
+  test('MS-BK-09 [Sec]: only a garage admin may cancel for the garage (403, unchanged)', async () => {
+    const id = await book({ minutesFromNow: 24 * 60 });
+    for (const actor of NOT_ADMINS) {
+      await assert.rejects(
+        bookings.cancelAsAdmin(id, { refundPercent: 100, reason: 'Closed' }, actor),
+        ForbiddenError,
+      );
+    }
+    assert.equal((await row(id)).status, 'CONFIRMED');
+  });
+
+  test('BR-17: cancelling twice refuses the second time; one refund, one credit note', async () => {
+    const id = await book({ minutesFromNow: 24 * 60 });
+    await paidDeposit(id);
+    await cancel(id, { refundPercent: 100, reason: 'Closed' });
+    await assert.rejects(cancel(id, { refundPercent: 100, reason: 'Closed' }), ConflictError);
+    assert.equal((await refunds(id)).length, 1);
+    assert.equal((await creditNotes(id)).length, 1);
+  });
+
+  test('two admins cancelling the same booking at once: one wins, one refund', async () => {
+    const id = await book({ minutesFromNow: 24 * 60 });
+    await paidDeposit(id);
+    const results = await Promise.allSettled([
+      cancel(id, { refundPercent: 100, reason: 'First' }),
+      cancel(id, { refundPercent: 50, reason: 'Second' }),
+    ]);
+    assert.deepEqual(results.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
+    assert.ok(results.find((r) => r.status === 'rejected').reason instanceof ConflictError);
+    assert.equal((await refunds(id)).length, 1);
+  });
+
+  test('BR-18: refused inside an open transaction, before anything changes', async () => {
+    const id = await book({ minutesFromNow: 24 * 60 });
+    const { withTransaction } = await import('../../../shared/db.js');
+    await assert.rejects(
+      withTransaction(() =>
+        bookings.cancelAsAdmin(id, { refundPercent: 0, reason: 'x' }, GARAGE_ADMIN),
+      ),
+      /owns its transactions/,
+    );
+    assert.equal((await row(id)).status, 'CONFIRMED');
   });
 });

@@ -15,6 +15,7 @@ import {
 } from '../../shared/errors.js';
 import { isInTransaction } from '../../shared/transaction-context.js';
 import * as garage from '../garage/index.js';
+import * as payments from '../payments/index.js';
 import * as staff from '../staff/index.js';
 
 import { chooseTechnician } from './allocation.js';
@@ -172,6 +173,15 @@ function requireBookingId(bookingId) {
   if (typeof bookingId !== 'string' || !UUID.test(bookingId)) throw new NotFoundError();
 }
 
+/** The reason every admin change is audited with (BR-44): required, trimmed, 1–500. */
+function parseReason(reason) {
+  const text = typeof reason === 'string' ? reason.trim() : '';
+  if (text.length < 1 || text.length > 500) {
+    throw new ValidationError({ reason: 'Enter a reason of up to 500 characters.' });
+  }
+  return text;
+}
+
 const adminEvent = (actor, booking, requestId) => ({
   actorType: 'USER',
   actorUserId: actor.id,
@@ -231,4 +241,73 @@ export async function markNoShow(bookingId, actor, options = {}) {
       db,
     );
   });
+}
+
+/**
+ * US-BK-13, BR-26, BR-28, TR-10, F/C-2.2: the garage cancels a CONFIRMED or
+ * REASSIGNMENT_REQUIRED booking at any time, with a reason and a refund of 0–100% of
+ * the deposit.
+ *
+ * The first transaction sets CANCELLED_ADMIN (which frees the bay and technician) and,
+ * above 0%, adds the PENDING deposit refund. Only after it commits is the gateway asked
+ * (BR-18). The booking stays cancelled whatever the refund does (BR-28): a refusal is
+ * FAILED for the admin queue, an unknown outcome stays PENDING for F/C-8. At 0% the
+ * deposit is kept; the stored 0% and the audit event are its record.
+ *
+ * @param {string} bookingId
+ * @param {{ refundPercent: number, reason: string }} input
+ * @param {{ id: string, role: string }} actor req.user, GARAGE_ADMIN
+ * @param {{ requestId?: string, paymentDeps?: object }} [options] `paymentDeps` is a fake
+ *   gateway, for tests
+ * @returns {Promise<{ refund: 'NONE' | 'SUCCEEDED' | 'FAILED' | 'UNKNOWN' }>}
+ * @throws {ForbiddenError} not a garage admin (403)
+ * @throws {ValidationError} no reason, or a refund that is not a whole 0 to 100 (400)
+ * @throws {NotFoundError} no such booking (404)
+ * @throws {ConflictError} 'not_cancellable': not CONFIRMED or REASSIGNMENT_REQUIRED (409)
+ */
+export async function cancelAsAdmin(bookingId, input, actor, options = {}) {
+  requireGarageAdmin(actor);
+  requireNoTransaction('cancelAsAdmin');
+  requireBookingId(bookingId);
+  const reason = parseReason(input?.reason);
+  const refundPercent = input?.refundPercent;
+  if (!Number.isInteger(refundPercent) || refundPercent < 0 || refundPercent > 100) {
+    throw new ValidationError({ refundPercent: 'Enter a whole percentage from 0 to 100.' });
+  }
+
+  const refund = await withLockedBooking(bookingId, {}, async (db, booking) => {
+    if (!['CONFIRMED', 'REASSIGNMENT_REQUIRED'].includes(booking.status)) {
+      throw new ConflictError('not_cancellable');
+    }
+    const cancelled = await repo.cancelByAdmin(
+      bookingId,
+      booking.status,
+      { actorId: actor.id, reason, refundPercent },
+      db,
+    );
+    if (!cancelled) throw new ConflictError('not_cancellable');
+    await audit.record(
+      {
+        ...adminEvent(actor, booking, options.requestId),
+        action: 'BOOKING_CANCELLED_BY_ADMIN',
+        toState: 'CANCELLED_ADMIN',
+        reason,
+        details: { refundPercent },
+      },
+      db,
+    );
+    if (refundPercent === 0) return null;
+    return payments.startDepositRefund(
+      { bookingId, percent: refundPercent, reason, actor, requestId: options.requestId },
+      { db },
+    );
+  });
+
+  // F/C-2.2 after TXN1: the cancellation has committed, so the slot is already free.
+  if (!refund) return { refund: 'NONE' };
+  const sent = await payments.sendDepositRefund(
+    { transactionId: refund.transactionId, actor, requestId: options.requestId },
+    { deps: options.paymentDeps },
+  );
+  return { refund: sent.outcome };
 }
