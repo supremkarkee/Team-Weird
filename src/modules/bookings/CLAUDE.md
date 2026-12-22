@@ -83,10 +83,24 @@ gateway redirects the browser there (EC-37); it changes state only after
 `payments.readDepositReturn` has checked the signature and asked the gateway. A success
 takes the day lock, re-checks the hold and the technician, then confirms (TR-02) and issues
 the invoice. A cancel or expiry on the card page counts as a decline (EC-38, TR-03). A
-success after the hold lapsed, or with the technician no longer free, keeps the payment and
-leaves the booking PENDING_PAYMENT for T-42 (F/C-6.2). While the deposit is PENDING or
+success after the hold lapsed, or with the technician no longer free, is the late payment
+path (T-42.2, below). While the deposit is PENDING or
 SUCCEEDED, Cancel on W-13 is refused (409). `getHold` returns a `view` for each of these
 cases. Tests pass `paymentDeps` to `createApp` for a fake gateway.
+
+T-42.2 adds the late payment path (BR-16, F/C-6.2) inside `completeDeposit`'s success
+transaction, after the day lock: `settleLatePayment` and `findLateSlot` in `service.js`.
+The booking's own slot is re-checked leaving the booking itself out, as for a reschedule
+(BR-35): not a closed day (BR-01), no other active booking for the vehicle (BR-07), and a
+bay and a technician free (BR-05). Its own bay and technician are kept when still free;
+otherwise T-40's `chooseBay` and `chooseTechnician` pick new ones, the bay is locked after
+the day (BR-12), and the move is audited as BOOKING_REALLOCATED. Then TR-02 with the
+invoice (`repo.confirmLateHold`, reason LATE_PAYMENT). With nothing free, the booking
+becomes EXPIRED (TR-03, reason LATE_PAYMENT_NO_SLOT), `payments.startDepositRefund` starts
+a full refund in the same transaction, and `payments.sendDepositRefund` sends it after the
+commit (BR-18). No invoice is issued, so there is no credit note. A booking that had
+already expired is never brought back (EC-41): it is refunded. W-13 shows the `refunded`
+view. The hold sweep (BR-20) is still to come.
 
 ## Rules and testing
 
