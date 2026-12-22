@@ -1,8 +1,8 @@
 /**
  * T-22.1 / #57: public booking contracts for other pairs.
  * Implemented: hasActiveBookingForVehicle (T-22.1), hasActiveBookingsAffecting and
- * customerBlockers (T-22.2). The remaining functions are stubs that reject with
- * ERR_NOT_IMPLEMENTED until built (admin actions: T-94). Consumers must propagate
+ * customerBlockers (T-22.2), flagForReassignment (T-94). The remaining functions are
+ * stubs that reject with ERR_NOT_IMPLEMENTED until built (the other admin actions: T-94). Consumers must propagate
  * rejection, never treat it as an empty result or permission to archive, delete or
  * reduce capacity.
  * Importing this module does not load configuration or open a database pool.
@@ -204,10 +204,9 @@ export async function markNoShow(bookingId, actor) {
  * @returns {Promise<BookingSummary[]>} Affected bookings after automatic move or flag, soonest first.
  */
 export async function flagForReassignment(technicianId, window, actor) {
-  void technicianId;
-  void window;
-  void actor;
-  notImplemented('flagForReassignment');
+  // T-94: loaded on first use, so importing this module stays configuration-free.
+  const actions = await import('./admin-actions.js');
+  return actions.flagForReassignment(technicianId, window, actor);
 }
 
 /**

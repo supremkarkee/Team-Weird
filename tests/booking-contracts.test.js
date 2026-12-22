@@ -63,19 +63,7 @@ const cases = [
     () => bookings.cancelAsAdmin(id, { refundPercent: 100, reason: 'test' }, actor),
   ],
   ['bookings.markNoShow', () => bookings.markNoShow(id, actor)],
-  [
-    'bookings.flagForReassignment',
-    () =>
-      bookings.flagForReassignment(
-        id,
-        { startAt: '2027-01-04T09:00:00Z', endAt: '2027-01-04T10:00:00Z' },
-        actor,
-      ),
-  ],
-  [
-    'bookings.flagForReassignment (disable/re-role)',
-    () => bookings.flagForReassignment(id, undefined, { ...actor, role: 'TECH_ADMIN' }),
-  ],
+  // bookings.flagForReassignment is built (T-94): see bookings/tests/flag-for-reassignment.test.js.
   ['payments.purgeTokensForCustomer', (options) => payments.purgeTokensForCustomer(id, options)],
 ];
 
