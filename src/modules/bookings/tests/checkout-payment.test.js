@@ -250,6 +250,7 @@ async function placement(id) {
   return { bay: rows[0].bay_number, technician: rows[0].technician_id };
 }
 
+/** Audit events for the booking. `details` is jsonb, so pg gives it back as an object. */
 async function audits(id, action) {
   const { rows } = await pool.query(
     `SELECT reason, details FROM audit_event WHERE entity_id = $1 AND action = $2`,
@@ -494,7 +495,7 @@ describe('T-42.2 / BR-16, F/C-6.2: a deposit that succeeds too late', () => {
     assert.deepEqual(await placement(id), { bay: 1, technician: TECH2 }, 'the same bay');
     const [moved] = await audits(id, 'BOOKING_REALLOCATED');
     assert.equal(moved.reason, 'LATE_PAYMENT');
-    assert.deepEqual(JSON.parse(moved.details), { technicianId: { from: TECH, to: TECH2 } });
+    assert.deepEqual(moved.details, { technicianId: { from: TECH, to: TECH2 } });
     assert.equal(await invoiceCount(), 1);
     assert.deepEqual(await refunds(), []);
   });
@@ -510,7 +511,7 @@ describe('T-42.2 / BR-16, F/C-6.2: a deposit that succeeds too late', () => {
     assert.equal((await booking(id)).status, 'CONFIRMED');
     assert.deepEqual(await placement(id), { bay: 2, technician: TECH2 });
     const [moved] = await audits(id, 'BOOKING_REALLOCATED');
-    assert.deepEqual(JSON.parse(moved.details), {
+    assert.deepEqual(moved.details, {
       bayNumber: { from: 1, to: 2 },
       technicianId: { from: TECH, to: TECH2 },
     });
