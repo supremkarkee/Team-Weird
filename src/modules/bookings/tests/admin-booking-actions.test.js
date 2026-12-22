@@ -477,3 +477,161 @@ describe('T-94 / US-BK-13: cancelAsAdmin', () => {
     assert.equal((await row(id)).status, 'CONFIRMED');
   });
 });
+
+/** Records `technician` as unavailable over the hour from `minutesFromNow`. */
+async function unavailable(technician, minutesFromNow, minutes = 60) {
+  await pool.query(
+    `INSERT INTO technician_unavailability (technician_id, start_at, end_at, category, created_by)
+     VALUES ($1, date_trunc('minute', now()) + make_interval(mins => $2::int),
+                 date_trunc('minute', now()) + make_interval(mins => $2::int + $3::int), 'LEAVE', $4)`,
+    [technician, minutesFromNow, minutes, ADMIN],
+  );
+}
+
+describe('T-94 / US-BK-12: reassign', () => {
+  const DAY = 24 * 60;
+
+  test('US-BK-12 AC1, TR-05: a flagged booking given a free technician is CONFIRMED again', async () => {
+    const id = await book({ minutesFromNow: DAY, status: 'REASSIGNMENT_REQUIRED' });
+    const before = await row(id);
+    await bookings.reassign(id, { technicianId: T2, reason: 'T1 off sick' }, GARAGE_ADMIN);
+    const after = await row(id);
+    assert.equal(after.status, 'CONFIRMED');
+    assert.equal(after.technician_id, T2);
+    assert.equal(after.bay_number, before.bay_number, 'same bay');
+    assert.deepEqual(after.start_at, before.start_at, 'same time');
+    assert.deepEqual(await auditsFor(id), [
+      {
+        action: 'BOOKING_REASSIGNED',
+        from_state: 'REASSIGNMENT_REQUIRED',
+        to_state: 'CONFIRMED',
+        reason: 'T1 off sick',
+        actor_user_id: ADMIN,
+        actor_role_snapshot: 'GARAGE_ADMIN',
+      },
+    ]);
+  });
+
+  test('BR-47: a CONFIRMED booking can be reassigned to make room; it stays CONFIRMED', async () => {
+    const id = await book({ minutesFromNow: DAY });
+    await bookings.reassign(id, { technicianId: T2, reason: 'Make room' }, GARAGE_ADMIN);
+    const b = await row(id);
+    assert.equal(b.status, 'CONFIRMED');
+    assert.equal(b.technician_id, T2);
+    assert.equal((await auditsFor(id))[0].from_state, 'CONFIRMED');
+  });
+
+  test('EC-24, BR-35: the original technician is allowed again once free', async () => {
+    const id = await book({ minutesFromNow: DAY, status: 'REASSIGNMENT_REQUIRED' });
+    await bookings.reassign(id, { technicianId: T1, reason: 'Leave cancelled' }, GARAGE_ADMIN);
+    assert.equal((await row(id)).status, 'CONFIRMED');
+  });
+
+  test('BR-06: a technician with an overlapping booking is not free (409, unchanged)', async () => {
+    const id = await book({ minutesFromNow: DAY, status: 'REASSIGNMENT_REQUIRED' });
+    await book({ minutesFromNow: DAY + 30, bay: 2, technician: T2 });
+    await assert.rejects(bookings.reassign(id, { technicianId: T2, reason: 'x' }, GARAGE_ADMIN), {
+      name: 'ConflictError',
+      message: 'technician_not_free',
+    });
+    const b = await row(id);
+    assert.equal(b.status, 'REASSIGNMENT_REQUIRED');
+    assert.equal(b.technician_id, T1);
+    assert.deepEqual(await auditsFor(id), []);
+  });
+
+  test('BR-06: a technician who is unavailable then is not free (409)', async () => {
+    const id = await book({ minutesFromNow: DAY, status: 'REASSIGNMENT_REQUIRED' });
+    await unavailable(T2, DAY - 30, 45);
+    await assert.rejects(bookings.reassign(id, { technicianId: T2, reason: 'x' }, GARAGE_ADMIN), {
+      message: 'technician_not_free',
+    });
+  });
+
+  test('BR-06: a disabled account, or one that is not a technician, is not free (409)', async () => {
+    const id = await book({ minutesFromNow: DAY, status: 'REASSIGNMENT_REQUIRED' });
+    await pool.query(`UPDATE app_user SET status = 'DISABLED' WHERE id = $1`, [T2]);
+    await assert.rejects(bookings.reassign(id, { technicianId: T2, reason: 'x' }, GARAGE_ADMIN), {
+      message: 'technician_not_free',
+    });
+    await assert.rejects(
+      bookings.reassign(id, { technicianId: ADMIN, reason: 'x' }, GARAGE_ADMIN),
+      { message: 'technician_not_free' },
+    );
+  });
+
+  test('BR-36: once the booking has started it can no longer be reassigned (409)', async () => {
+    const id = await book({ minutesFromNow: -5, status: 'REASSIGNMENT_REQUIRED' });
+    await assert.rejects(bookings.reassign(id, { technicianId: T2, reason: 'x' }, GARAGE_ADMIN), {
+      name: 'ConflictError',
+      message: 'started',
+    });
+    assert.equal((await row(id)).status, 'REASSIGNMENT_REQUIRED');
+  });
+
+  test('BR-35: only CONFIRMED or REASSIGNMENT_REQUIRED (409)', async () => {
+    for (const status of ['COMPLETED', 'NO_SHOW', 'CANCELLED_ADMIN', 'UNRESOLVED']) {
+      const id = await book({ minutesFromNow: DAY, status, bay: 3 });
+      await assert.rejects(bookings.reassign(id, { technicianId: T2, reason: 'x' }, GARAGE_ADMIN), {
+        message: 'not_movable',
+      });
+      await pool.query('DELETE FROM booking WHERE id = $1', [id]);
+    }
+  });
+
+  test('BR-44: a reason and a technician are required (400)', async () => {
+    const id = await book({ minutesFromNow: DAY, status: 'REASSIGNMENT_REQUIRED' });
+    for (const input of [
+      { technicianId: T2 },
+      { technicianId: T2, reason: ' ' },
+      { reason: 'x' },
+      { technicianId: 'T2', reason: 'x' },
+      undefined,
+    ]) {
+      await assert.rejects(bookings.reassign(id, input, GARAGE_ADMIN), ValidationError);
+    }
+  });
+
+  test('MS-BK-09 [Sec]: only a garage admin may reassign (403, unchanged)', async () => {
+    const id = await book({ minutesFromNow: DAY, status: 'REASSIGNMENT_REQUIRED' });
+    for (const actor of NOT_ADMINS) {
+      await assert.rejects(
+        bookings.reassign(id, { technicianId: T2, reason: 'x' }, actor),
+        ForbiddenError,
+      );
+    }
+    assert.equal((await row(id)).technician_id, T1);
+  });
+
+  test('BR-12: two flagged bookings at the same time both given T2 at once: one wins', async () => {
+    const a = await book({ minutesFromNow: DAY, status: 'REASSIGNMENT_REQUIRED', bay: 1 });
+    // A second flagged booking at the same hour needs its own technician (exclusion constraint).
+    await pool.query(
+      `INSERT INTO app_user (id, email, role, status) VALUES ($1, 't94b-tech3@test.invalid', 'TECHNICIAN', 'ACTIVE')`,
+      ['00000000-0000-4000-8000-0000000094e3'],
+    );
+    await pool.query(`INSERT INTO staff_profile (user_id, full_name) VALUES ($1, 'Tech Three')`, [
+      '00000000-0000-4000-8000-0000000094e3',
+    ]);
+    const b = await book({
+      minutesFromNow: DAY,
+      status: 'REASSIGNMENT_REQUIRED',
+      bay: 2,
+      technician: '00000000-0000-4000-8000-0000000094e3',
+    });
+    const results = await Promise.allSettled([
+      bookings.reassign(a, { technicianId: T2, reason: 'x' }, GARAGE_ADMIN),
+      bookings.reassign(b, { technicianId: T2, reason: 'x' }, GARAGE_ADMIN),
+    ]);
+    assert.deepEqual(results.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
+    assert.equal(
+      results.find((r) => r.status === 'rejected').reason.message,
+      'technician_not_free',
+    );
+    const { rows } = await pool.query(
+      `SELECT count(*)::int AS n FROM booking WHERE technician_id = $1`,
+      [T2],
+    );
+    assert.equal(rows[0].n, 1);
+  });
+});

@@ -58,7 +58,6 @@ test('T-22.1: every published function imports without app configuration or depe
 const cases = [
   ['bookings.find', (options) => bookings.find({}, actor, options)],
   ['bookings.get', (options) => bookings.get(id, actor, options)],
-  ['bookings.reassign', () => bookings.reassign(id, { technicianId: id, reason: 'test' }, actor)],
   [
     'bookings.reschedule',
     () =>
@@ -69,7 +68,7 @@ const cases = [
       ),
   ],
   // bookings.flagForReassignment is built (T-94): see bookings/tests/flag-for-reassignment.test.js.
-  // bookings.markNoShow and cancelAsAdmin are built (T-94): see bookings/tests/admin-booking-actions.test.js.
+  // bookings.markNoShow, cancelAsAdmin and reassign are built (T-94): see bookings/tests/admin-booking-actions.test.js.
   ['payments.purgeTokensForCustomer', (options) => payments.purgeTokensForCustomer(id, options)],
 ];
 

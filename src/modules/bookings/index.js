@@ -1,8 +1,8 @@
 /**
  * T-22.1 / #57: public booking contracts for other pairs.
  * Implemented: hasActiveBookingForVehicle (T-22.1), hasActiveBookingsAffecting and
- * customerBlockers (T-22.2), flagForReassignment, markNoShow and
- * cancelAsAdmin (T-94). The remaining
+ * customerBlockers (T-22.2), flagForReassignment, markNoShow,
+ * cancelAsAdmin and reassign (T-94). The remaining
  * functions are stubs that reject with ERR_NOT_IMPLEMENTED until built (the other admin
  * actions: T-94). Consumers must propagate
  * rejection, never treat it as an empty result or permission to archive, delete or
@@ -135,10 +135,8 @@ export async function get(bookingId, actor, options = {}) {
  * @returns {Promise<void>} Resolves only after the change commits.
  */
 export async function reassign(bookingId, input, actor) {
-  void bookingId;
-  void input;
-  void actor;
-  notImplemented('reassign');
+  const actions = await import('./admin-actions.js');
+  return actions.reassign(bookingId, input, actor);
 }
 
 /**

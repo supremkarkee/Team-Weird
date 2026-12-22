@@ -311,3 +311,89 @@ export async function cancelAsAdmin(bookingId, input, actor, options = {}) {
   );
   return { refund: sent.outcome };
 }
+
+/**
+ * BR-06, BR-35: is this technician free for [startAt, endAt)? Active with role
+ * TECHNICIAN, no unavailability window overlapping, and no other active booking then
+ * (holds count, BR-04). The booking being moved is left out of its own way.
+ */
+async function technicianFree(db, { technicianId, startAt, endAt, excludeBookingId }) {
+  const [technicians, active, unavailability] = await Promise.all([
+    staff.listActiveTechnicians({ db }),
+    repo.activeBookingsBetween(startAt, endAt, db),
+    garage.listUnavailability(startAt, endAt, { db }),
+  ]);
+  return (
+    technicians.some((t) => t.id === technicianId) &&
+    !unavailability.some((u) => u.technicianId === technicianId) &&
+    !active.some((b) => b.id !== excludeBookingId && b.technicianId === technicianId)
+  );
+}
+
+/** A booking a garage admin may still move: CONFIRMED or flagged, and not yet started. */
+function requireMovable(booking) {
+  if (!['CONFIRMED', 'REASSIGNMENT_REQUIRED'].includes(booking.status)) {
+    throw new ConflictError('not_movable');
+  }
+  // BR-36: resolved before the start time, or not here (the sweep sets UNRESOLVED).
+  if (booking.started) throw new ConflictError('started');
+}
+
+function parseTechnicianId(technicianId) {
+  if (typeof technicianId !== 'string' || !UUID.test(technicianId)) {
+    throw new ValidationError({ technicianId: 'Choose a technician.' });
+  }
+  return technicianId;
+}
+
+/**
+ * US-BK-12 AC1, BR-35, BR-47, TR-05, F/C-3.1 (same date and time): give a CONFIRMED or
+ * REASSIGNMENT_REQUIRED booking the technician the garage admin chose, in the same bay
+ * and time. The technician must be free (BR-06); the one it had is allowed again if they
+ * are free now (EC-24). A flagged booking becomes CONFIRMED (TR-05); a CONFIRMED one
+ * stays CONFIRMED (BR-47). The customer is told outside the system.
+ * @param {string} bookingId
+ * @param {{ technicianId: string, reason: string }} input
+ * @param {{ id: string, role: string }} actor req.user, GARAGE_ADMIN
+ * @param {{ requestId?: string }} [options]
+ * @throws {ForbiddenError} not a garage admin (403)
+ * @throws {ValidationError} no reason, or no technician chosen (400)
+ * @throws {NotFoundError} no such booking (404)
+ * @throws {ConflictError} 'not_movable', 'started' or 'technician_not_free' (409)
+ */
+export async function reassign(bookingId, input, actor, options = {}) {
+  requireGarageAdmin(actor);
+  requireNoTransaction('reassign');
+  requireBookingId(bookingId);
+  const reason = parseReason(input?.reason);
+  const technicianId = parseTechnicianId(input?.technicianId);
+
+  await withLockedBooking(bookingId, {}, async (db, booking) => {
+    requireMovable(booking);
+    const free = await technicianFree(db, {
+      technicianId,
+      startAt: booking.startAt,
+      endAt: booking.endAt,
+      excludeBookingId: booking.id,
+    });
+    if (!free) throw new ConflictError('technician_not_free');
+
+    const moved = await repo.moveBooking(
+      booking.id,
+      booking.status,
+      { technicianId, bayNumber: booking.bayNumber, day: booking.day, startAt: booking.startAt },
+      db,
+    );
+    if (!moved) throw new ConflictError('not_movable');
+    await audit.record(
+      {
+        ...adminEvent(actor, booking, options.requestId),
+        action: 'BOOKING_REASSIGNED',
+        toState: 'CONFIRMED',
+        reason,
+        details: { technicianId: { from: booking.technicianId, to: technicianId } },
+      },
+      db,
+    );
+  });
+}
