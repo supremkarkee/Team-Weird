@@ -68,3 +68,11 @@ Implemented on T-33.2 (staff sign-in with an emailed code, US-AUTH-03, W-22, W-2
   `/login/code/resend`, `/logout` on the staff portal) and `holdForSignInCode`, which keeps a
   half-signed-in session (`signInStep`, no `user`) on the code page (AC5, MS-APP-12).
 
+Implemented on T-34.2 (staff activation, US-AUTH-04, W-24):
+
+- `activation-service.js`: `sendStaffActivation(userId, { sendMail })` (published for T-51.3)
+  emails a 72-hour, single-use link (`STAFF_ACTIVATION`, hash only; a new link cancels the
+  old). `activateStaffAccount` sets the password (AD-01) and uses up the link in one
+  transaction, then logs PASSWORD_CHANGED. Active TECHNICIAN, GARAGE_ADMIN and TECH_ADMIN only.
+- `activation-routes.js`: `/activate` on the staff portal. Opening the link does not use it up.
+
