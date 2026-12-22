@@ -23,8 +23,9 @@ See its JSDoc and `docs/development/T-22.1-booking-contracts.md` for the contrac
 T-21.1 keeps `createGatewayClient`, `createIdempotencyKey`, `GatewayError` and
 `createTokenCrypto` internal to payments. Payment services and tests import the
 local `gateway-client.js` and `crypto.js` files directly; these helpers must not be
-re-exported from `index.js` or imported by other application modules. T-41, T-53
-and T-64 will publish the supported money operations when implemented. Pass shared
+re-exported from `index.js` or imported by other application modules. T-41 publishes
+the deposit and deposit refund (below); T-53 and T-64 will publish the balance and
+reconciliation operations when implemented. Pass shared
 config to the internal factories; imports remain configuration-free.
 Only `gateway-client.js` may make gateway HTTP
 requests. It follows `gateway/README.md`, signs requests, never retries money calls
