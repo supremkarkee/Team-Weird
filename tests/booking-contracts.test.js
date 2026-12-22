@@ -11,7 +11,14 @@ const actor = Object.freeze({
 const id = '00000000-0000-4000-8000-000000000002';
 
 test('T-21.1: the public payments interface keeps gateway and token crypto internal', () => {
-  assert.deepEqual(Object.keys(payments), ['purgeTokensForCustomer']);
+  // T-41 adds the deposit functions; the gateway client and token crypto stay internal.
+  assert.deepEqual(Object.keys(payments).sort(), [
+    'depositState',
+    'openDepositCheckout',
+    'purgeTokensForCustomer',
+    'readDepositReturn',
+    'startDeposit',
+  ]);
 });
 
 test('T-22.1: every published function imports without app configuration or dependencies', () => {
