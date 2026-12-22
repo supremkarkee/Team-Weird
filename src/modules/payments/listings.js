@@ -53,3 +53,28 @@ export async function listInvoicesForBooking(bookingId, actor, { db } = {}) {
   if (typeof bookingId !== 'string' || !UUID.test(bookingId)) return [];
   return repo.listInvoicesForBooking(bookingId, await pool(db));
 }
+
+/**
+ * US-GAD-02 AC2 (W-37, W-28), F/C-4.1: bookings whose balance is OUTSTANDING, soonest start
+ * first, each with its last failed balance charge. Garage admin only.
+ * @param {{ id: string, role: string }} actor req.user
+ * @param {{ db?: object }} [options]
+ * @throws {ForbiddenError} another role (403)
+ */
+export async function listOutstandingBalances(actor, { db } = {}) {
+  requireRole(actor, ['GARAGE_ADMIN']);
+  return repo.listOutstandingBalances(await pool(db));
+}
+
+/**
+ * US-GAD-02 AC2 (W-37, W-28), BR-28, F/C-8: FAILED refunds still to be completed outside
+ * the system, oldest first. One that an external refund replaces is gone (ERD G-3).
+ * Garage admin only.
+ * @param {{ id: string, role: string }} actor req.user
+ * @param {{ db?: object }} [options]
+ * @throws {ForbiddenError} another role (403)
+ */
+export async function listFailedRefunds(actor, { db } = {}) {
+  requireRole(actor, ['GARAGE_ADMIN']);
+  return repo.listFailedRefunds(await pool(db));
+}

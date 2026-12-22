@@ -15,7 +15,9 @@ test('T-21.1: the public payments interface keeps gateway and token crypto inter
   // client and token crypto stay internal.
   assert.deepEqual(Object.keys(payments).sort(), [
     'depositState',
+    'listFailedRefunds',
     'listInvoicesForBooking',
+    'listOutstandingBalances',
     'listTransactions',
     'openDepositCheckout',
     'purgeTokensForCustomer',

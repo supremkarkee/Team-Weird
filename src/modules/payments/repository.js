@@ -225,6 +225,62 @@ export async function listTransactions(limit, offset, db) {
   };
 }
 
+/**
+ * W-37 queue, F/C-4.1: bookings whose balance is OUTSTANDING, soonest start first, with
+ * the most recent failed balance charge. Booking columns are read, never changed.
+ */
+export async function listOutstandingBalances(db) {
+  const { rows } = await db.query(
+    `SELECT b.id AS booking_id, b.start_at, b.registration_snapshot, b.balance_pence,
+            f.created_at AS failed_at, f.last_error_code
+     FROM booking b
+     LEFT JOIN LATERAL (
+       SELECT t.created_at, t.last_error_code FROM payment_transaction t
+       WHERE t.booking_id = b.id AND t.type = 'BALANCE' AND t.status = 'FAILED'
+       ORDER BY t.created_at DESC, t.id DESC LIMIT 1
+     ) f ON true
+     WHERE b.balance_status = 'OUTSTANDING'
+     ORDER BY b.start_at, b.id`,
+  );
+  return rows.map((r) => ({
+    bookingId: r.booking_id,
+    startAt: iso(r.start_at),
+    registrationSnapshot: r.registration_snapshot,
+    balancePence: r.balance_pence,
+    failedAt: iso(r.failed_at),
+    lastErrorCode: r.last_error_code,
+  }));
+}
+
+/**
+ * W-37 queue, BR-28, F/C-8: FAILED refunds that no refund completed outside the system
+ * replaces yet (ERD G-3), oldest first.
+ */
+export async function listFailedRefunds(db) {
+  const { rows } = await db.query(
+    `SELECT t.id, t.booking_id, t.type, t.amount_pence, t.reason, t.last_error_code,
+            t.created_at, b.start_at, b.registration_snapshot
+     FROM payment_transaction t
+     JOIN booking b ON b.id = t.booking_id
+     WHERE t.type IN ('DEPOSIT_REFUND', 'SERVICE_REFUND') AND t.status = 'FAILED'
+       AND NOT EXISTS (
+         SELECT 1 FROM payment_transaction r WHERE r.replaces_transaction_id = t.id
+       )
+     ORDER BY t.created_at, t.id`,
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    bookingId: r.booking_id,
+    type: r.type,
+    amountPence: r.amount_pence,
+    reason: r.reason,
+    lastErrorCode: r.last_error_code,
+    createdAt: iso(r.created_at),
+    startAt: iso(r.start_at),
+    registrationSnapshot: r.registration_snapshot,
+  }));
+}
+
 /** W-31: a booking's invoices and credit notes, in the order they were issued. */
 export async function listInvoicesForBooking(bookingId, db) {
   const { rows } = await db.query(

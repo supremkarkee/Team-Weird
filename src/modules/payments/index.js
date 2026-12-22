@@ -114,6 +114,33 @@ export async function listInvoicesForBooking(bookingId, actor, options) {
 }
 
 /**
+ * T-96, US-GAD-02 AC2 (W-37; W-28 counts them), F/C-4.1: bookings whose balance is
+ * OUTSTANDING, soonest start first, with the last failed balance charge. GARAGE_ADMIN only.
+ * @param {{ id: string, role: string }} actor trusted identity from req.user
+ * @param {{ db?: Pick<import('pg').PoolClient, 'query'> }} [options]
+ * @returns {Promise<{ bookingId: string, startAt: string, registrationSnapshot: string | null,
+ *   balancePence: number, failedAt: string | null, lastErrorCode: string | null }[]>}
+ * @throws ForbiddenError (403) for another role
+ */
+export async function listOutstandingBalances(actor, options) {
+  return (await listings()).listOutstandingBalances(actor, options);
+}
+
+/**
+ * T-96, US-GAD-02 AC2 (W-37; W-28 counts them), BR-28, F/C-8: FAILED refunds that no
+ * refund completed outside the system replaces yet (ERD G-3), oldest first. GARAGE_ADMIN.
+ * @param {{ id: string, role: string }} actor trusted identity from req.user
+ * @param {{ db?: Pick<import('pg').PoolClient, 'query'> }} [options]
+ * @returns {Promise<{ id: string, bookingId: string, type: 'DEPOSIT_REFUND' | 'SERVICE_REFUND',
+ *   amountPence: number, reason: string | null, lastErrorCode: string | null,
+ *   createdAt: string, startAt: string, registrationSnapshot: string | null }[]>}
+ * @throws ForbiddenError (403) for another role
+ */
+export async function listFailedRefunds(actor, options) {
+  return (await listings()).listFailedRefunds(actor, options);
+}
+
+/**
  * Purge a customer's stored payment tokens (US-ACC-03 AC2, ERD Sections 2/5).
  * Accounts must first authorise the customer, reauthenticate and check BR-41
  * blockers in its serialised deletion transaction. Use that same transaction

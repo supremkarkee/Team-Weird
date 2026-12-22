@@ -221,15 +221,127 @@ describe('T-96 / W-31: listInvoicesForBooking', () => {
   });
 });
 
-describe('T-96 / US-GAD-02 AC3 [Sec]: what the lists never show', () => {
-  test('US-GAD-02 AC3, BR-22 [Sec]: no card token, and no customer name or address', async () => {
+describe('T-96 / US-GAD-02 AC2: listOutstandingBalances', () => {
+  test('US-GAD-02 AC2, F/C-4.1: OUTSTANDING balances, soonest start first, with the failed charge', async () => {
+    const later = await booking({
+      start: '2099-02-01T09:00:00Z',
+      registration: 'T96 LTR',
+      balance: 'OUTSTANDING',
+    });
+    const sooner = await booking({
+      start: '2099-01-10T09:00:00Z',
+      registration: 'T96 SNR',
+      balance: 'OUTSTANDING',
+    });
+    await booking({ balance: 'SETTLED' });
+    await booking({ balance: 'DEPOSIT_PAID' });
+    await transaction(sooner, 'BALANCE', 'FAILED', 30, {
+      amountPence: 5400,
+      error: 'CARD_DECLINED',
+    });
+    await transaction(sooner, 'BALANCE', 'FAILED', 10, {
+      amountPence: 5400,
+      error: 'GATEWAY_TIMEOUT',
+    });
+
+    const queue = await payments.listOutstandingBalances(GARAGE_ADMIN);
+    assert.deepEqual(
+      queue.map((q) => q.bookingId),
+      [sooner, later],
+    );
+    assert.equal(queue[0].registrationSnapshot, 'T96 SNR');
+    assert.equal(queue[0].balancePence, 5400);
+    assert.equal(queue[0].startAt, '2099-01-10T09:00:00.000Z');
+    assert.equal(queue[0].lastErrorCode, 'GATEWAY_TIMEOUT', 'the most recent failed charge');
+    assert.equal(queue[1].failedAt, null, 'no failed charge recorded');
+  });
+
+  test('W-37 empty state: no outstanding balances', async () => {
+    await booking({ balance: 'SETTLED' });
+    assert.deepEqual(await payments.listOutstandingBalances(GARAGE_ADMIN), []);
+  });
+
+  test('MS-BK-09 [Sec]: garage admin only (403 for the tech admin and everyone else)', async () => {
+    for (const actor of [TECH_ADMIN, ...OTHERS]) {
+      await assert.rejects(payments.listOutstandingBalances(actor), ForbiddenError);
+    }
+  });
+});
+
+describe('T-96 / US-GAD-02 AC2, BR-28: listFailedRefunds', () => {
+  test('US-GAD-02 AC2, BR-28, F/C-8: FAILED refunds, oldest first, with their booking', async () => {
+    const b = await booking({ registration: 'T96 RFD' });
+    const deposit = await transaction(b, 'DEPOSIT', 'SUCCEEDED', 90);
+    const newer = await transaction(b, 'DEPOSIT_REFUND', 'FAILED', 10, {
+      refunds: deposit,
+      amountPence: 300,
+      reason: 'Garage closed',
+      error: 'REFUND_FAILED',
+    });
+    const older = await transaction(b, 'SERVICE_REFUND', 'FAILED', 60, { refunds: deposit });
+    await transaction(b, 'DEPOSIT_REFUND', 'SUCCEEDED', 5, { refunds: deposit });
+    await transaction(b, 'DEPOSIT_REFUND', 'PENDING', 4, { refunds: deposit });
+    await transaction(b, 'BALANCE', 'FAILED', 3);
+
+    const queue = await payments.listFailedRefunds(GARAGE_ADMIN);
+    assert.deepEqual(
+      queue.map((q) => q.id),
+      [older, newer],
+    );
+    const n = queue[1];
+    assert.equal(n.bookingId, b);
+    assert.equal(n.type, 'DEPOSIT_REFUND');
+    assert.equal(n.amountPence, 300);
+    assert.equal(n.reason, 'Garage closed');
+    assert.equal(n.lastErrorCode, 'REFUND_FAILED');
+    assert.equal(n.registrationSnapshot, 'T96 RFD');
+    assert.equal(n.startAt, '2099-01-05T09:00:00.000Z');
+  });
+
+  test('ERD G-3: a failed refund completed outside the system leaves the queue', async () => {
     const b = await booking();
+    const deposit = await transaction(b, 'DEPOSIT', 'SUCCEEDED', 90);
+    const failed = await transaction(b, 'DEPOSIT_REFUND', 'FAILED', 30, { refunds: deposit });
+    const stillOpen = await transaction(b, 'DEPOSIT_REFUND', 'FAILED', 20, { refunds: deposit });
+    await transaction(b, 'DEPOSIT_REFUND', 'SUCCEEDED', 10, {
+      refunds: deposit,
+      replaces: failed,
+      external: 'BACS-T96-1',
+    });
+    assert.deepEqual(
+      (await payments.listFailedRefunds(GARAGE_ADMIN)).map((q) => q.id),
+      [stillOpen],
+    );
+  });
+
+  test('W-37 empty state, and the W-28 counts are the lists’ lengths', async () => {
+    assert.deepEqual(await payments.listFailedRefunds(GARAGE_ADMIN), []);
+    const b = await booking({ balance: 'OUTSTANDING' });
+    const deposit = await transaction(b, 'DEPOSIT', 'SUCCEEDED', 90);
+    await transaction(b, 'DEPOSIT_REFUND', 'FAILED', 30, { refunds: deposit });
+    assert.equal((await payments.listFailedRefunds(GARAGE_ADMIN)).length, 1);
+    assert.equal((await payments.listOutstandingBalances(GARAGE_ADMIN)).length, 1);
+  });
+
+  test('MS-BK-09 [Sec]: garage admin only (403 for the tech admin and everyone else)', async () => {
+    for (const actor of [TECH_ADMIN, ...OTHERS]) {
+      await assert.rejects(payments.listFailedRefunds(actor), ForbiddenError);
+    }
+  });
+});
+
+describe('T-96 / US-GAD-02 AC3 [Sec]: what the lists never show', () => {
+  test('US-GAD-02 AC3, BR-22 [Sec]: no list shows a card token, a customer name or an address', async () => {
+    const b = await booking({ balance: 'OUTSTANDING' });
     const deposit = await transaction(b, 'DEPOSIT', 'SUCCEEDED', 30);
     await invoice(deposit, b, 'INV-000001');
+    await transaction(b, 'DEPOSIT_REFUND', 'FAILED', 20, { refunds: deposit });
     const shown = JSON.stringify([
       await payments.listTransactions({}, GARAGE_ADMIN),
       await payments.listTransactions({}, TECH_ADMIN),
       await payments.listInvoicesForBooking(b, GARAGE_ADMIN),
+      await payments.listOutstandingBalances(GARAGE_ADMIN),
+      await payments.listFailedRefunds(GARAGE_ADMIN),
     ]);
     for (const secret of [TOKEN, 'token', 'Private Person', '1 Secret Street']) {
       assert.equal(shown.toLowerCase().includes(secret.toLowerCase()), false, secret);
