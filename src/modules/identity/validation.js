@@ -68,6 +68,16 @@ export const signInCodeSchema = z.object({
 export const forgotPasswordSchema = z.object({ email });
 export const resetPasswordSchema = z.object({ password: newPassword });
 
+// US-AUTH-07 (W-20): the current password is only checked, never validated for strength
+// (old passwords must still work) and never trimmed; the new one meets AD-01.
+export const changePasswordSchema = z.object({
+  currentPassword: z
+    .string({ message: 'Enter your current password' })
+    .min(1, 'Enter your current password')
+    .max(1024, 'Enter your current password'),
+  newPassword,
+});
+
 /** True if the value is shaped like a verification token from our emails. */
 export function isToken(value) {
   return typeof value === 'string' && TOKEN.test(value);

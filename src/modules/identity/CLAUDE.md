@@ -90,3 +90,14 @@ Implemented on T-35.2 (customer password reset, US-AUTH-08, W-05, W-06):
   (US-STF-04) can reuse them for staff.
 - `endOldCredentials(userId, { db })` (exported) cancels open reset links and ends every
   session. T-36 (US-AUTH-07) must call it whenever a password changes.
+
+Implemented on T-36.2 (change password, US-AUTH-07, W-20):
+
+- `change-password-service.js`: `changePassword(userId, { currentPassword, newPassword })`
+  checks the current password (REAUTH_FAILED if wrong), then in one transaction saves the
+  new Argon2id hash (AD-01) and calls the shared `endOldCredentials` (T-35.2): open reset
+  links cancelled, every session ended. PASSWORD_CHANGED is logged for the portal.
+- `change-password-routes.js`: `/change-password` on both portals (EC-37), behind the
+  portal's sign-in guard. After the change this browser gets a fresh session, so only the
+  other devices are signed out.
+
