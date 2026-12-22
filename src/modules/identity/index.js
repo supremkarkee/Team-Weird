@@ -3,3 +3,6 @@
 export { createRegistrationRouter } from './routes.js';
 export { createSignInRouter } from './sign-in-routes.js';
 export { createStaffSignInRouter, holdForSignInCode } from './staff-sign-in-routes.js';
+export { createActivationRouter } from './activation-routes.js';
+// T-51.3 (Staff account) calls this after the tech admin creates an account
+export { sendStaffActivation } from './activation-service.js';
