@@ -153,6 +153,19 @@ describe('T-40 / BR-10, BR-11: what a checkout is given', () => {
     assert.equal((await allocationOf(second.id)).technician, T2);
   });
 
+  test('BR-06: a technician marked unavailable over the slot is never given the hold', async () => {
+    const day = await weekday();
+    await pool.query(
+      `INSERT INTO technician_unavailability (technician_id, start_at, end_at, category, created_by)
+       VALUES ($1, ($2::date + time '09:00') AT TIME ZONE 'Europe/London',
+                   ($2::date + time '12:00') AT TIME ZONE 'Europe/London', 'LEAVE', $3)`,
+      [T1, day, T2],
+    );
+    // Without the window, random 0 would pick T1 (the tie is sorted by ID).
+    const hold = await checkout(C1, day, '10:00', { random: () => 0 });
+    assert.equal((await allocationOf(hold.id)).technician, T2);
+  });
+
   test('BR-11: a tie is broken by the injected random source', async () => {
     const day = await weekday();
     const low = await checkout(C1, day, '09:00', { random: () => 0 });
