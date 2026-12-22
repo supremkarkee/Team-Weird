@@ -165,8 +165,23 @@ function requiredFixtureIds(fixtures) {
   }
 }
 
-async function insertUser(client, user, passwordHasher, now) {
-  const passwordHash = await passwordHasher(randomBytes(32).toString('base64url'));
+// T-38.2: seeded accounts sign in through the real sign-in pages. SEED_USER_PASSWORD (from
+// .env, never committed) is the one password every seeded account gets. Without it each
+// account gets an unusable random password, as before. Staff still need the emailed code
+// (Mailpit), and the super admin waits for break-glass sign-in (T-73.4).
+const MIN_SEED_PASSWORD_LENGTH = 12; // the same minimum as every other password (US-AUTH-01)
+
+export function seedSignInPassword(environment = process.env) {
+  const chosen = environment.SEED_USER_PASSWORD;
+  if (chosen === undefined || chosen === '') return undefined;
+  if (chosen.length < MIN_SEED_PASSWORD_LENGTH) {
+    throw new Error(`SEED_USER_PASSWORD must be at least ${MIN_SEED_PASSWORD_LENGTH} characters.`);
+  }
+  return chosen;
+}
+
+async function insertUser(client, user, passwordHasher, now, chosen) {
+  const passwordHash = await passwordHasher(chosen ?? randomBytes(32).toString('base64url'));
   const recoveryCodeHash =
     user.role === 'SUPER_ADMIN'
       ? await passwordHasher(randomBytes(32).toString('base64url'))
@@ -217,11 +232,12 @@ export async function seedDatabase({
   if (typeof passwordHasher !== 'function') throw new TypeError('passwordHasher is required.');
   assertSeedEnvironment(environment);
   requiredFixtureIds(fixtures);
+  const chosen = seedSignInPassword(environment);
 
   return db.withTransaction(async (client) => {
     const timestamp = now();
     for (const user of [...SEED_CUSTOMERS, ...SEED_STAFF])
-      await insertUser(client, user, passwordHasher, timestamp);
+      await insertUser(client, user, passwordHasher, timestamp, chosen);
     for (const customer of SEED_CUSTOMERS) await insertCustomerProfile(client, customer, timestamp);
     for (const staff of SEED_STAFF) await insertStaffProfile(client, staff, timestamp);
 
@@ -302,6 +318,7 @@ export async function seedDatabase({
       services: SEED_SERVICES.length,
       bays: 4,
       vehicles: SEED_VEHICLES.length,
+      signInReady: chosen !== undefined,
     };
   });
 }

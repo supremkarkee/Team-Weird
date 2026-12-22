@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import request from 'supertest';
+import { signInAs } from '../../../../tests/helpers/sign-in-as.js';
 
 // Restrict execution to the dedicated test database.
 const url = new URL(process.env.DATABASE_URL);
@@ -19,7 +20,6 @@ process.env.APP_BASE_URL = 'http://app.localhost';
 process.env.STAFF_BASE_URL = 'http://staff.localhost';
 process.env.SESSION_SECRET ??= 'test-only-session-value';
 process.env.NODE_ENV = 'development';
-process.env.DEV_SIGN_IN_ENABLED = 'true';
 
 const { pool } = await import('../../../shared/db.js');
 const { createApp } = await import('../../../app.js');
@@ -120,18 +120,10 @@ function contactForm(html) {
 
 async function signIn(role = 'GARAGE_ADMIN') {
   const agent = request.agent(app);
-  const path = '/__dev/sign-in';
-  const form = await agent.get(path).set('Host', host).expect(200);
-
-  await agent
-    .post(path)
-    .set('Host', host)
-    .type('form')
-    .send({ role, _csrf: token(form.text) })
-    .expect(302);
+  await signInAs(agent, AUTH_FIXTURES[role]);
 
   // Obtain a fresh token following session regeneration.
-  const page = role === 'GARAGE_ADMIN' ? '/settings' : path;
+  const page = role === 'GARAGE_ADMIN' ? '/settings' : '/change-password';
   const current = await agent.get(page).set('Host', host).expect(200);
   const csrf = role === 'GARAGE_ADMIN' ? token(contactForm(current.text)) : token(current.text);
 

@@ -6,7 +6,6 @@ import request from 'supertest';
 import { AUTH_FIXTURES } from '../src/shared/auth-fixtures.js';
 
 const originalNodeEnv = process.env.NODE_ENV;
-const originalDevSignInEnabled = process.env.DEV_SIGN_IN_ENABLED;
 if (!process.env.APP_BASE_URL) process.env.APP_BASE_URL = 'http://app.localhost:3000';
 if (!process.env.STAFF_BASE_URL) process.env.STAFF_BASE_URL = 'http://staff.localhost:3000';
 if (!process.env.DATABASE_URL && process.env.TEST_DATABASE_URL)
@@ -14,7 +13,6 @@ if (!process.env.DATABASE_URL && process.env.TEST_DATABASE_URL)
 if (!process.env.DATABASE_URL) process.env.DATABASE_URL = 'postgres://localhost:5432/garage_test';
 if (!process.env.SESSION_SECRET) process.env.SESSION_SECRET = 'test-only-session-value';
 process.env.NODE_ENV = 'development';
-process.env.DEV_SIGN_IN_ENABLED = 'true';
 
 const { createApp } = await import('../src/app.js');
 const { closePool, query } = await import('../src/shared/db.js');
@@ -176,11 +174,15 @@ describe('shared authentication guards', () => {
   });
 });
 
-describe('temporary development sign-in', () => {
+// T-38.2: the development sign-in stub (T-9.0) is gone. The old switches are set on
+// purpose, to show they no longer turn anything on.
+describe('T-38.2: the development sign-in stub is removed', () => {
   let app;
 
   before(async () => {
     await ensureFixtureUsers();
+    process.env.DEV_SIGN_IN_ENABLED = 'true';
+    process.env.DEV_SIGN_IN_DOCKER = 'true';
     app = createApp();
   });
 
@@ -188,94 +190,35 @@ describe('temporary development sign-in', () => {
     await cleanFixtureData();
     await closePool();
     process.env.NODE_ENV = originalNodeEnv;
-    process.env.DEV_SIGN_IN_ENABLED = originalDevSignInEnabled;
+    delete process.env.DEV_SIGN_IN_ENABLED;
+    delete process.env.DEV_SIGN_IN_DOCKER;
   });
 
-  test('offers only customer identity on the customer portal', async () => {
-    const response = await tracked(
-      request(app).get('/__dev/sign-in').set('Host', APP_HOST).expect(200),
-    );
-    assert.match(response.text, /value="CUSTOMER"/);
-    assert.doesNotMatch(response.text, /TECHNICIAN|GARAGE_ADMIN|TECH_ADMIN|SUPER_ADMIN/);
+  test('/__dev/sign-in is not found on either portal', async () => {
+    for (const host of [APP_HOST, STAFF_HOST]) {
+      await tracked(request(app).get('/__dev/sign-in').set('Host', host).expect(404));
+    }
   });
 
-  test('offers only staff identities on the staff portal', async () => {
-    const response = await tracked(
-      request(app).get('/__dev/sign-in').set('Host', STAFF_HOST).expect(200),
-    );
-    assert.doesNotMatch(response.text, /value="CUSTOMER"/);
-    assert.match(response.text, /value="TECHNICIAN"/);
-  });
-
-  test('requires CSRF and rejects a role that belongs to the other portal', async () => {
+  test('posting a role to /__dev/sign-in does not sign anyone in', async () => {
     const agent = request.agent(app);
-    const form = await tracked(agent.get('/__dev/sign-in').set('Host', APP_HOST).expect(200));
+    const page = await tracked(agent.get('/login').set('Host', APP_HOST).expect(200));
     await tracked(
       agent
         .post('/__dev/sign-in')
         .set('Host', APP_HOST)
         .type('form')
-        .send({ role: 'CUSTOMER' })
-        .expect(403),
+        .send({ _csrf: csrfToken(page.text), role: 'CUSTOMER' })
+        .expect(404),
     );
-
-    await tracked(
-      agent
-        .post('/__dev/sign-in')
-        .set('Host', APP_HOST)
-        .type('form')
-        .send({ _csrf: csrfToken(form.text), role: 'TECH_ADMIN' })
-        .expect(400),
-    );
+    const vehicles = await tracked(agent.get('/vehicles').set('Host', APP_HOST).expect(302));
+    assert.match(vehicles.headers.location, /^\/login/);
   });
 
-  test('starts a fixed fictional identity and rotates the session on sign-in', async () => {
-    const agent = request.agent(app);
-    const form = await tracked(agent.get('/__dev/sign-in').set('Host', APP_HOST).expect(200));
-    const preSignInCookie = form.headers['set-cookie']?.[0];
-    const response = await tracked(
-      agent
-        .post('/__dev/sign-in')
-        .set('Host', APP_HOST)
-        .type('form')
-        .send({
-          _csrf: csrfToken(form.text),
-          role: 'CUSTOMER',
-          id: 'attacker-id',
-        })
-        .expect(302),
-    );
-
-    assert.equal(response.headers.location, '/');
-    assert.notEqual(response.headers['set-cookie']?.[0], preSignInCookie);
-    const home = await tracked(agent.get('/__dev/sign-in').set('Host', APP_HOST).expect(200));
-    assert.match(home.text, /value="CUSTOMER"/);
-  });
-
-  test('disables the stub when development is not explicitly enabled', async () => {
-    process.env.NODE_ENV = 'production';
-    await tracked(request(app).get('/__dev/sign-in').set('Host', APP_HOST).expect(404));
-
-    process.env.NODE_ENV = 'development';
-    process.env.DEV_SIGN_IN_ENABLED = 'false';
-    await tracked(request(app).get('/__dev/sign-in').set('Host', APP_HOST).expect(404));
-
-    process.env.DEV_SIGN_IN_ENABLED = originalDevSignInEnabled;
-    const { isDevelopmentSignInEnabled } = await import('../src/shared/auth.js');
-    assert.equal(
-      isDevelopmentSignInEnabled({
-        hostname: new URL(process.env.APP_BASE_URL).hostname,
-        socket: { remoteAddress: '192.0.2.1' },
-      }),
-      false,
-    );
-    assert.equal(
-      isDevelopmentSignInEnabled({
-        hostname: new URL(process.env.APP_BASE_URL).hostname,
-        socket: {},
-      }),
-      false,
-    );
+  test('the stub functions are no longer exported', async () => {
+    const auth = await import('../src/shared/auth.js');
+    assert.equal(auth.developmentSignInRouter, undefined);
+    assert.equal(auth.isDevelopmentSignInEnabled, undefined);
   });
 });
 

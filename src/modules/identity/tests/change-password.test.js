@@ -124,10 +124,12 @@ describe('US-AUTH-07 change my password', () => {
     const { rows } = await query('SELECT current_database() AS name');
     assert.equal(rows[0].name, 'garage_test', 'Identity tests need the garage_test database');
     originalHash = await hash(ORIGINAL, { type: argon2id });
-    app = createApp({ sendMail: async (email) => void sent.push(email) });
   });
 
   beforeEach(async () => {
+    // A new app for each test, so the NFR-SEC-05 sign-in rate limits (T-37.2, 5 per minute
+    // per account) start at zero: these tests sign the same accounts in up to 11 times.
+    app = createApp({ sendMail: async (email) => void sent.push(email) });
     await resetAccounts();
     sent.length = 0;
     const { rows } = await query('SELECT id FROM security_event WHERE user_id = ANY ($1::uuid[])', [
