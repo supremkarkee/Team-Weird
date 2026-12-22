@@ -135,17 +135,18 @@ export async function candidateSlots(
 /**
  * BR-04, BR-05: the active bookings that overlap [startAt, endAt) (BR-03), with only
  * what the availability check needs. Never shown to customers (BR-09).
- * @returns {Promise<{ bayNumber: number, technicianId: string, startAt: Date, endAt: Date }[]>}
+ * @returns {Promise<{ id: string, bayNumber: number, technicianId: string, startAt: Date, endAt: Date }[]>}
  */
 export async function activeBookingsBetween(startAt, endAt, db) {
   db ??= (await import('../../shared/db.js')).pool;
   const { rows } = await db.query(
-    `SELECT b.bay_number, b.technician_id, b.start_at, b.end_at
+    `SELECT b.id, b.bay_number, b.technician_id, b.start_at, b.end_at
      FROM booking b
      WHERE ${ACTIVE_SQL} AND b.start_at < $2 AND b.end_at > $1`,
     [startAt, endAt],
   );
   return rows.map((r) => ({
+    id: r.id,
     bayNumber: r.bay_number,
     technicianId: r.technician_id,
     startAt: r.start_at,
@@ -306,4 +307,91 @@ export async function technicianMinutesOnDay(day, db) {
     [day],
   );
   return new Map(rows.map((r) => [r.technician_id, r.minutes]));
+}
+
+// ---------------------------------------------------------------------------
+// T-94: admin booking actions.
+
+const SUMMARY_COLUMNS = `b.id, to_char(b.day, 'YYYY-MM-DD') AS day, b.start_at, b.end_at,
+  b.service_name_snapshot, b.technician_id, b.bay_number, b.status, b.balance_status,
+  b.registration_snapshot`;
+
+/** BookingSummary (bookings/index.js): times as ISO 8601 instants. */
+const toSummary = (r) =>
+  r && {
+    id: r.id,
+    day: r.day,
+    startAt: r.start_at.toISOString(),
+    endAt: r.end_at.toISOString(),
+    serviceNameSnapshot: r.service_name_snapshot,
+    technicianId: r.technician_id,
+    bayNumber: r.bay_number,
+    status: r.status,
+    balanceStatus: r.balance_status,
+    registrationSnapshot: r.registration_snapshot,
+  };
+
+/**
+ * F/C-3 Q1, BR-32, BR-34: the technician's CONFIRMED bookings that overlap the window,
+ * or, with no window, every one that has not yet ended (database clock). Holds and
+ * other states are never included. Soonest first.
+ * @param {{ startAt: Date, endAt: Date } | null} window
+ * @returns {Promise<{ id: string, day: string }[]>}
+ */
+export async function confirmedForTechnician(technicianId, window, db) {
+  db ??= (await import('../../shared/db.js')).pool;
+  const { rows } = window
+    ? await db.query(
+        `SELECT b.id, to_char(b.day, 'YYYY-MM-DD') AS day FROM booking b
+         WHERE b.technician_id = $1 AND b.status = 'CONFIRMED'
+           AND b.start_at < $3 AND b.end_at > $2
+         ORDER BY b.start_at, b.id`,
+        [technicianId, window.startAt, window.endAt],
+      )
+    : await db.query(
+        `SELECT b.id, to_char(b.day, 'YYYY-MM-DD') AS day FROM booking b
+         WHERE b.technician_id = $1 AND b.status = 'CONFIRMED' AND b.end_at > now()
+         ORDER BY b.start_at, b.id`,
+        [technicianId],
+      );
+  return rows;
+}
+
+/** One booking under a row lock, after the caller's BR-12 day lock. */
+export async function bookingForUpdate(bookingId, db) {
+  const { rows } = await db.query(
+    `SELECT ${SUMMARY_COLUMNS} FROM booking b WHERE b.id = $1 FOR UPDATE`,
+    [bookingId],
+  );
+  return toSummary(rows[0]);
+}
+
+/**
+ * BR-33: give a CONFIRMED booking another technician; status, bay and times stay.
+ * Guarded on the status and the technician it had.
+ * @returns {Promise<object | undefined>} the BookingSummary, or undefined if it had moved on
+ */
+export async function moveTechnician(bookingId, fromTechnicianId, toTechnicianId, db) {
+  const { rows } = await db.query(
+    `UPDATE booking b SET technician_id = $3, updated_at = now()
+     WHERE b.id = $1 AND b.technician_id = $2 AND b.status = 'CONFIRMED'
+     RETURNING ${SUMMARY_COLUMNS}`,
+    [bookingId, fromTechnicianId, toTechnicianId],
+  );
+  return toSummary(rows[0]);
+}
+
+/**
+ * TR-04: CONFIRMED to REASSIGNMENT_REQUIRED, guarded on the status and the technician.
+ * The technician stays until the garage admin resolves it (F/C-3.1).
+ * @returns {Promise<object | undefined>} the BookingSummary, or undefined if it had moved on
+ */
+export async function flagBooking(bookingId, technicianId, db) {
+  const { rows } = await db.query(
+    `UPDATE booking b SET status = 'REASSIGNMENT_REQUIRED', updated_at = now()
+     WHERE b.id = $1 AND b.technician_id = $2 AND b.status = 'CONFIRMED'
+     RETURNING ${SUMMARY_COLUMNS}`,
+    [bookingId, technicianId],
+  );
+  return toSummary(rows[0]);
 }
