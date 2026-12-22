@@ -31,7 +31,22 @@ requests. It follows `gateway/README.md`, signs requests, never retries money ca
 and refuses HTTP work inside shared `withTransaction()` using the async transaction
 context. The token helper uses AES-256-GCM and a separate 32-byte hex config key.
 See `docs/development/T-21.1-gateway-client.md` for methods, error semantics and
-phase boundaries. Invoice and reconciliation orchestration remain future work.
+phase boundaries. Reconciliation (F/C-8) remains future work.
+
+T-41 publishes the deposit and the deposit refund in `index.js`, each in BR-18's three
+steps: a PENDING row inside the caller's transaction, the gateway call outside any
+transaction, then the outcome in a transaction.
+
+- Deposit: `startDeposit`, `openDepositCheckout`, `readDepositReturn` (returns `settle` or
+  `fail` for the caller to run with its own booking change) and `depositState`.
+- Deposit refund: `startDepositRefund` (in the cancel transaction; `percent` 1 to 100,
+  rounded to the penny; null when no deposit was paid) and `sendDepositRefund` (after the
+  commit; SUCCEEDED with a credit note, FAILED for the admin queue, or UNKNOWN, which leaves
+  the row PENDING for F/C-8).
+
+Invoices and credit notes are numbered INV-000001 and CN-000001 from two sequences (ERD §5
+change log, 22 Dec 2026). A credit note copies the snapshots of the invoice it reverses.
+The card token is encrypted before it is stored and never leaves this module (BR-22).
 
 ## Rules and testing
 
