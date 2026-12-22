@@ -49,6 +49,21 @@ Invoices and credit notes are numbered INV-000001 and CN-000001 from two sequenc
 change log, 22 Dec 2026). A credit note copies the snapshots of the invoice it reverses.
 The card token is encrypted before it is stored and never leaves this module (BR-22).
 
+T-96 publishes read-only money lists for other pairs' screens (US-GAD-02), in
+`listings.js` behind `index.js`. Each checks the caller's role itself:
+
+- `listTransactions({ limit, offset }, actor)`: newest first, 50 a page by default, at
+  most 200, with `hasMore`. GARAGE_ADMIN (W-37) or TECH_ADMIN (W-42).
+- `listInvoicesForBooking(bookingId, actor)`: W-31, in the order issued. GARAGE_ADMIN.
+- `listOutstandingBalances(actor)`: bookings with `balance_status` OUTSTANDING, soonest
+  first, with the last failed balance charge (W-37, F/C-4.1). GARAGE_ADMIN.
+- `listFailedRefunds(actor)`: FAILED refunds that no external refund replaces (ERD G-3),
+  oldest first (W-37, F/C-8). GARAGE_ADMIN.
+
+W-28's counts are the lengths of the two queues. The queues read the booking's start,
+registration and balance, never change it. No list returns a card token or a customer's
+name, address or contact details: a screen that needs those asks bookings.
+
 ## Rules and testing
 
 Compute prices and deposits server-side in integer pence. Keep gateway calls outside open
