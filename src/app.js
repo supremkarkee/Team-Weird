@@ -24,6 +24,7 @@ import { formatPence } from './shared/money.js';
 import { router as vehiclesRouter } from './modules/vehicles/index.js';
 import { router as garageRouter, listActiveServices, getSettings } from './modules/garage/index.js';
 import {
+  createPasswordResetRouter,
   createRegistrationRouter,
   createSignInRouter,
   createStaffSignInRouter,
@@ -188,6 +189,10 @@ export function createApp({
   app.use((req, res, next) =>
     (req.portal === 'STAFF' ? staffSignIn : customerSignIn)(req, res, next),
   );
+
+  // US-AUTH-08: password reset (W-05, W-06), customer portal only
+  app.use(['/forgot-password', '/reset-password'], requirePortal('APP'));
+  app.use(createPasswordResetRouter({ sendMail, securityLog }));
 
   // US-VEH-01 to 03: customer portal only (NFR-SEC-01); the router itself requires CUSTOMER
   // US-PUB-02: a signed-out visitor is sent to sign in and comes back afterwards. Put

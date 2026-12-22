@@ -68,3 +68,17 @@ Implemented on T-33.2 (staff sign-in with an emailed code, US-AUTH-03, W-22, W-2
   `/login/code/resend`, `/logout` on the staff portal) and `holdForSignInCode`, which keeps a
   half-signed-in session (`signInStep`, no `user`) on the code page (AC5, MS-APP-12).
 
+
+Implemented on T-35.2 (customer password reset, US-AUTH-08, W-05, W-06):
+
+- `createPasswordResetRouter({ sendMail, securityLog })` serves `/forgot-password` and
+  `/reset-password` on the customer portal. Everyone sees the same confirmation; only ACTIVE
+  customers are emailed a link (30 minutes, single use, hash only). A new request cancels older
+  links. The GET only shows the form; the token is used up on the POST (mail scanners open
+  links). A reset clears a lockout (EC-32), verifies an unverified email (EC-33), cancels every
+  open reset link and ends every session, and logs PASSWORD_CHANGED. Requests are limited to
+  5 per hour per IP and 3 per hour per email (AD-10).
+- The reset-token functions in `repository.js` check only the link, never the role, so T-51
+  (US-STF-04) can reuse them for staff.
+- `endOldCredentials(userId, { db })` (exported) cancels open reset links and ends every
+  session. T-36 (US-AUTH-07) must call it whenever a password changes.

@@ -189,3 +189,57 @@ export async function recordWrongSignInCode(tokenId, db = pool) {
     tokenId,
   ]);
 }
+
+// AD-13: password-reset links are valid for 30 minutes, by the database clock (BR-45).
+// These token functions check only the link, never the account's role: T-51 (US-STF-04)
+// reuses them for staff resets. Who may get a link is decided by the service.
+const PASSWORD_RESET_LIFETIME = '30 minutes';
+
+/** US-AUTH-08 AC1: store a reset link's hash, valid for 30 minutes from now. */
+export async function insertPasswordResetToken(userId, tokenHash, db = pool) {
+  await db.query(
+    `INSERT INTO email_token (user_id, purpose, token_hash, expires_at)
+     VALUES ($1, 'PASSWORD_RESET', $2, now() + $3::interval)`,
+    [userId, tokenHash, PASSWORD_RESET_LIFETIME],
+  );
+}
+
+/** NFR-SEC-12: cancel every reset link still open for this user. */
+export async function cancelOpenPasswordResetTokens(userId, db = pool) {
+  await db.query(
+    `UPDATE email_token SET used_at = now()
+     WHERE user_id = $1 AND purpose = 'PASSWORD_RESET' AND used_at IS NULL`,
+    [userId],
+  );
+}
+
+/** True if this reset link is unused and unexpired. Changes nothing. */
+export async function isPasswordResetTokenUsable(tokenHash, db = pool) {
+  const { rows } = await db.query(
+    `SELECT 1 FROM email_token
+     WHERE token_hash = $1 AND purpose = 'PASSWORD_RESET'
+       AND used_at IS NULL AND expires_at > now()`,
+    [tokenHash],
+  );
+  return rows.length > 0;
+}
+
+/**
+ * US-AUTH-08 AC2, AC3: use up the reset link. Returns the user ID, or undefined if the
+ * link is unknown, used or expired. Only one of two simultaneous attempts can win.
+ */
+export async function usePasswordResetToken(tokenHash, db) {
+  const { rows } = await db.query(
+    `UPDATE email_token SET used_at = now()
+     WHERE token_hash = $1 AND purpose = 'PASSWORD_RESET'
+       AND used_at IS NULL AND expires_at > now()
+     RETURNING user_id AS "userId"`,
+    [tokenHash],
+  );
+  return rows[0]?.userId;
+}
+
+/** The new password, as an Argon2id hash. */
+export async function updatePasswordHash(userId, passwordHash, db) {
+  await db.query(`UPDATE app_user SET password_hash = $2 WHERE id = $1`, [userId, passwordHash]);
+}

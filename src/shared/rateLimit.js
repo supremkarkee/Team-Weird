@@ -7,6 +7,9 @@ export const RATE_LIMITS = Object.freeze({
   checkoutStartPerCustomer: Object.freeze({ windowMs: 60 * 60_000, limit: 10 }),
   failedPaymentPerCustomer: Object.freeze({ windowMs: 10 * 60_000, limit: 5 }),
   availabilityPerUser: Object.freeze({ windowMs: 60_000, limit: 60 }),
+  // US-AUTH-08 AC3 (AD-10, EC-31). Applied by T-35.2 on the reset route; T-37.2 leaves them.
+  passwordResetPerIp: Object.freeze({ windowMs: 60 * 60_000, limit: 5 }),
+  passwordResetPerEmail: Object.freeze({ windowMs: 60 * 60_000, limit: 3 }),
 });
 
 function requestKey(req, fallback = req.ip) {
@@ -85,6 +88,18 @@ export function createRateLimiters({ securityLog }) {
     availabilityPerUser: createRateLimiter({
       ...RATE_LIMITS.availabilityPerUser,
       keyGenerator: (req) => requestKey(req),
+      record,
+    }),
+    passwordResetPerIp: createRateLimiter({
+      ...RATE_LIMITS.passwordResetPerIp,
+      keyGenerator: (req) => ipKeyGenerator(req.ip),
+      record,
+    }),
+    // Keyed on the trimmed, lower-cased email, whether or not it has an account, so a
+    // 429 reveals nothing
+    passwordResetPerEmail: createRateLimiter({
+      ...RATE_LIMITS.passwordResetPerEmail,
+      keyGenerator: accountKey,
       record,
     }),
   };

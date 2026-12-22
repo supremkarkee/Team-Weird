@@ -335,7 +335,7 @@ All fourteen decisions are settled; three (AD-05, AD-11, AD-12) were changed by 
 | AD-07 | Lockout protection | A tech admin cannot disable or re-role themselves, or disable the last active tech admin | US-STF-02, US-STF-03 | Agreed |
 | AD-08 | Super admin powers | Only restore garage admin and tech admin access | US-SA-02 | Agreed for this sprint; later sprints may combine powers |
 | AD-09 | Recovery code after use | Replaced at sign-out; new code shown once for offline storage | US-SA-03 | Agreed |
-| AD-10 | Rate limit values | Sign-in: 5 per minute per account and 20 per minute per IP. Registration: 5 per hour per IP. Checkout starts: 10 per hour per customer. Failed payments: 5 per 10 minutes per customer. Availability: 60 per minute per user | NFR-SEC-05 | Agreed |
+| AD-10 | Rate limit values | Sign-in: 5 per minute per account and 20 per minute per IP. Registration: 5 per hour per IP. Checkout starts: 10 per hour per customer. Failed payments: 5 per 10 minutes per customer. Availability: 60 per minute per user. Password-reset requests: 5 per hour per IP and 3 per hour per email (EC-31) | NFR-SEC-05 | Agreed |
 | AD-11 | Technical choices | Argon2id for passwords; TOTP authenticator apps; `SameSite=Lax` cookies for customers and `Strict` for staff; synchroniser CSRF tokens | NFR-SEC-04, -06, -07, -08 | Changed: emailed sign-in codes instead of TOTP; the rest agreed |
 | AD-12 | Email verification at registration | Not in this iteration | US-AUTH-01 | Changed: registration emails a verification link |
 | AD-13 | Email link and code lifetimes | Staff sign-in code: 10 minutes. Password-reset link: 30 minutes. Verification link: 24 hours. Staff activation: 72 hours (AD-03) | US-AUTH-01, -03, -04, -08, US-STF-04 | Agreed |
