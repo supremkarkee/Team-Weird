@@ -195,7 +195,7 @@ export function createApp({
   app.use(createPasswordResetRouter({ sendMail, securityLog }));
 
   // US-AUTH-07: any signed-in user changes their password (W-20) at /change-password on
-  // their own portal (EC-37). A signed-out customer is sent to sign in first (US-PUB-02).
+  // their own portal (EC-40). A signed-out customer is sent to sign in first (US-PUB-02).
   const signedInOnThisPortal = (req, res, next) =>
     req.portal === 'STAFF'
       ? requireStaff(req, res, next)
