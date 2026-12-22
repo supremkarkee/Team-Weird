@@ -1,5 +1,5 @@
 // T-25, US-BK-01: availability for the booking steps (W-11, W-12).
-// T-39, US-BK-02: the checkout hold (W-13).
+// T-39, US-BK-02: the checkout hold (W-13). T-41, US-BK-03: paying the deposit (W-13, W-14).
 import { config } from '../../config/index.js';
 import * as audit from '../../shared/audit.js';
 import { withTransaction } from '../../shared/db.js';
@@ -10,7 +10,9 @@ import {
   ValidationError,
 } from '../../shared/errors.js';
 import { splitDeposit } from '../../shared/money.js';
+import * as accounts from '../accounts/index.js';
 import * as garage from '../garage/index.js';
+import * as payments from '../payments/index.js';
 import * as staff from '../staff/index.js';
 import * as vehicles from '../vehicles/index.js';
 
@@ -199,28 +201,231 @@ export async function startCheckout(actor, input, { requestId, random } = {}) {
 }
 
 /**
- * W-13: the customer's own hold for the checkout page.
+ * W-13 and W-14: the customer's own booking for the checkout pages, and which page to show.
  *
- * `active` is false once the browser timer (CFG-10) has run out, even though the server
- * keeps the slot a little longer (CFG-09) for a payment already on its way.
- * `timerSeconds` is what the countdown shows, so a reload carries on rather than restarting.
+ * `view` is one of:
+ * - `checkout`: the hold is open; the timer runs (CFG-10) and Pay and Cancel are offered.
+ *   It ends when the browser timer runs out, although the server keeps the slot a little
+ *   longer (CFG-09) for a payment already on its way.
+ * - `confirming`: a payment is on its way (deposit PENDING); nothing to press (F/C-8).
+ * - `late`: paid, but the hold or the technician was gone; T-42 settles it (F/C-6.2).
+ * - `failed`: the payment failed and the slot was released (US-BK-03 AC2).
+ * - `expired`: the hold ended without a payment.
+ * - `confirmed`: W-14, with the deposit invoice and the free-cancellation deadline.
  *
  * @param {{ id: string }} actor req.user
  * @param {string} bookingId
  * @throws {ForbiddenError} for anything not the customer's own booking (403)
+ * @throws {NotFoundError} for a booking past the checkout pages (404)
  */
 export async function getHold(actor, bookingId) {
   const settings = await garage.getSettings();
   const hold = await repo.findCustomerHold(bookingId, actor.id, settings.timeZone);
   if (!hold) throw new ForbiddenError('not_owner');
-  // Only checkouts have this page. A paid booking's page comes with T-41 and T-55.
-  if (hold.status !== 'PENDING_PAYMENT' && hold.status !== 'EXPIRED') {
+  if (!['PENDING_PAYMENT', 'EXPIRED', 'CONFIRMED'].includes(hold.status)) {
     throw new NotFoundError('not_a_checkout');
   }
 
   const grace = config.checkout.holdServerSeconds - config.checkout.holdTimerSeconds;
   const timerSeconds = hold.secondsLeft === null ? 0 : Math.max(0, hold.secondsLeft - grace);
-  return { ...hold, timerSeconds, active: timerSeconds > 0 };
+  const deposit = await payments.depositState(bookingId);
+  const view = viewFor(hold.status, deposit.status, timerSeconds);
+  const result = { ...hold, timerSeconds, active: view === 'checkout', view, deposit };
+
+  if (view === 'checkout') {
+    result.billingAddress = (await accounts.getBillingDetails(actor.id))?.billingAddress ?? '';
+  }
+  if (view === 'confirmed') {
+    // CFG-12, BR-23: free cancellation runs from confirmed_at.
+    result.cancelUntil = new Date(hold.confirmedAt.getTime() + settings.selfCancelMinutes * 60_000);
+  }
+  return result;
+}
+
+function viewFor(status, depositStatus, timerSeconds) {
+  if (status === 'CONFIRMED') return 'confirmed';
+  if (status === 'EXPIRED') return depositStatus === 'FAILED' ? 'failed' : 'expired';
+  if (depositStatus === 'PENDING') return 'confirming';
+  if (depositStatus === 'SUCCEEDED') return 'late';
+  return timerSeconds > 0 ? 'checkout' : 'expired';
+}
+
+/** US-BK-03 AC2, BR-15: the hold lapsed before Pay; nothing was charged. */
+export class HoldLapsedError extends ConflictError {
+  constructor() {
+    super('hold_lapsed');
+    this.name = 'HoldLapsedError';
+  }
+}
+
+/**
+ * US-BK-03, F/C-1 steps 1 and 2: Pay deposit on W-13.
+ *
+ * In one transaction: check the hold is still valid (BR-15), save the billing address
+ * (BR-48), and record a PENDING deposit for the server's amount (BR-13, BR-19). Then,
+ * outside any transaction (BR-18), get the gateway's card page. Pressing Pay again gives
+ * the same deposit row and the same card page (BR-17, US-BK-03 AC5).
+ *
+ * @param {{ id: string, role: string }} actor req.user
+ * @param {string} bookingId
+ * @param {{ billingAddress: string }} input validated
+ * @param {{ requestId?: string, paymentDeps?: object }} [options] paymentDeps: tests only
+ * @returns {Promise<{ url: string }>} the gateway's card page
+ * @throws {ForbiddenError} not the customer's booking (403)
+ * @throws {HoldLapsedError} the hold has lapsed, or the booking is no longer a hold (409)
+ * @throws {ConflictError} the deposit has already succeeded or failed (409)
+ * @throws {import('../payments/gateway-client.js').GatewayError} the gateway is unreachable
+ */
+export async function payDeposit(actor, bookingId, { billingAddress }, options = {}) {
+  if (actor?.role !== 'CUSTOMER') throw new ForbiddenError('wrong_role');
+  const { requestId, paymentDeps } = options;
+
+  const amountPence = await withTransaction(async (db) => {
+    const booking = await repo.bookingForPayment(bookingId, actor.id, db);
+    if (!booking) throw new ForbiddenError('not_owner');
+    if (!booking.holdValid) throw new HoldLapsedError(); // BR-15
+    await accounts.saveBillingAddress(actor.id, billingAddress, { db }); // BR-48
+    const deposit = await payments.startDeposit(
+      { bookingId, amountPence: booking.depositPence, actor, requestId },
+      { db },
+    );
+    if (deposit.status !== 'PENDING') throw new ConflictError('deposit_already_settled');
+    return booking.depositPence;
+  });
+
+  const returnUrl = new URL(`book/hold/${bookingId}/return`, config.appBaseUrl).href;
+  return payments.openDepositCheckout({ bookingId, amountPence, returnUrl }, { deps: paymentDeps });
+}
+
+/**
+ * US-BK-03 AC1 to AC3, F/C-1 step 3: the browser is back from the gateway's card page.
+ *
+ * A GET that changes state, as a recorded exception (EC-37): the return's signature is
+ * checked and the gateway is always asked, server to server, before anything changes, and
+ * running it twice gives the same result.
+ *
+ * - Paid, hold still valid and technician still free (BR-16, BR-32): in one transaction,
+ *   record the charge, confirm the booking (TR-02) and issue the deposit invoice.
+ * - Paid, but the hold or the technician is gone: record the charge and leave the booking
+ *   for T-42 (F/C-6.2).
+ * - Declined, cancelled or expired on the card page (EC-38): the deposit FAILED and the
+ *   booking EXPIRED (TR-03).
+ * - The gateway cannot be reached: nothing changes; F/C-8 looks it up later.
+ *
+ * @param {{ id: string, role: string }} actor req.user
+ * @param {string} bookingId
+ * @param {{ session: string, status: string, ts: string, sig: string }} query validated
+ * @param {{ requestId?: string, paymentDeps?: object }} [options]
+ * @throws {ForbiddenError} not the customer's booking, or a forged or mismatched return (403)
+ */
+export async function completeDeposit(actor, bookingId, query, options = {}) {
+  if (actor?.role !== 'CUSTOMER') throw new ForbiddenError('wrong_role');
+  const { requestId, paymentDeps } = options;
+  // Ownership first, without changing anything.
+  const settings = await garage.getSettings();
+  const seen = await repo.findCustomerHold(bookingId, actor.id, settings.timeZone);
+  if (!seen) throw new ForbiddenError('not_owner');
+
+  const result = await payments.readDepositReturn(
+    {
+      bookingId,
+      sessionId: query.session,
+      status: query.status,
+      timestamp: query.ts,
+      signature: query.sig,
+      actor,
+      requestId,
+    },
+    { deps: paymentDeps },
+  );
+  if (result.outcome === 'INVALID') throw new ForbiddenError('bad_payment_return');
+  if (result.outcome === 'UNKNOWN' || result.outcome === 'PENDING') return;
+
+  if (result.outcome === 'FAILED') {
+    await withTransaction(async (db) => {
+      await result.fail(db);
+      // TR-03: the slot is released. Guarded: a booking already moved on stays as it is.
+      if (await repo.expireCustomerHold(bookingId, actor.id, db)) {
+        await audit.record(
+          {
+            actorType: 'USER',
+            actorUserId: actor.id,
+            actorRoleSnapshot: actor.role,
+            action: 'BOOKING_EXPIRED',
+            entityType: 'BOOKING',
+            entityId: bookingId,
+            fromState: 'PENDING_PAYMENT',
+            toState: 'EXPIRED',
+            reason: result.reason,
+            requestId,
+          },
+          db,
+        );
+      }
+    });
+    return;
+  }
+
+  // SUCCEEDED. Lock the booking's day first (BR-12), then read the booking again under it.
+  const { day } = seen;
+  await withTransaction(async (db) => {
+    await garage.lockDays([day], { db });
+    const booking = await repo.bookingForPayment(bookingId, actor.id, db);
+    if (booking.status === 'CONFIRMED') {
+      await result.settle(db); // a repeated return: already confirmed
+      return;
+    }
+    const confirmable =
+      booking.holdValid && booking.day === day && (await technicianStillFree(booking, db));
+    if (!confirmable) {
+      await result.settle(db); // F/C-6.2: paid, but the slot is T-42's to settle
+      return;
+    }
+    const billing = await accounts.getBillingDetails(actor.id, { db });
+    await result.settle(db, {
+      invoice: {
+        customerName: billing.fullName,
+        billingAddress: billing.billingAddress,
+        registration: booking.registration,
+        serviceName: booking.serviceName,
+      },
+    });
+    await repo.confirmHold(bookingId, db); // TR-02
+    await audit.record(
+      {
+        actorType: 'USER',
+        actorUserId: actor.id,
+        actorRoleSnapshot: actor.role,
+        action: 'BOOKING_CONFIRMED',
+        entityType: 'BOOKING',
+        entityId: bookingId,
+        fromState: 'PENDING_PAYMENT',
+        toState: 'CONFIRMED',
+        requestId,
+      },
+      db,
+    );
+  });
+}
+
+/** BR-32 (F/C-1 V6): the hold's technician is still active, available and not double-booked. */
+async function technicianStillFree(booking, db) {
+  const startAt = new Date(booking.startAt);
+  const endAt = new Date(booking.endAt);
+  const [technicians, bookings, unavailability] = await Promise.all([
+    staff.listActiveTechnicians({ db }),
+    repo.activeBookingsBetween(startAt, endAt, db),
+    garage.listUnavailability(startAt.toISOString(), endAt.toISOString(), { db }),
+  ]);
+  return (
+    technicians.some((t) => t.id === booking.technicianId) &&
+    !unavailability.some((u) => u.technicianId === booking.technicianId) &&
+    !bookings.some(
+      (b) =>
+        b.id !== booking.id &&
+        (b.technicianId === booking.technicianId || b.bayNumber === booking.bayNumber),
+    )
+  );
 }
 
 /**
@@ -237,6 +442,11 @@ export async function abandonHold(actor, bookingId, { requestId } = {}) {
   const settings = await garage.getSettings();
   const hold = await repo.findCustomerHold(bookingId, actor.id, settings.timeZone);
   if (!hold) throw new ForbiddenError('not_owner');
+  // T-41: not while a payment is on its way or has been taken (F/C-6.1, F/C-6.2).
+  const { status: depositStatus } = await payments.depositState(bookingId);
+  if (depositStatus === 'PENDING' || depositStatus === 'SUCCEEDED') {
+    throw new ConflictError('payment_in_flight');
+  }
 
   await withTransaction(async (db) => {
     const changed = await repo.expireCustomerHold(bookingId, actor.id, db);

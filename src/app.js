@@ -45,6 +45,7 @@ export function createApp({
   db = pool,
   sessionNow = () => new Date(),
   sendMail = defaultSendMail,
+  paymentDeps, // tests only: a fake gateway ({ gateway, tokenCrypto }); the app leaves it out
 } = {}) {
   const app = express();
   const securityLog = createSecurityLog({ db });
@@ -218,7 +219,7 @@ export function createApp({
     '/book',
     requirePortal('APP'),
     promptCustomerSignIn,
-    createBookingRouter({ securityLog }),
+    createBookingRouter({ securityLog, paymentDeps }),
   );
 
   // US-AUTH-04: new staff set their own password from the emailed link (W-24), staff portal only
