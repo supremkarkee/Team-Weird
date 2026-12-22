@@ -151,6 +151,9 @@ erDiagram
         int max_active_bookings "CFG-13"
         int max_checkout_holds "CFG-14"
         int no_show_grace_minutes "CFG-15"
+        string contact_phone "UK E.164; shown on W-01 and for BR-25"
+        string contact_email "shown on W-01 and for BR-25"
+        string contact_address "shown on W-01"
         timestamp updated_at
         uuid updated_by FK
     }
@@ -204,6 +207,10 @@ erDiagram
 **Database-enforced rules:** GARAGE\_CONFIG has exactly one row (id = 1); closing\_time later than opening\_time; duration\_minutes in (60, 120, 180); price\_pence greater than 0; bay\_number greater than 0; unavailability end\_at later than start\_at; service name unique.
 
 **Change log, 28 Nov 2026:** the team approved one way to lock a day. `SELECT … FOR UPDATE` locks only rows that exist, so locking a date with no CALENDAR\_DAY row yet locks nothing and two bookings for that date could both pass (the EC-10 problem). Every transaction that books, moves or closes a day calls one shared function, `garage.lockDays(dates)`, which first inserts any missing rows (`INSERT … ON CONFLICT DO NOTHING`) and then locks them in ascending date order. Nothing else in the ERD changed.
+
+**Change log, 22 Dec 2026:** starting checkout first takes a lock on the booking account (customer or garage admin), held until the transaction ends, and then follows the lock order above. The BR-07 and BR-08 checks run inside checkout’s transaction, after that lock, so two checkouts from one account on different dates cannot both pass the caps (EC-31). No table or column changed.
+
+**Change log, 17 Dec 2026 (contact details):** the team approved storing the garage’s contact details. US-PUB-01 shows them on W-01, and BR-25 shows them to a customer whose self-cancel window has passed, but no table held them. GARAGE\_CONFIG gets `contact_phone`, `contact_email` and `contact_address`, edited by the garage admin on W-36 and read through `garage.getSettings()`. They are nullable so the migration can add them to the existing row; W-36 requires all three when saving, and the seed sets them. Nothing else in the ERD changed.
 
 ## Section 4 · Bookings
 

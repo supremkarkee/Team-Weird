@@ -37,23 +37,23 @@ flowchart TD
     V1 -- Yes --> AC{"Who is booking?"}
     AC -- Customer --> V2{"SEC1: customer owns vehicle?"}
     V2 -- No --> E2(["403 + security event"])
-    V2 -- Yes --> V3{"BR-08: under hold and booking caps?<br/>BR-07: vehicle free in window?"}
-    V3 -- No --> E3(["409 + reason"])
-    V3 -- Yes --> L1
+    V2 -- Yes --> K1
     AC -- Garage admin --> VN{"BR-46: note names customer<br/>and registration?"}
     VN -- No --> E8(["400: note required"])
-    VN -- Yes --> VH{"BR-08: no other open hold<br/>on this admin account?"}
-    VH -- No --> E3
-    VH -- Yes --> L1
+    VN -- Yes --> K1
+    E3(["409 + reason"])
 
     subgraph TXN1 ["DB transaction 1: hold and allocate, BR-12"]
-        L1["Lock calendar_day row for the date"] --> C1{"BR-05: at least 1 bay and 1 technician<br/>free for the whole window?"}
+        K1["Lock the booking account:<br/>its checkouts run one at a time"] --> V3{"BR-08: no other open hold on this account?<br/>Customer: under the booking cap?<br/>BR-07, customer: vehicle free in window?"}
+        V3 -- Yes --> L1["Lock calendar_day row for the date"]
+        L1 --> C1{"BR-05: at least 1 bay and 1 technician<br/>free for the whole window?"}
         C1 -- No --> R1["Rollback"]
         C1 -- Yes --> B1["BR-10: lowest free active bay;<br/>lock its row, BR-12"]
         B1 --> T1["BR-11: free technician with least workload;<br/>ties broken by injectable random source"]
         T1 --> H1["TR-01: insert PENDING_PAYMENT<br/>snapshot service, price, duration, reg BR-30<br/>deposit and balance BR-19<br/>expires_at = now + CFG-09 BR-14"]
     end
 
+    V3 -- No --> E3
     R1 --> E4(["Slot just taken: refresh slots"])
     H1 --> P0["Checkout page: countdown to server expires_at"]
     P0 --> U1{"Action"}
@@ -79,6 +79,8 @@ flowchart TD
 ```
 
 **What changed from your version:** date-row lock (EC-10), hold check before charging (EC-08), gateway outside the transactions (EC-09), vehicle and cap checks (EC-11, MS-BK-02), abandon exit, and the late-success branch.
+
+**Change log, 22 Dec 2026:** the BR-07 and BR-08 checks moved inside transaction 1, after a new first step that locks the booking account. Checked before the transaction, two checkouts from one account on different dates could both pass the caps, because their day locks never meet (EC-31). The garage admin’s hold check is now the same BR-08 step. Nothing else in the flow changed.
 
 ## F/C-2.1 Customer self-cancellation
 
