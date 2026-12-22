@@ -32,9 +32,26 @@ and reads booking times and weekdays (`operatingWeekdays`, ISO 1-7) in
 `garage_config.time_zone`. `flagForReassignment` (T-94) lives in `admin-actions.js`, which `index.js` imports on
 first call so the interface stays configuration-free: one transaction per booking, day
 lock first, `chooseTechnician` for the move (holds count), otherwise TR-04. Call it after
-the window is saved or the account disabled, never inside a transaction. Other functions
-remain stubs rejecting with `ERR_NOT_IMPLEMENTED` until their implementation tasks. Consumers must propagate
+the window is saved or the account disabled, never inside a transaction. `find` and
+`get` remain stubs rejecting with `ERR_NOT_IMPLEMENTED` until their implementation tasks. Consumers must propagate
 errors, never treat them as no active bookings.
+
+T-94 part 2 adds the other admin actions to `admin-actions.js`: `markNoShow`,
+`cancelAsAdmin`, `reassign` and `reschedule`. Each is for GARAGE_ADMIN only (MS-BK-09),
+refuses to run inside a caller's transaction, locks the booking's day (and a
+reschedule's new day, earliest first) before reading the booking under a row lock, uses
+guarded updates and audits in the same transaction (BR-44). Reasons are required, 1 to
+500 characters.
+
+- `markNoShow`: CONFIRMED, at or after start + CFG-15 by the database clock (TR-07).
+- `cancelAsAdmin`: CONFIRMED or flagged, at any time, 0–100% (TR-10). The refund row
+  is added in the cancel transaction and sent to the gateway after it commits; the
+  booking stays cancelled whatever the refund does (BR-28).
+- `reassign` and `reschedule`: CONFIRMED or flagged, and only before the start time
+  (BR-36). Both end CONFIRMED (TR-05, BR-47). The chosen technician must be free
+  (BR-06). A reschedule reuses checkout's `chosenSlot` (BR-01, BR-02, horizon from
+  tomorrow), checks BR-07 without the booking itself, keeps its bay if free, otherwise
+  `chooseBay` (BR-10), then takes the bay lock (BR-12).
 
 T-39 adds the checkout hold (US-BK-02, W-13) inside the module: `service.startCheckout`,
 `getHold` and `abandonHold`, with routes `POST /book/hold`, `GET /book/hold/:id` and
