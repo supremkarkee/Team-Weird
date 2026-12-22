@@ -72,8 +72,8 @@ const cases = [
     'bookings.cancelAsAdmin',
     () => bookings.cancelAsAdmin(id, { refundPercent: 100, reason: 'test' }, actor),
   ],
-  ['bookings.markNoShow', () => bookings.markNoShow(id, actor)],
   // bookings.flagForReassignment is built (T-94): see bookings/tests/flag-for-reassignment.test.js.
+  // bookings.markNoShow is built (T-94): see bookings/tests/admin-booking-actions.test.js.
   ['payments.purgeTokensForCustomer', (options) => payments.purgeTokensForCustomer(id, options)],
 ];
 

@@ -7,7 +7,12 @@
 // its audit event in the same transaction (BR-44).
 import * as audit from '../../shared/audit.js';
 import { withTransaction } from '../../shared/db.js';
-import { ForbiddenError, ValidationError } from '../../shared/errors.js';
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from '../../shared/errors.js';
 import { isInTransaction } from '../../shared/transaction-context.js';
 import * as garage from '../garage/index.js';
 import * as staff from '../staff/index.js';
@@ -143,4 +148,87 @@ function parseWindow(window) {
   if (Number.isNaN(span.startAt.getTime()) || Number.isNaN(span.endAt.getTime())) throw bad;
   if (span.startAt >= span.endAt) throw bad;
   return span;
+}
+
+// ---------------------------------------------------------------------------
+// T-94 part 2: markNoShow, cancelAsAdmin, reassign and reschedule. Garage admin only
+// (MS-BK-09), each in transactions of its own, the day lock before the booking is read.
+
+/** The garage admin, from req.user; no other role may call these (MS-BK-09). */
+function requireGarageAdmin(actor) {
+  if (actor?.role !== 'GARAGE_ADMIN' || typeof actor.id !== 'string') {
+    throw new ForbiddenError('wrong_role');
+  }
+}
+
+function requireNoTransaction(name) {
+  if (isInTransaction()) {
+    throw new TypeError(`bookings.${name} owns its transactions; call it after commit`);
+  }
+}
+
+/** A booking ID that is not a UUID cannot exist (404). */
+function requireBookingId(bookingId) {
+  if (typeof bookingId !== 'string' || !UUID.test(bookingId)) throw new NotFoundError();
+}
+
+const adminEvent = (actor, booking, requestId) => ({
+  actorType: 'USER',
+  actorUserId: actor.id,
+  actorRoleSnapshot: actor.role,
+  entityType: 'BOOKING',
+  entityId: booking.id,
+  fromState: booking.status,
+  requestId,
+});
+
+/**
+ * Lock the booking's day (BR-12), then read the booking under a row lock, inside one
+ * transaction, and run `fn` on it. `extraDays` are further days to lock with it,
+ * earliest first (a reschedule's new date).
+ * @throws {NotFoundError} no such booking (404)
+ * @throws {ConflictError} the booking changed day while its day was being locked (409)
+ */
+async function withLockedBooking(bookingId, { graceMinutes = 0, extraDays = [] }, fn) {
+  const day = await repo.bookingDay(bookingId);
+  if (!day) throw new NotFoundError();
+  return withTransaction(async (db) => {
+    await garage.lockDays([day, ...extraDays], { db });
+    const booking = await repo.bookingForAdmin(bookingId, graceMinutes, db);
+    if (!booking) throw new NotFoundError();
+    if (booking.day !== day) throw new ConflictError('booking_changed');
+    return fn(db, booking);
+  });
+}
+
+/**
+ * US-BK-16, BR-40, TR-07, F/C-5: a CONFIRMED booking whose customer never came becomes
+ * NO_SHOW, once start + the no-show grace (CFG-15) has passed by the database clock.
+ * The deposit is kept and no balance is ever charged; balance_status stays DEPOSIT_PAID.
+ * @param {string} bookingId
+ * @param {{ id: string, role: string }} actor req.user, GARAGE_ADMIN
+ * @param {{ requestId?: string }} [options]
+ * @throws {ForbiddenError} not a garage admin (403)
+ * @throws {NotFoundError} no such booking (404)
+ * @throws {ConflictError} 'not_confirmed', or 'too_early' before start + grace (409)
+ */
+export async function markNoShow(bookingId, actor, options = {}) {
+  requireGarageAdmin(actor);
+  requireNoTransaction('markNoShow');
+  requireBookingId(bookingId);
+  const { noShowGraceMinutes } = await garage.getSettings();
+
+  await withLockedBooking(bookingId, { graceMinutes: noShowGraceMinutes }, async (db, booking) => {
+    if (booking.status !== 'CONFIRMED') throw new ConflictError('not_confirmed');
+    if (!booking.noShowDue) throw new ConflictError('too_early');
+    if (!(await repo.markNoShow(bookingId, db))) throw new ConflictError('not_confirmed');
+    await audit.record(
+      {
+        ...adminEvent(actor, booking, options.requestId),
+        action: 'BOOKING_NO_SHOW',
+        toState: 'NO_SHOW',
+      },
+      db,
+    );
+  });
 }
