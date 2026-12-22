@@ -6,4 +6,11 @@
       <a href="{{ item.href }}">{{ item.label }}</a>
     {% endfor %}
   </nav>
+  {% if signedIn %}
+    {# US-AUTH-05: sign-out is a POST with the CSRF token #}
+    <form method="post" action="/logout">
+      <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+      <button type="submit">Sign out</button>
+    </form>
+  {% endif %}
 {% endblock %}

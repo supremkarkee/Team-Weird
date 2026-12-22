@@ -110,10 +110,9 @@ export async function recordFailedSignIn(userId, db = pool) {
 
 /** The right password: failures in a row start again from zero. */
 export async function clearFailedSignIns(userId, db = pool) {
-  await db.query(
-    `UPDATE app_user SET failed_login_count = 0, locked_until = NULL WHERE id = $1`,
-    [userId],
-  );
+  await db.query(`UPDATE app_user SET failed_login_count = 0, locked_until = NULL WHERE id = $1`, [
+    userId,
+  ]);
 }
 
 /** US-AUTH-02 AC1: a successful sign-in. */
@@ -124,4 +123,69 @@ export async function recordSuccessfulSignIn(userId, db = pool) {
      WHERE id = $1`,
     [userId],
   );
+}
+
+// NFR-SEC-07, AD-13: a staff sign-in code is valid for 10 minutes (database clock, BR-45).
+const SIGN_IN_CODE_LIFETIME = '10 minutes';
+
+/** US-AUTH-03: what the code step needs to know about the account. */
+export async function findUserById(userId, db = pool) {
+  const { rows } = await db.query(
+    `SELECT id, email, role, status,
+            (locked_until IS NOT NULL AND locked_until > now()) AS locked
+     FROM app_user WHERE id = $1`,
+    [userId],
+  );
+  return rows[0];
+}
+
+/**
+ * NFR-SEC-07: a new code cancels any open one. Runs in the caller's transaction, which
+ * first locks the user row, so two requests at once cannot both leave a code open.
+ */
+export async function replaceSignInCode(userId, codeHash, db) {
+  await db.query('SELECT id FROM app_user WHERE id = $1 FOR UPDATE', [userId]);
+  await cancelOpenSignInCodes(userId, db);
+  await db.query(
+    `INSERT INTO email_token (user_id, purpose, token_hash, expires_at)
+     VALUES ($1, 'SIGN_IN_CODE', $2, now() + $3::interval)`,
+    [userId, codeHash, SIGN_IN_CODE_LIFETIME],
+  );
+}
+
+/** Cancel the user's open sign-in code, if any (a new code, or the account locked). */
+export async function cancelOpenSignInCodes(userId, db = pool) {
+  await db.query(
+    `UPDATE email_token SET used_at = now()
+     WHERE user_id = $1 AND purpose = 'SIGN_IN_CODE' AND used_at IS NULL`,
+    [userId],
+  );
+}
+
+/** The user's one open sign-in code (unused), and whether it has expired. */
+export async function findOpenSignInCode(userId, db = pool) {
+  const { rows } = await db.query(
+    `SELECT id, token_hash AS "codeHash", (expires_at <= now()) AS expired
+     FROM email_token
+     WHERE user_id = $1 AND purpose = 'SIGN_IN_CODE' AND used_at IS NULL`,
+    [userId],
+  );
+  return rows[0];
+}
+
+/** Single use: mark the code used, only if it is still unused and unexpired. */
+export async function useSignInCode(tokenId, db = pool) {
+  const { rowCount } = await db.query(
+    `UPDATE email_token SET used_at = now()
+     WHERE id = $1 AND used_at IS NULL AND expires_at > now()`,
+    [tokenId],
+  );
+  return rowCount === 1;
+}
+
+/** Keep a count of wrong guesses on the code itself (ERD §1 failed_attempts). */
+export async function recordWrongSignInCode(tokenId, db = pool) {
+  await db.query('UPDATE email_token SET failed_attempts = failed_attempts + 1 WHERE id = $1', [
+    tokenId,
+  ]);
 }

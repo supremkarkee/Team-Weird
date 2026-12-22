@@ -297,6 +297,9 @@ describe('US-AUTH-02 and US-AUTH-05 customer sign-in and sign-out', () => {
   });
 
   test('NFR-SEC-01 [Sec]: customer sign-in is only on the customer portal', async () => {
-    await request(app).get('/login').set('Host', 'staff.localhost').expect(404);
+    // The staff portal's /login is the staff sign-in page (W-22, T-33.2), not this one
+    const staff = await request(app).get('/login').set('Host', 'staff.localhost').expect(200);
+    assert.match(staff.text, /<h1>Staff sign in<\/h1>/);
+    assert.doesNotMatch(staff.text, /Create an account/);
   });
 });

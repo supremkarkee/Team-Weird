@@ -56,3 +56,15 @@ pass before merging.
 
 AI assistance must be declared in implementation documentation and every exported line must be
 understood by reviewers.
+
+Implemented on T-33.2 (staff sign-in with an emailed code, US-AUTH-03, W-22, W-23):
+
+- `staff-sign-in-service.js`: `startStaffSignIn`, `resendSignInCode`, `confirmSignInCode`.
+  Password then a 6-digit code (Argon2id hash in `email_token`, 10 minutes, single use, a new
+  one cancels the old). Wrong codes count toward the AD-02 lockout; only an accepted code
+  clears the count. TECHNICIAN, GARAGE_ADMIN and TECH_ADMIN only: the super admin waits for
+  break glass (US-SA-01, T-73.4).
+- `staff-sign-in-routes.js`: `createStaffSignInRouter` (`/login`, `/login/code`,
+  `/login/code/resend`, `/logout` on the staff portal) and `holdForSignInCode`, which keeps a
+  half-signed-in session (`signInStep`, no `user`) on the code page (AC5, MS-APP-12).
+

@@ -11,6 +11,28 @@ export const SIGN_IN = Object.freeze({
   UNVERIFIED: 'UNVERIFIED', // AC2
 });
 
+/**
+ * Write one sign-in security event (ERD §7). A logging failure must not change what the
+ * visitor sees, so it is reported and swallowed. For an unknown account only a hash of
+ * what was typed is stored.
+ */
+export async function logSignInEvent(
+  { securityLog, request },
+  { eventType, userId, email, portal },
+) {
+  try {
+    await securityLog.record({
+      eventType,
+      userId: userId ?? null,
+      attemptedIdentifier: userId ? undefined : email,
+      portal,
+      ...request,
+    });
+  } catch (err) {
+    console.error('securityLog failed', { requestId: request.requestId, err: err.message });
+  }
+}
+
 // Unknown emails are checked against this hash too, so they take as long as real ones.
 let timingHash;
 function getTimingHash() {
@@ -18,7 +40,8 @@ function getTimingHash() {
   return timingHash;
 }
 
-async function passwordMatches(passwordHash, password) {
+/** Argon2id check; an unknown account is checked against a dummy hash (same timing). */
+export async function passwordMatches(passwordHash, password) {
   try {
     return await verify(passwordHash ?? (await getTimingHash()), password);
   } catch {
@@ -32,21 +55,8 @@ async function passwordMatches(passwordHash, password) {
  * @returns {Promise<{ outcome: string, userId?: string }>}
  */
 export async function signIn({ email, password }, { securityLog, request }) {
-  const log = async (eventType, userId) => {
-    try {
-      await securityLog.record({
-        eventType,
-        userId: userId ?? null,
-        // Unknown accounts: only a hash of what was typed is stored (ERD §7)
-        attemptedIdentifier: userId ? undefined : email,
-        portal: 'APP',
-        ...request,
-      });
-    } catch (err) {
-      // A logging failure must not change what the visitor sees
-      console.error('securityLog failed', { requestId: request.requestId, err: err.message });
-    }
-  };
+  const log = (eventType, userId) =>
+    logSignInEvent({ securityLog, request }, { eventType, userId, email, portal: 'APP' });
 
   const user = await repo.findUserForSignIn(email);
   const matches = await passwordMatches(user?.passwordHash, password);

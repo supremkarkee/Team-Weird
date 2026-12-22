@@ -23,7 +23,12 @@ import { notFound, createErrorHandler } from './shared/errorHandler.js';
 import { formatPence } from './shared/money.js';
 import { router as vehiclesRouter } from './modules/vehicles/index.js';
 import { router as garageRouter, listActiveServices, getSettings } from './modules/garage/index.js';
-import { createRegistrationRouter, createSignInRouter } from './modules/identity/index.js';
+import {
+  createRegistrationRouter,
+  createSignInRouter,
+  createStaffSignInRouter,
+  holdForSignInCode,
+} from './modules/identity/index.js';
 import { sendMail as defaultSendMail } from './shared/mail.js';
 // Imported from routes.js, not index.js, so importing bookings' public interface stays
 // free of configuration and database setup for other modules (see bookings/index.js).
@@ -134,10 +139,15 @@ export function createApp({
   app.use((req, res, next) => {
     res.locals.csrfToken = generateToken(req);
     res.locals.portal = req.portal;
+    res.locals.signedIn = Boolean(req.user); // layouts show Sign out only when signed in
     next();
   });
 
   app.use(csrfSynchronisedProtection);
+
+  // US-AUTH-03 AC5, MS-APP-12: half-signed-in staff (password right, code not yet)
+  // reach only the code page. Before every route, so no staff page can be reached early.
+  app.use(holdForSignInCode);
 
   // 8. Routes. Every guard is applied BEFORE the router it protects is mounted.
   // W-01 / US-PUB-01: the public home page. It uses only these two garage reads and
@@ -170,9 +180,14 @@ export function createApp({
   app.use(['/signup', '/verify-email'], requirePortal('APP'));
   app.use(createRegistrationRouter({ sendMail }));
 
-  // US-AUTH-02, US-AUTH-05: customer sign-in and sign-out (W-04), customer portal only
-  app.use(['/login', '/logout'], requirePortal('APP'));
-  app.use(createSignInRouter({ securityLog }));
+  // /login and /logout exist on both portals, each with its own router:
+  // US-AUTH-02, US-AUTH-05: customer sign-in and sign-out (W-04) on the customer portal;
+  // US-AUTH-03, US-AUTH-05: staff sign-in with an emailed code (W-22, W-23) on the staff portal.
+  const customerSignIn = createSignInRouter({ securityLog });
+  const staffSignIn = createStaffSignInRouter({ securityLog, sendMail });
+  app.use((req, res, next) =>
+    (req.portal === 'STAFF' ? staffSignIn : customerSignIn)(req, res, next),
+  );
 
   // US-VEH-01 to 03: customer portal only (NFR-SEC-01); the router itself requires CUSTOMER
   // US-PUB-02: a signed-out visitor is sent to sign in and comes back afterwards. Put

@@ -50,6 +50,14 @@ export const signInSchema = z.object({
     .max(1024, 'Enter your password'),
 });
 
+// US-AUTH-03 (W-23): the 6-digit code from the email. Spaces are ignored ("123 456").
+export const signInCodeSchema = z.object({
+  code: z
+    .string({ message: 'Enter the 6-digit code from the email' })
+    .transform((value) => value.replace(/\s+/g, ''))
+    .pipe(z.string().regex(/^\d{6}$/, 'Enter the 6-digit code from the email')),
+});
+
 /** True if the value is shaped like a verification token from our emails. */
 export function isToken(value) {
   return typeof value === 'string' && TOKEN.test(value);
