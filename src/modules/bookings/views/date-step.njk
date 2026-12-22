@@ -1,5 +1,6 @@
 {# W-12 Book, step 2: date and time (US-BK-01). Only dates and start times (BR-09). #}
 {% extends "layouts/customer.njk" %}
+{% from "partials/flash.njk" import flashMessage %}
 
 {% block title %}Book a service: date and time{% endblock %}
 
@@ -7,6 +8,13 @@
 <h1>Choose a date and time</h1>
 <p>Step 2 of 2: {{ service.name }} for {{ vehicle.registrationNumber }}.
   <a href="{{ changeLink }}">Change vehicle or service</a></p>
+
+{% for m in messages %}{{ flashMessage(m.message) }}{% endfor %}
+
+{# W-13 refused and lost states land here: slot just taken, open checkout, booking cap (US-BK-02) #}
+{% if notice %}
+  <p class="field-error" role="alert">{{ notice }}</p>
+{% endif %}
 
 {% if dayNotAvailable %}
   <p class="field-error" role="alert">That date is not available. Choose another date.</p>
@@ -29,7 +37,7 @@
 
 {% if chosenDay %}
   <h2>Start time on {{ chosenDay.label }}</h2>
-  {# The next step, the checkout hold (T-39), receives this choice and re-checks it. #}
+  {# Starting checkout holds the slot (US-BK-02); the server re-checks it under the lock. #}
   <form method="post" action="/book/hold">
     <input type="hidden" name="_csrf" value="{{ csrfToken }}">
     <input type="hidden" name="vehicleId" value="{{ vehicle.id }}">

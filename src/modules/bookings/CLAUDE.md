@@ -33,6 +33,16 @@ and reads booking times and weekdays (`operatingWeekdays`, ISO 1-7) in
 `ERR_NOT_IMPLEMENTED` until their implementation tasks. Consumers must propagate
 errors, never treat them as no active bookings.
 
+T-39 adds the checkout hold (US-BK-02, W-13) inside the module: `service.startCheckout`,
+`getHold` and `abandonHold`, with routes `POST /book/hold`, `GET /book/hold/:id` and
+`POST /book/hold/:id/cancel`. `startCheckout` runs F/C-1 transaction 1: an account lock
+first (`repository.lockCheckoutAccount`, so one account's checkouts never pass the BR-08
+caps together), then the BR-07 and BR-08 checks, then `allocation.allocateHold`.
+`allocateHold(db, input)` is T-40's: it takes the BR-12 day and bay locks, re-checks the
+slot, picks the bay and technician and inserts the hold, or throws `SlotTakenError`. Keep
+its signature; T-40 replaces the technician choice with BR-11. Hold timings are
+`config.checkout` (CFG-09, CFG-10). These are internal, not exported from `index.js`.
+
 ## Rules and testing
 
 Availability responses contain only permitted dates/times. Booking validation, allocation and

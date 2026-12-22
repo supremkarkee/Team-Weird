@@ -1,0 +1,46 @@
+{# W-13 Checkout: the hold (US-BK-02). Billing address, card entry and Pay deposit arrive with T-41. #}
+{% extends "layouts/customer.njk" %}
+
+{% block title %}Checkout{% endblock %}
+
+{% block content %}
+<h1>Checkout</h1>
+
+{% if hold.active %}
+  {# CFG-10: the countdown runs to the server's expiry minus its grace, so a reload carries on. #}
+  <p role="timer" aria-live="off">
+    Your slot is held for
+    <strong data-countdown-seconds="{{ hold.timerSeconds }}">{{ timer }}</strong>.
+  </p>
+  <noscript><p>Your slot is held until {{ hold.expiresTime }}.</p></noscript>
+{% else %}
+  {# W-13 state: hold expired #}
+  <p class="field-error" role="alert">Your checkout has ended and the slot has been released.</p>
+  <p><a href="/book/date?vehicleId={{ hold.vehicleId }}&amp;serviceId={{ hold.serviceId }}&amp;day={{ hold.day }}">Choose a time again</a></p>
+{% endif %}
+
+<h2>Your booking</h2>
+{# BR-09: no bay or technician on this page. Amounts are the server's (BR-13, BR-19). #}
+<dl>
+  <dt>Vehicle</dt><dd>{{ hold.registration }}</dd>
+  <dt>Service</dt><dd>{{ hold.serviceName }}</dd>
+  <dt>Date</dt><dd>{{ dateLabel }}</dd>
+  <dt>Time</dt><dd>{{ hold.startTime }}</dd>
+  <dt>Price</dt><dd>{{ hold.pricePence | pence }}</dd>
+  <dt>Deposit now</dt><dd>{{ hold.depositPence | pence }}</dd>
+  <dt>Balance due on completion</dt><dd>{{ hold.balancePence | pence }}</dd>
+</dl>
+
+{% if hold.active %}
+  {# US-BK-02 AC3, BR-21: Back and Cancel both release the slot at once. #}
+  <form method="post" action="/book/hold/{{ hold.id }}/cancel">
+    <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+    <button type="submit">Back to start times</button>
+    <button type="submit">Cancel</button>
+  </form>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+  {% if hold.active %}<script src="/static/countdown.js" defer></script>{% endif %}
+{% endblock %}
