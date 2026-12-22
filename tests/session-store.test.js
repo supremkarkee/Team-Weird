@@ -7,7 +7,6 @@ if (!process.env.STAFF_BASE_URL) process.env.STAFF_BASE_URL = 'http://staff.loca
 if (!process.env.DATABASE_URL) process.env.DATABASE_URL = 'postgresql://localhost/garage_test';
 if (!process.env.SESSION_SECRET) process.env.SESSION_SECRET = 'test-only-session-value';
 process.env.NODE_ENV = 'development';
-process.env.DEV_SIGN_IN_ENABLED = 'true';
 
 const { createApp } = await import('../src/app.js');
 const { closePool } = await import('../src/shared/db.js');

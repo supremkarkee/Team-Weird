@@ -19,8 +19,8 @@ Implemented on PR #43 (authentication guards):
 
 - `attachUser(req, res, next)` attaches a validated session identity.
 - `requireRole(...roles)`, `requireCustomer` and `requireStaff` enforce role and portal access.
-- `isDevelopmentSignInEnabled(req)` checks explicit development enablement and loopback access.
-- `developmentSignInRouter` is the temporary local development sign-in router.
+- The temporary development sign-in stub from PR #43 was removed in T-38.2. Tests sign in with
+  `signInAs` from `tests/helpers/sign-in-as.js`.
 
 Implemented on T-28.1 (registration and email verification):
 
@@ -100,4 +100,3 @@ Implemented on T-36.2 (change password, US-AUTH-07, W-20):
 - `change-password-routes.js`: `/change-password` on both portals (EC-37), behind the
   portal's sign-in guard. After the change this browser gets a fresh session, so only the
   other devices are signed out.
-
