@@ -8,10 +8,10 @@ Vehicle Service Management: a server-rendered web app for one garage, built by a
 2. `docs/reference-feature-vehicles.md`: the pattern every feature copies.
 3. `docs/spec/`: the specification, exported from the team's spec doc. It is the source of truth.
    - `booking-spec.md`: business rules (BR), configuration (CFG), states and transitions (TR), booking stories (US-BK), misuse stories (MS-BK), business policies (BP)
-   - `flowcharts.md`: booking flows (F/C-x)
-   - `erd.md`: the data model, ERD §1 to §7
-   - `application-user-stories.md`: all other stories (US-PUB, US-AUTH, US-ACC, US-VEH, US-STF, US-GAD, US-SA), security requirements (NFR-SEC) and misuse stories (MS-APP)
-   - `wireframe-checklist.md`: screens W-01 to W-48
+   - `Flowcharts.md`: booking flows (F/C-x)
+   - `ERD.md`: the data model, ERD §1 to §7
+   - `applicationwide-user-stories.md`: all other stories (US-PUB, US-AUTH, US-ACC, US-VEH, US-STF, US-GAD, US-SA), security requirements (NFR-SEC) and misuse stories (MS-APP)
+   - `Wireframe-checklist.md`: screens W-01 to W-48
    - Any other files within spec added by other team members
 
 Every task names its story and rule IDs. Implement exactly those. If the spec does not cover something, **stop and say so**; do not invent fields, tables, statuses, rules, routes or screens.

@@ -1,4 +1,4 @@
-# Wireframe Checklist
+# Wireframe checklist
 
 ## How to use this checklist
 
@@ -62,7 +62,7 @@ The wireframes need 48 screens: 6 public and customer sign-in screens, 15 in the
 | W-33 | Admin cancellation | Reason (required); refund % from 0 to 100 with the amount it gives | Missing reason; refund pending | US-BK-13 |  |
 | W-34 | Book for a customer | Same steps as W-11 to W-13, without the vehicle picker, plus a required note prompting for name, phone, registration, make, model and fuel type; payment uses the garage's backup payment method | Empty note; another checkout already open | US-BK-19, BP-01 |  |
 | W-35 | Technician unavailability | Technician, start, end, category (Leave, Training, Other; no free-text reason) | Invalid window; result summary of bookings moved and bookings flagged | US-BK-11 |  |
-| W-36 | Garage settings | Opening days and hours; closure dates; bays (retire, re-activate); services (add, price, duration 60/120/180, switch off); deposit %; booking caps; no-show grace | Change refused because active bookings depend on it | US-BK-17 |  |
+| W-36 | Garage settings | Opening days and hours; closure dates; bays (retire, re-activate); services (add, price, duration 60/120/180, switch off); deposit %; booking caps; no-show grace; contact details (phone, email, address; ERD §3 change log, 17 Dec 2026) | Change refused because active bookings depend on it | US-BK-17 |  |
 | W-37 | Payments and queues | Transactions (type, status, amount, date, invoice link); outstanding balances queue with Mark settled and an external reference field; failed refunds queue with Record external refund | Empty queues | US-GAD-02, US-BK-15, F/C-8 |  |
 | W-38 | Goodwill refund | Booking (completed, no-show or unresolved), amount already refunded, amount still refundable, refund % and reason | Refund would exceed what was collected | US-BK-14 |  |
 
