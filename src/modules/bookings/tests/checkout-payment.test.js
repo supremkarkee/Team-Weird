@@ -1,5 +1,6 @@
 // T-41, US-BK-03: paying the deposit (W-13, W-14; F/C-1) through the real app, with a fake
-// gateway passed to createApp. As in checkout-hold.test.js, every table is an empty
+// gateway passed to createApp. T-42.2, BR-16: a deposit that succeeds late (F/C-6.2).
+// As in checkout-hold.test.js, every table is an empty
 // temporary copy (search_path=pg_temp), so each test sees exactly the garage it sets up.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -32,6 +33,8 @@ const HOST = 'app.localhost';
 const ME = AUTH_FIXTURES.CUSTOMER.id;
 const OTHER = '00000000-0000-4000-8000-0000000041c2';
 const TECH = '00000000-0000-4000-8000-0000000041f1';
+const TECH2 = '00000000-0000-4000-8000-0000000042f2'; // T-42.2: added by the tests that need it
+const THEIR_CAR = '33333333-3333-4333-8333-3333333342b2';
 const SERVICE = '11111111-1111-4111-8111-1111111141a1';
 const MY_CAR = '33333333-3333-4333-8333-3333333341a1';
 const GOOD_SIG = 'a'.repeat(64);
@@ -93,6 +96,14 @@ function fakeGateway() {
       }
       const s = sessions.get(input.bookingId);
       return { ...s, url: `http://pay.localhost:4000/pay/${s.id}` };
+    },
+    // T-42.2: refunds, answered 'ok' (SUCCEEDED) or 'down' (no answer: F/C-8)
+    refundAnswer: 'ok',
+    refunds: [],
+    async refund(input) {
+      gateway.refunds.push(input);
+      if (gateway.refundAnswer === 'down') throw new GatewayError('GATEWAY_TIMEOUT');
+      return { status: 'SUCCEEDED', refundRef: `rf_${input.bookingId.slice(0, 8)}` };
     },
     async getCheckoutSession(id) {
       if (gateway.down.read) throw new GatewayError('GATEWAY_TIMEOUT');
@@ -214,6 +225,85 @@ async function deposits() {
   );
   return rows;
 }
+
+/** BR-15: the hold's expires_at is now in the past. */
+const lapse = (id) =>
+  pool.query(`UPDATE booking SET expires_at = now() - interval '1 second' WHERE id = $1`, [id]);
+
+async function refunds() {
+  const { rows } = await pool.query(
+    `SELECT status, amount_pence FROM payment_transaction WHERE type = 'DEPOSIT_REFUND'`,
+  );
+  return rows;
+}
+
+async function invoiceCount() {
+  const { rows } = await pool.query(`SELECT count(*)::int AS n FROM invoice`);
+  return rows[0].n;
+}
+
+async function placement(id) {
+  const { rows } = await pool.query(
+    `SELECT bay_number, technician_id FROM booking WHERE id = $1`,
+    [id],
+  );
+  return { bay: rows[0].bay_number, technician: rows[0].technician_id };
+}
+
+async function audits(id, action) {
+  const { rows } = await pool.query(
+    `SELECT reason, details FROM audit_event WHERE entity_id = $1 AND action = $2`,
+    [id, action],
+  );
+  return rows;
+}
+
+/** T-42.2: a second bay and a second technician, added after the hold was taken. */
+async function moreCapacity() {
+  await pool.query('INSERT INTO bay (bay_number) VALUES (2)');
+  await pool.query(
+    `INSERT INTO app_user (id, email, role, status, email_verified_at)
+     VALUES ($1, 'tech2@test.invalid', 'TECHNICIAN', 'ACTIVE', now())`,
+    [TECH2],
+  );
+  await pool.query(`INSERT INTO staff_profile (user_id, full_name) VALUES ($1, 'Tech Two')`, [
+    TECH2,
+  ]);
+}
+
+/** A CONFIRMED booking at 09:00 on `day`, another customer's unless said otherwise. */
+async function confirmedAtNine(day, { bay = 1, technician = TECH, mine = false } = {}) {
+  const [customer, vehicle, registration] = mine
+    ? [ME, MY_CAR, 'T41 MYC']
+    : [OTHER, THEIR_CAR, 'T42 THR'];
+  if (!mine) {
+    await pool.query(
+      `INSERT INTO vehicle (id, owner_id, registration_number, make, model, manufacture_year, fuel_type)
+       VALUES ($1, $2, 'T42 THR', 'Ford', 'Fiesta', 2019, 'PETROL') ON CONFLICT DO NOTHING`,
+      [THEIR_CAR, OTHER],
+    );
+  }
+  await pool.query(
+    `INSERT INTO booking (customer_id, vehicle_id, created_by, service_type_id,
+       service_name_snapshot, duration_minutes_snapshot, price_pence_snapshot, deposit_pence,
+       balance_pence, registration_snapshot, day, start_at, end_at, bay_number, technician_id,
+       status, confirmed_at, balance_status)
+     VALUES ($1, $2, $1, $3, 'Full service', 60, 6000, 600, 5400, $4, $5::date,
+       ($5::date + time '09:00') AT TIME ZONE 'Europe/London',
+       ($5::date + time '10:00') AT TIME ZONE 'Europe/London',
+       $6, $7, 'CONFIRMED', now(), 'DEPOSIT_PAID')`,
+    [customer, vehicle, SERVICE, registration, day, bay, technician],
+  );
+}
+
+/** The technician is on leave for the whole morning of `day`. */
+const onLeave = (technician, day) =>
+  pool.query(
+    `INSERT INTO technician_unavailability (technician_id, start_at, end_at, category, created_by)
+     VALUES ($1, ($2::date + time '08:00') AT TIME ZONE 'Europe/London',
+                 ($2::date + time '12:00') AT TIME ZONE 'Europe/London', 'LEAVE', $1)`,
+    [technician, day],
+  );
 
 describe('T-41 / US-BK-03: paying the deposit', () => {
   test('US-BK-03 AC1: a paid deposit confirms the booking (TR-02) and issues the invoice', async () => {
@@ -345,35 +435,6 @@ describe('T-41 / US-BK-03 AC2, AC3: when it does not simply succeed', () => {
     });
   }
 
-  test('US-BK-03 AC3, F/C-6.2: paid after the hold lapsed: the payment is kept and the booking left for T-42', async () => {
-    const { me, id } = await holding();
-    await pay(me, id).expect(303);
-    await pool.query(`UPDATE booking SET expires_at = now() - interval '1 second' WHERE id = $1`, [
-      id,
-    ]);
-    await comeBack(me, id).expect(303);
-
-    assert.equal((await booking(id)).status, 'PENDING_PAYMENT');
-    assert.deepEqual(await deposits(), [{ status: 'SUCCEEDED', amount_pence: 600 }]);
-    const { rows } = await pool.query(`SELECT count(*)::int AS n FROM invoice`);
-    assert.equal(rows[0].n, 0, 'T-42 issues the invoice, or refunds');
-    assert.match((await me.get(`/book/hold/${id}`).expect(200)).text, /received your payment/);
-  });
-
-  test('BR-32: paid, but the technician became unavailable: left for T-42, not confirmed', async () => {
-    const { me, id, day } = await holding();
-    await pay(me, id).expect(303);
-    await pool.query(
-      `INSERT INTO technician_unavailability (technician_id, start_at, end_at, category, created_by)
-       VALUES ($1, ($2::date + time '08:00') AT TIME ZONE 'Europe/London',
-                   ($2::date + time '12:00') AT TIME ZONE 'Europe/London', 'LEAVE', $1)`,
-      [TECH, day],
-    );
-    await comeBack(me, id).expect(303);
-    assert.equal((await booking(id)).status, 'PENDING_PAYMENT');
-    assert.deepEqual(await deposits(), [{ status: 'SUCCEEDED', amount_pence: 600 }]);
-  });
-
   test('F/C-8: the gateway cannot be asked on return: the payment is "being confirmed", and Cancel is refused', async () => {
     const { me, id } = await holding();
     await pay(me, id).expect(303);
@@ -396,6 +457,159 @@ describe('T-41 / US-BK-03 AC2, AC3: when it does not simply succeed', () => {
     assert.equal((await booking(id)).status, 'CONFIRMED');
     const { rows } = await pool.query(`SELECT count(*)::int AS n FROM invoice`);
     assert.equal(rows[0].n, 1);
+  });
+});
+
+describe('T-42.2 / BR-16, F/C-6.2: a deposit that succeeds too late', () => {
+  test('US-BK-03 AC3, BR-16: paid after the hold lapsed, slot still free: confirmed with the invoice', async () => {
+    const { me, id } = await holding();
+    await pay(me, id).expect(303);
+    await lapse(id);
+    await comeBack(me, id).expect(303);
+
+    const b = await booking(id);
+    assert.equal(b.status, 'CONFIRMED', 'TR-02');
+    assert.equal(b.balance_status, 'DEPOSIT_PAID');
+    assert.equal(b.expires_at, null);
+    assert.ok(b.confirmed_at);
+    assert.deepEqual(await placement(id), { bay: 1, technician: TECH }, 'nothing needed moving');
+    assert.equal(await invoiceCount(), 1);
+    assert.deepEqual(await refunds(), []);
+    assert.deepEqual(
+      (await audits(id, 'BOOKING_CONFIRMED')).map((a) => a.reason),
+      ['LATE_PAYMENT'],
+    );
+    assert.deepEqual(await audits(id, 'BOOKING_REALLOCATED'), []);
+    assert.match((await me.get(`/book/hold/${id}`).expect(200)).text, /Your booking is confirmed/);
+  });
+
+  test('BR-16, BR-11: its technician became unavailable but another is free: moved and confirmed', async () => {
+    const { me, id, day } = await holding(); // the hold has TECH, the only technician then
+    await pay(me, id).expect(303);
+    await moreCapacity();
+    await onLeave(TECH, day);
+    await comeBack(me, id).expect(303);
+
+    assert.equal((await booking(id)).status, 'CONFIRMED');
+    assert.deepEqual(await placement(id), { bay: 1, technician: TECH2 }, 'the same bay');
+    const [moved] = await audits(id, 'BOOKING_REALLOCATED');
+    assert.equal(moved.reason, 'LATE_PAYMENT');
+    assert.deepEqual(JSON.parse(moved.details), { technicianId: { from: TECH, to: TECH2 } });
+    assert.equal(await invoiceCount(), 1);
+    assert.deepEqual(await refunds(), []);
+  });
+
+  test('BR-16, BR-10: lapsed, and its bay and technician were taken: moved to free ones and confirmed', async () => {
+    const { me, id, day } = await holding();
+    await pay(me, id).expect(303);
+    await lapse(id);
+    await moreCapacity();
+    await confirmedAtNine(day, { bay: 1, technician: TECH }); // someone else took the slot
+    await comeBack(me, id).expect(303);
+
+    assert.equal((await booking(id)).status, 'CONFIRMED');
+    assert.deepEqual(await placement(id), { bay: 2, technician: TECH2 });
+    const [moved] = await audits(id, 'BOOKING_REALLOCATED');
+    assert.deepEqual(JSON.parse(moved.details), {
+      bayNumber: { from: 1, to: 2 },
+      technicianId: { from: TECH, to: TECH2 },
+    });
+  });
+
+  test('BR-16, TR-03: paid, but the only technician became unavailable: EXPIRED and refunded in full', async () => {
+    const { me, id, day } = await holding();
+    await pay(me, id).expect(303);
+    await onLeave(TECH, day);
+    await comeBack(me, id).expect(303);
+
+    assert.equal((await booking(id)).status, 'EXPIRED');
+    assert.deepEqual(await deposits(), [{ status: 'SUCCEEDED', amount_pence: 600 }]);
+    assert.deepEqual(await refunds(), [{ status: 'SUCCEEDED', amount_pence: 600 }], 'in full');
+    assert.equal(gateway.refunds.length, 1);
+    assert.equal(gateway.refunds[0].amountPence, 600);
+    assert.equal(await invoiceCount(), 0, 'no invoice, so no credit note');
+    assert.deepEqual(
+      (await audits(id, 'BOOKING_EXPIRED')).map((a) => a.reason),
+      ['LATE_PAYMENT_NO_SLOT'],
+    );
+    const page = (await me.get(`/book/hold/${id}`).expect(200)).text;
+    assert.match(page, /refunding your £6\.00 deposit in full/);
+    assert.doesNotMatch(page, /\/pay"/, 'no Pay button');
+  });
+
+  test('BR-16: lapsed, and someone else took the only bay: refunded in full', async () => {
+    const { me, id, day } = await holding();
+    await pay(me, id).expect(303);
+    await lapse(id);
+    await confirmedAtNine(day);
+    await comeBack(me, id).expect(303);
+
+    assert.equal((await booking(id)).status, 'EXPIRED');
+    assert.deepEqual(await refunds(), [{ status: 'SUCCEEDED', amount_pence: 600 }]);
+  });
+
+  test('BR-07: lapsed, and my vehicle now has another booking then: refunded, never double-booked', async () => {
+    const { me, id, day } = await holding();
+    await pay(me, id).expect(303);
+    await lapse(id);
+    await moreCapacity();
+    await confirmedAtNine(day, { bay: 2, technician: TECH2, mine: true }); // bay 1 and TECH free
+    await comeBack(me, id).expect(303);
+
+    assert.equal((await booking(id)).status, 'EXPIRED');
+    assert.deepEqual(await refunds(), [{ status: 'SUCCEEDED', amount_pence: 600 }]);
+  });
+
+  test('BR-01: lapsed, and the garage closed that day: refunded', async () => {
+    const { me, id, day } = await holding();
+    await pay(me, id).expect(303);
+    await lapse(id);
+    await pool.query(
+      `UPDATE calendar_day SET is_closed = true, closure_reason = 'Flood', closed_at = now()
+       WHERE day = $1`,
+      [day],
+    );
+    await comeBack(me, id).expect(303);
+
+    assert.equal((await booking(id)).status, 'EXPIRED');
+    assert.deepEqual(await refunds(), [{ status: 'SUCCEEDED', amount_pence: 600 }]);
+  });
+
+  test('BR-17: coming back again after the refund changes nothing and refunds once', async () => {
+    const { me, id, day } = await holding();
+    await pay(me, id).expect(303);
+    await onLeave(TECH, day);
+    await comeBack(me, id).expect(303);
+    await comeBack(me, id).expect(303);
+
+    assert.equal(gateway.refunds.length, 1);
+    assert.deepEqual(await refunds(), [{ status: 'SUCCEEDED', amount_pence: 600 }]);
+    assert.equal((await audits(id, 'BOOKING_EXPIRED')).length, 1);
+  });
+
+  test('EC-41: the booking had already expired when the money arrived: not brought back, refunded', async () => {
+    const { me, id } = await holding();
+    await pay(me, id).expect(303);
+    await pool.query(`UPDATE booking SET status = 'EXPIRED', expires_at = NULL WHERE id = $1`, [
+      id,
+    ]);
+    await comeBack(me, id).expect(303);
+
+    assert.equal((await booking(id)).status, 'EXPIRED', 'TR-02 starts only from PENDING_PAYMENT');
+    assert.deepEqual(await refunds(), [{ status: 'SUCCEEDED', amount_pence: 600 }]);
+    assert.equal(await invoiceCount(), 0);
+  });
+
+  test('F/C-8: the refund gets no answer: the booking is EXPIRED and the refund waits as PENDING', async () => {
+    const { me, id, day } = await holding();
+    await pay(me, id).expect(303);
+    await onLeave(TECH, day);
+    gateway.refundAnswer = 'down';
+    await comeBack(me, id).expect(303);
+
+    assert.equal((await booking(id)).status, 'EXPIRED');
+    assert.deepEqual(await refunds(), [{ status: 'PENDING', amount_pence: 600 }]);
+    assert.match((await me.get(`/book/hold/${id}`).expect(200)).text, /refunding your/);
   });
 });
 

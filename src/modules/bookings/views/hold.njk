@@ -1,4 +1,4 @@
-{# W-13 Checkout (US-BK-02, US-BK-03). States: open, slot just taken (on W-12), hold expired, payment failed, payment being confirmed, payment received late. #}
+{# W-13 Checkout (US-BK-02, US-BK-03). States: open, slot just taken (on W-12), hold expired, payment failed, payment being confirmed, payment received late, late payment refunded (T-42.2). #}
 {% extends "layouts/customer.njk" %}
 {% from "partials/form.njk" import textareaField %}
 {% from "partials/flash.njk" import flashMessage %}
@@ -24,6 +24,10 @@
 {% elif hold.view == 'late' %}
   {# F/C-6.2: paid after the hold lapsed, or the technician became unavailable. #}
   <p role="status">We have received your payment and are checking that your slot is still free. If it is not, your deposit will be refunded in full.</p>
+{% elif hold.view == 'refunded' %}
+  {# T-42.2, BR-16: paid after the hold lapsed, and no bay or technician was free. #}
+  <p class="field-error" role="alert">Your payment arrived after your slot was released, and the slot is no longer free. We are refunding your {{ hold.depositPence | pence }} deposit in full, and you have not been booked in.</p>
+  <p><a href="/book/date?vehicleId={{ hold.vehicleId }}&amp;serviceId={{ hold.serviceId }}&amp;day={{ hold.day }}">Choose another time</a></p>
 {% elif hold.view == 'failed' %}
   {# US-BK-03 AC2, EC-38 #}
   <p class="field-error" role="alert">Your payment did not go through, so nothing was charged and the slot has been released.</p>

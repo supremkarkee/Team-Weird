@@ -1,5 +1,6 @@
 // T-25, US-BK-01: availability for the booking steps (W-11, W-12).
 // T-39, US-BK-02: the checkout hold (W-13). T-41, US-BK-03: paying the deposit (W-13, W-14).
+// T-42.2, BR-16: a deposit that succeeds after the hold lapsed (F/C-6.2).
 import { config } from '../../config/index.js';
 import * as audit from '../../shared/audit.js';
 import { withTransaction } from '../../shared/db.js';
@@ -16,8 +17,8 @@ import * as payments from '../payments/index.js';
 import * as staff from '../staff/index.js';
 import * as vehicles from '../vehicles/index.js';
 
-import { allocateHold } from './allocation.js';
-import { availableSlots, startTimes } from './availability.js';
+import { allocateHold, chooseBay, chooseTechnician } from './allocation.js';
+import { availableSlots, overlaps, startTimes } from './availability.js';
 import * as repo from './repository.js';
 
 /**
@@ -215,9 +216,13 @@ export async function startCheckout(actor, input, { requestId, random } = {}) {
  *   It ends when the browser timer runs out, although the server keeps the slot a little
  *   longer (CFG-09) for a payment already on its way.
  * - `confirming`: a payment is on its way (deposit PENDING); nothing to press (F/C-8).
- * - `late`: paid, but the hold or the technician was gone; T-42 settles it (F/C-6.2).
+ * - `late`: paid, but not settled yet (F/C-6.2). completeDeposit settles a late payment
+ *   straight away (T-42.2), so this shows only until it has.
  * - `failed`: the payment failed and the slot was released (US-BK-03 AC2).
+ * - `refunded`: paid too late, with no bay or technician free, so the deposit is being
+ *   refunded in full (BR-16, TR-03).
  * - `expired`: the hold ended without a payment.
+
  * - `confirmed`: W-14, with the deposit invoice and the free-cancellation deadline.
  *
  * @param {{ id: string }} actor req.user
@@ -251,7 +256,10 @@ export async function getHold(actor, bookingId) {
 
 function viewFor(status, depositStatus, timerSeconds) {
   if (status === 'CONFIRMED') return 'confirmed';
-  if (status === 'EXPIRED') return depositStatus === 'FAILED' ? 'failed' : 'expired';
+  if (status === 'EXPIRED') {
+    if (depositStatus === 'FAILED') return 'failed';
+    return depositStatus === 'SUCCEEDED' ? 'refunded' : 'expired'; // BR-16
+  }
   if (depositStatus === 'PENDING') return 'confirming';
   if (depositStatus === 'SUCCEEDED') return 'late';
   return timerSeconds > 0 ? 'checkout' : 'expired';
@@ -313,8 +321,11 @@ export async function payDeposit(actor, bookingId, { billingAddress }, options =
  *
  * - Paid, hold still valid and technician still free (BR-16, BR-32): in one transaction,
  *   record the charge, confirm the booking (TR-02) and issue the deposit invoice.
- * - Paid, but the hold or the technician is gone: record the charge and leave the booking
- *   for T-42 (F/C-6.2).
+ * - Paid, but the hold has lapsed or its bay or technician is gone (T-42.2, BR-16,
+ *   F/C-6.2): see settleLatePayment. Confirmed if a bay and a technician are still free,
+ *   otherwise EXPIRED with the deposit refunded in full; the refund is sent after the
+ *   commit (BR-18).
+
  * - Declined, cancelled or expired on the card page (EC-38): the deposit FAILED and the
  *   booking EXPIRED (TR-03).
  * - The gateway cannot be reached: nothing changes; F/C-8 looks it up later.
@@ -375,44 +386,208 @@ export async function completeDeposit(actor, bookingId, query, options = {}) {
 
   // SUCCEEDED. Lock the booking's day first (BR-12), then read the booking again under it.
   const { day } = seen;
-  await withTransaction(async (db) => {
+  const refund = await withTransaction(async (db) => {
     await garage.lockDays([day], { db });
     const booking = await repo.bookingForPayment(bookingId, actor.id, db);
     if (booking.status === 'CONFIRMED') {
       await result.settle(db); // a repeated return: already confirmed
-      return;
+      return null;
     }
-    const confirmable =
+    const onTime =
       booking.holdValid && booking.day === day && (await technicianStillFree(booking, db));
-    if (!confirmable) {
-      await result.settle(db); // F/C-6.2: paid, but the slot is T-42's to settle
-      return;
-    }
-    const billing = await accounts.getBillingDetails(actor.id, { db });
-    await result.settle(db, {
-      invoice: {
-        customerName: billing.fullName,
-        billingAddress: billing.billingAddress,
-        registration: booking.registration,
-        serviceName: booking.serviceName,
-      },
-    });
+    if (!onTime) return settleLatePayment(booking, result, { db, actor, requestId });
+
+    await result.settle(db, { invoice: await invoiceFor(booking, actor, db) });
     await repo.confirmHold(bookingId, db); // TR-02
+    await audit.record(confirmedEvent(bookingId, actor, requestId), db);
+    return null;
+  });
+
+  // BR-18: the refund goes to the gateway only after the commit, outside any transaction.
+  // A refusal goes to the admin queue (BR-28); no answer leaves it PENDING for F/C-8.
+  if (refund) {
+    await payments.sendDepositRefund(
+      { transactionId: refund.transactionId, actor, requestId },
+      { deps: paymentDeps },
+    );
+  }
+}
+
+/** ERD §5: the deposit invoice's snapshots, read under the caller's transaction. */
+async function invoiceFor(booking, actor, db) {
+  const billing = await accounts.getBillingDetails(actor.id, { db });
+  return {
+    customerName: billing.fullName,
+    billingAddress: billing.billingAddress,
+    registration: booking.registration,
+    serviceName: booking.serviceName,
+  };
+}
+
+/** BR-44: the BOOKING_CONFIRMED audit event (TR-02). */
+function confirmedEvent(bookingId, actor, requestId, reason) {
+  return {
+    actorType: 'USER',
+    actorUserId: actor.id,
+    actorRoleSnapshot: actor.role,
+    action: 'BOOKING_CONFIRMED',
+    entityType: 'BOOKING',
+    entityId: bookingId,
+    fromState: 'PENDING_PAYMENT',
+    toState: 'CONFIRMED',
+    reason,
+    requestId,
+  };
+}
+
+/**
+ * T-42.2, BR-16, F/C-6.2: the deposit succeeded, but after the hold lapsed, or once the
+ * hold's technician or bay was no longer free. Runs inside completeDeposit's transaction,
+ * after the day lock (BR-12).
+ *
+ * - A bay and a technician are still free for the same slot (findLateSlot): record the
+ *   charge, move the booking to them if they are new (BOOKING_REALLOCATED), confirm it
+ *   (TR-02) and issue the deposit invoice.
+ * - Otherwise: record the charge, the booking becomes EXPIRED (TR-03) and a refund of the
+ *   whole deposit is started (BR-17: asking again gives the same refund row). No invoice
+ *   is issued for a booking that is not going ahead, so the refund has no credit note.
+ *
+ * A booking that is no longer PENDING_PAYMENT (it expired before the money arrived) is
+ * never brought back: TR-02 starts only from PENDING_PAYMENT, so it is refunded (EC-41).
+ *
+ * @returns {Promise<{ transactionId: string } | null>} the refund for the caller to send
+ *   after the commit, or null when the booking was confirmed
+ */
+async function settleLatePayment(booking, result, { db, actor, requestId }) {
+  const slot = booking.status === 'PENDING_PAYMENT' ? await findLateSlot(booking, db) : undefined;
+
+  if (slot) {
+    await result.settle(db, { invoice: await invoiceFor(booking, actor, db) });
+    await repo.confirmLateHold(booking.id, slot, db); // TR-02
+    const changes = {};
+    if (slot.bayNumber !== booking.bayNumber) {
+      changes.bayNumber = { from: booking.bayNumber, to: slot.bayNumber };
+    }
+    if (slot.technicianId !== booking.technicianId) {
+      changes.technicianId = { from: booking.technicianId, to: slot.technicianId };
+    }
+    if (Object.keys(changes).length > 0) {
+      await audit.record(
+        {
+          actorType: 'USER',
+          actorUserId: actor.id,
+          actorRoleSnapshot: actor.role,
+          action: 'BOOKING_REALLOCATED',
+          entityType: 'BOOKING',
+          entityId: booking.id,
+          reason: 'LATE_PAYMENT',
+          details: changes,
+          requestId,
+        },
+        db,
+      );
+    }
+    await audit.record(confirmedEvent(booking.id, actor, requestId, 'LATE_PAYMENT'), db);
+    return null;
+  }
+
+  await result.settle(db); // the money is recorded, so the refund can go against it
+  // TR-03, guarded: a booking that had already expired stays as it is.
+  if (await repo.expireCustomerHold(booking.id, actor.id, db)) {
     await audit.record(
       {
         actorType: 'USER',
         actorUserId: actor.id,
         actorRoleSnapshot: actor.role,
-        action: 'BOOKING_CONFIRMED',
+        action: 'BOOKING_EXPIRED',
         entityType: 'BOOKING',
-        entityId: bookingId,
+        entityId: booking.id,
         fromState: 'PENDING_PAYMENT',
-        toState: 'CONFIRMED',
+        toState: 'EXPIRED',
+        reason: 'LATE_PAYMENT_NO_SLOT',
         requestId,
       },
       db,
     );
-  });
+  }
+  return payments.startDepositRefund(
+    { bookingId: booking.id, percent: 100, actor, requestId },
+    { db },
+  );
+}
+
+/**
+ * BR-16, re-allocating if needed: the booking's own slot, checked again under the day
+ * lock and leaving the booking itself out, as a reschedule does (BR-35): the day is not
+ * closed (BR-01), the vehicle has no other active booking then (BR-07), and a bay and a
+ * technician are free for the whole slot (BR-05, BR-06). The booking keeps its own bay
+ * and technician when they are still free; otherwise T-40's chooseBay (BR-10) and
+ * chooseTechnician (BR-11) pick new ones. The chosen bay is locked after the day (BR-12).
+ *
+ * @param {{ random?: () => number }} [options] BR-11's tie-break, for tests
+ * @returns {Promise<{ bayNumber: number, technicianId: string } | undefined>} undefined
+ *   when nothing is free
+ */
+async function findLateSlot(booking, db, { random = Math.random } = {}) {
+  const slot = {
+    day: booking.day,
+    startAt: new Date(booking.startAt),
+    endAt: new Date(booking.endAt),
+  };
+  const startIso = slot.startAt.toISOString();
+  const endIso = slot.endAt.toISOString();
+  const [closed, bays, technicians, active, unavailability, minutesByTechnician, clash] =
+    await Promise.all([
+      garage.listClosedDays(slot.day, slot.day, { db }),
+      garage.listActiveBays({ db }),
+      staff.listActiveTechnicians({ db }),
+      repo.activeBookingsBetween(slot.startAt, slot.endAt, db),
+      garage.listUnavailability(startIso, endIso, { db }),
+      repo.technicianMinutesOnDay(slot.day, db),
+      repo.vehicleHasOverlap(booking.vehicleId, slot.startAt, slot.endAt, db, {
+        excludeBookingId: booking.id,
+      }),
+    ]);
+  if (closed.length > 0 || clash) return undefined;
+
+  // Leave the booking itself out: an unexpired hold still counts as active (BR-04).
+  const others = active.filter((b) => b.id !== booking.id);
+  if (booking.holdValid) {
+    const own = minutesByTechnician.get(booking.technicianId) ?? 0;
+    minutesByTechnician.set(booking.technicianId, own - booking.durationMinutes);
+  }
+  const windows = unavailability.map((u) => ({
+    technicianId: u.technicianId,
+    startAt: new Date(u.startAt),
+    endAt: new Date(u.endAt),
+  }));
+
+  const bayNumbers = bays.map((b) => b.bayNumber);
+  const ownBayFree =
+    bayNumbers.includes(booking.bayNumber) &&
+    !others.some((b) => b.bayNumber === booking.bayNumber && overlaps(b, slot));
+  const bayNumber = ownBayFree ? booking.bayNumber : chooseBay(bayNumbers, others, slot);
+
+  const pick = (technicianIds) =>
+    chooseTechnician({
+      technicianIds,
+      bookings: others,
+      unavailability: windows,
+      minutesByTechnician,
+      slot,
+      random,
+    });
+  const activeIds = technicians.map((t) => t.id);
+  const ownTechnicianFree =
+    activeIds.includes(booking.technicianId) && pick([booking.technicianId]) !== undefined;
+  const technicianId = ownTechnicianFree ? booking.technicianId : pick(activeIds);
+  if (bayNumber === undefined || technicianId === undefined) return undefined;
+
+  // BR-12: then the bay. A bay retired before we got its lock is no longer free.
+  await garage.lockBays([bayNumber], { db });
+  const stillActive = await garage.listActiveBays({ db });
+  if (!stillActive.some((b) => b.bayNumber === bayNumber)) return undefined;
+  return { bayNumber, technicianId };
 }
 
 /** BR-32 (F/C-1 V6): the hold's technician is still active, available and not double-booked. */

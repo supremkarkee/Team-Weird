@@ -518,7 +518,7 @@ export async function bookingForPayment(bookingId, customerId, db) {
   const { rows } = await db.query(
     `SELECT b.id, b.status, b.deposit_pence, to_char(b.day, 'YYYY-MM-DD') AS day,
             b.start_at, b.end_at, b.bay_number, b.technician_id, b.service_name_snapshot,
-            b.registration_snapshot,
+            b.registration_snapshot, b.vehicle_id, b.duration_minutes_snapshot,
             (b.status = 'PENDING_PAYMENT' AND b.expires_at > now()) AS hold_valid
      FROM booking b WHERE b.id = $1 AND b.customer_id = $2
      FOR UPDATE`,
@@ -537,6 +537,8 @@ export async function bookingForPayment(bookingId, customerId, db) {
       technicianId: r.technician_id,
       serviceName: r.service_name_snapshot,
       registration: r.registration_snapshot,
+      vehicleId: r.vehicle_id,
+      durationMinutes: r.duration_minutes_snapshot,
       holdValid: r.hold_valid,
     }
   );
@@ -553,6 +555,27 @@ export async function confirmHold(bookingId, db) {
          balance_status = 'DEPOSIT_PAID', updated_at = now()
      WHERE id = $1 AND status = 'PENDING_PAYMENT'`,
     [bookingId],
+  );
+  return rowCount === 1;
+}
+
+// ---------------------------------------------------------------------------
+// T-42.2: the late payment path (F/C-6.2, BR-16). Callers pass the transaction client.
+
+/**
+ * TR-02 for a deposit that landed late (BR-16): the hold becomes CONFIRMED in the bay and
+ * with the technician re-checked under the caller's locks, which may be new ones.
+ * Guarded on PENDING_PAYMENT, whether or not expires_at has passed; expires_at is cleared
+ * (booking_expires_at_ck) and confirmed_at starts the CFG-12 window.
+ * @returns {Promise<boolean>} whether the row changed
+ */
+export async function confirmLateHold(bookingId, { bayNumber, technicianId }, db) {
+  const { rowCount } = await db.query(
+    `UPDATE booking
+     SET status = 'CONFIRMED', bay_number = $2, technician_id = $3, confirmed_at = now(),
+         expires_at = NULL, balance_status = 'DEPOSIT_PAID', updated_at = now()
+     WHERE id = $1 AND status = 'PENDING_PAYMENT'`,
+    [bookingId, bayNumber, technicianId],
   );
   return rowCount === 1;
 }
