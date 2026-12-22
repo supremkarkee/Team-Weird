@@ -1,20 +1,35 @@
-{# W-13 Checkout: the hold (US-BK-02). Billing address, card entry and Pay deposit arrive with T-41. #}
+{# W-13 Checkout (US-BK-02, US-BK-03). States: open, slot just taken (on W-12), hold expired, payment failed, payment being confirmed, payment received late. #}
 {% extends "layouts/customer.njk" %}
+{% from "partials/form.njk" import textareaField %}
+{% from "partials/flash.njk" import flashMessage %}
 
 {% block title %}Checkout{% endblock %}
 
 {% block content %}
 <h1>Checkout</h1>
 
-{% if hold.active %}
+{% for m in messages %}{{ flashMessage(m.message) }}{% endfor %}
+{% if notice %}<p class="field-error" role="alert">{{ notice }}</p>{% endif %}
+
+{% if hold.view == 'checkout' %}
   {# CFG-10: the countdown runs to the server's expiry minus its grace, so a reload carries on. #}
   <p role="timer" aria-live="off">
     Your slot is held for
     <strong data-countdown-seconds="{{ hold.timerSeconds }}">{{ timer }}</strong>.
   </p>
   <noscript><p>Your slot is held until {{ hold.expiresTime }}.</p></noscript>
+{% elif hold.view == 'confirming' %}
+  {# F/C-8: the gateway has not told us the outcome yet. #}
+  <p role="status">We are confirming your payment with the payment provider. Please check back in a few minutes; you will not be charged twice.</p>
+{% elif hold.view == 'late' %}
+  {# F/C-6.2: paid after the hold lapsed, or the technician became unavailable. #}
+  <p role="status">We have received your payment and are checking that your slot is still free. If it is not, your deposit will be refunded in full.</p>
+{% elif hold.view == 'failed' %}
+  {# US-BK-03 AC2, EC-38 #}
+  <p class="field-error" role="alert">Your payment did not go through, so nothing was charged and the slot has been released.</p>
+  <p><a href="/book/date?vehicleId={{ hold.vehicleId }}&amp;serviceId={{ hold.serviceId }}&amp;day={{ hold.day }}">Choose a time again</a></p>
 {% else %}
-  {# W-13 state: hold expired #}
+  {# Hold expired #}
   <p class="field-error" role="alert">Your checkout has ended and the slot has been released.</p>
   <p><a href="/book/date?vehicleId={{ hold.vehicleId }}&amp;serviceId={{ hold.serviceId }}&amp;day={{ hold.day }}">Choose a time again</a></p>
 {% endif %}
@@ -31,7 +46,16 @@
   <dt>Balance due on completion</dt><dd>{{ hold.balancePence | pence }}</dd>
 </dl>
 
-{% if hold.active %}
+{% if hold.view == 'checkout' %}
+  {# US-BK-03, BR-48: the billing address is required and saved for next time. The card is
+     entered on the payment provider's own page, never here (BR-22). #}
+  <form method="post" action="/book/hold/{{ hold.id }}/pay">
+    <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+    {{ textareaField('billingAddress', 'Billing address', values, errors) }}
+    <p>You will enter your card on our payment provider's secure page.</p>
+    <button type="submit" data-disable-on-submit>Pay {{ hold.depositPence | pence }} deposit</button>
+  </form>
+
   {# US-BK-02 AC3, BR-21: Back and Cancel both release the slot at once. #}
   <form method="post" action="/book/hold/{{ hold.id }}/cancel">
     <input type="hidden" name="_csrf" value="{{ csrfToken }}">
@@ -42,5 +66,5 @@
 {% endblock %}
 
 {% block scripts %}
-  {% if hold.active %}<script src="/static/countdown.js" defer></script>{% endif %}
+  {% if hold.view == 'checkout' %}<script src="/static/countdown.js" defer></script>{% endif %}
 {% endblock %}

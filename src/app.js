@@ -11,7 +11,9 @@ import {
   attachUser,
   developmentSignInRouter,
   promptCustomerSignIn,
+  requireCustomer,
   requireRole,
+  requireStaff,
 } from './shared/auth.js';
 import { resolvePortal, requirePortal } from './shared/portal.js';
 import { createSecurityLog } from './shared/securityLog.js';
@@ -30,6 +32,7 @@ import {
   createStaffSignInRouter,
   holdForSignInCode,
   createActivationRouter,
+  createChangePasswordRouter,
 } from './modules/identity/index.js';
 import { sendMail as defaultSendMail } from './shared/mail.js';
 // Imported from routes.js, not index.js, so importing bookings' public interface stays
@@ -42,6 +45,7 @@ export function createApp({
   db = pool,
   sessionNow = () => new Date(),
   sendMail = defaultSendMail,
+  paymentDeps, // tests only: a fake gateway ({ gateway, tokenCrypto }); the app leaves it out
 } = {}) {
   const app = express();
   const securityLog = createSecurityLog({ db });
@@ -195,6 +199,14 @@ export function createApp({
   app.use(['/forgot-password', '/reset-password'], requirePortal('APP'));
   app.use(createPasswordResetRouter({ sendMail, securityLog }));
 
+  // US-AUTH-07: any signed-in user changes their password (W-20) at /change-password on
+  // their own portal (EC-37). A signed-out customer is sent to sign in first (US-PUB-02).
+  const signedInOnThisPortal = (req, res, next) =>
+    req.portal === 'STAFF'
+      ? requireStaff(req, res, next)
+      : promptCustomerSignIn(req, res, () => requireCustomer(req, res, next));
+  app.use('/change-password', signedInOnThisPortal, createChangePasswordRouter({ securityLog }));
+
   // US-VEH-01 to 03: customer portal only (NFR-SEC-01); the router itself requires CUSTOMER
   // US-PUB-02: a signed-out visitor is sent to sign in and comes back afterwards. Put
   // promptCustomerSignIn in front of every customer-only router.
@@ -207,7 +219,7 @@ export function createApp({
     '/book',
     requirePortal('APP'),
     promptCustomerSignIn,
-    createBookingRouter({ securityLog }),
+    createBookingRouter({ securityLog, paymentDeps }),
   );
 
   // US-AUTH-04: new staff set their own password from the emailed link (W-24), staff portal only

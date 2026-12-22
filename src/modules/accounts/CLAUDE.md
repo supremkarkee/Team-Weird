@@ -17,9 +17,12 @@ credentials and sessions; vehicles owns vehicle records; bookings and payments o
 for active bookings and outstanding money. Modules communicate only through public `index.js`
 interfaces.
 
-No accounts implementation or published `index.js` contract is present on `origin/main`.
-Implemented exports: none. Proposed profile, email-change and deletion functions are pending
-agreement and must not be documented with invented signatures.
+Implemented exports (T-41, BR-48): `getBillingDetails(customerId, { db? })` returns the
+customer's name and saved billing address for checkout and invoices, and
+`saveBillingAddress(customerId, address, { db })` saves the address entered at checkout,
+inside the checkout transaction. T-48 builds the rest of the profile around them. Proposed
+profile, email-change and deletion functions are pending agreement and must not be
+documented with invented signatures.
 
 ## Rules and testing
 

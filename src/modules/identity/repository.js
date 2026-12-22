@@ -125,6 +125,15 @@ export async function recordSuccessfulSignIn(userId, db = pool) {
   );
 }
 
+/** US-AUTH-07: the stored hash, to check the current password before a change. */
+export async function findPasswordHashById(userId, db = pool) {
+  const { rows } = await db.query(
+    'SELECT password_hash AS "passwordHash" FROM app_user WHERE id = $1',
+    [userId],
+  );
+  return rows[0]?.passwordHash;
+}
+
 // NFR-SEC-07, AD-13: a staff sign-in code is valid for 10 minutes (database clock, BR-45).
 const SIGN_IN_CODE_LIFETIME = '10 minutes';
 

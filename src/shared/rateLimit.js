@@ -10,10 +10,10 @@ export const RATE_LIMITS = Object.freeze({
   // US-AUTH-08 AC3 (AD-10). Applied by T-35.2 on the reset route; T-37.2 leaves them.
   passwordResetPerIp: Object.freeze({ windowMs: 60 * 60_000, limit: 5 }),
   passwordResetPerEmail: Object.freeze({ windowMs: 60 * 60_000, limit: 3 }),
-  // NFR-SEC-05 emailed-code requests (T-37.2, agreed with the team, EC-37)
+  // NFR-SEC-05 emailed-code requests (T-37.2, agreed with the team, EC-39)
   signInCodeResendPerAccount: Object.freeze({ windowMs: 10 * 60_000, limit: 3 }),
   signInCodeResendPerIp: Object.freeze({ windowMs: 60 * 60_000, limit: 20 }),
-  // W-03 "Resend link" (T-37.2, agreed with the team, EC-37)
+  // W-03 "Resend link" (T-37.2, agreed with the team, EC-39)
   verificationResendPerEmail: Object.freeze({ windowMs: 60 * 60_000, limit: 3 }),
   verificationResendPerIp: Object.freeze({ windowMs: 60 * 60_000, limit: 5 }),
 });

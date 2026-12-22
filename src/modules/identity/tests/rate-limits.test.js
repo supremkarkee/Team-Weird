@@ -159,7 +159,7 @@ describe('T-37.2 NFR-SEC-05 rate limits on sign-in, registration and resends', (
     assert.equal(sixth.status, 429);
   });
 
-  test('EC-37: verification resend allows 3 per hour per email, whether or not it has an account', async () => {
+  test('EC-39: verification resend allows 3 per hour per email, whether or not it has an account', async () => {
     for (let i = 1; i <= 3; i += 1) {
       assert.equal((await resendVerification(NOBODY)).headers.location, '/signup/check-email');
     }
@@ -167,14 +167,14 @@ describe('T-37.2 NFR-SEC-05 rate limits on sign-in, registration and resends', (
     assert.equal((await resendVerification('t37-someone-else@test.invalid')).status, 302);
   });
 
-  test('EC-37: verification resend allows 5 per hour per IP, then 429', async () => {
+  test('EC-39: verification resend allows 5 per hour per IP, then 429', async () => {
     for (let i = 1; i <= 5; i += 1) {
       assert.equal((await resendVerification(`t37-resend-${i}@test.invalid`)).status, 302);
     }
     assert.equal((await resendVerification('t37-resend-6@test.invalid')).status, 429);
   });
 
-  test('EC-37: a staff code resend is allowed 3 times per 10 minutes per account, then 429', async () => {
+  test('EC-39: a staff code resend is allowed 3 times per 10 minutes per account, then 429', async () => {
     const agent = await waitingForCode(STAFF_ACCOUNTS[0]);
     for (let i = 1; i <= 3; i += 1) assert.equal((await resendCode(agent)).status, 200);
     assert.equal((await resendCode(agent)).status, 429);

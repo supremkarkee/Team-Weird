@@ -40,3 +40,21 @@
     {% endif %}
   </div>
 {% endmacro %}
+
+{# A multi-line text field, laid out like textField (used by W-13's billing address). #}
+{% macro textareaField(name, label, values, errors) %}
+  {% set fieldId = "field-" + name %}
+  {% set error = errors[name] | default('') %}
+  <div class="form-field">
+    <label for="{{ fieldId }}">{{ label }}</label>
+    <textarea
+      id="{{ fieldId }}"
+      name="{{ name }}"
+      rows="3"
+      {% if error %}aria-invalid="true" aria-describedby="{{ fieldId }}-error"{% endif %}
+    >{{ values[name] | default('') }}</textarea>
+    {% if error %}
+      <p id="{{ fieldId }}-error" class="field-error">{{ error }}</p>
+    {% endif %}
+  </div>
+{% endmacro %}

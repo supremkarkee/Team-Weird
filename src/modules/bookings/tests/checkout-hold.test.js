@@ -50,6 +50,8 @@ const TABLES = [
   'customer_profile',
   'vehicle',
   'booking',
+  'payment_transaction',
+  'invoice',
   'session',
   'security_event',
   'audit_event',

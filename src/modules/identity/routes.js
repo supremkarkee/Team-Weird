@@ -23,7 +23,7 @@ export function createRegistrationRouter({ sendMail = defaultSendMail, securityL
   if (!securityLog || typeof securityLog.record !== 'function') {
     throw new TypeError('The registration router needs the security logger');
   }
-  // NFR-SEC-05, AD-10 (registration) and EC-37 (verification resend)
+  // NFR-SEC-05, AD-10 (registration) and EC-39 (verification resend)
   const { registrationPerIp, verificationResendPerIp, verificationResendPerEmail } =
     createRateLimiters({ securityLog });
   const router = Router();

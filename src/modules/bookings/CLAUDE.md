@@ -50,6 +50,20 @@ late payments (T-42, T-94) rather than writing new ones. Hold timings are
 `config.checkout` (CFG-09, CFG-10). These are internal, not exported from `index.js`.
 Tests that need several real connections use `tests/helpers/own-schema.js`.
 
+T-41 adds paying the deposit (US-BK-03, F/C-1) on W-13 and the confirmed page (W-14):
+`service.payDeposit`, `completeDeposit` and `getHold`, with routes
+`POST /book/hold/:id/pay` and `GET /book/hold/:id/return`. Pay runs one transaction
+(hold still valid, BR-48 billing address saved through accounts, `payments.startDeposit`),
+then opens the gateway card page outside it (BR-18). The return is a GET because the
+gateway redirects the browser there (EC-37); it changes state only after
+`payments.readDepositReturn` has checked the signature and asked the gateway. A success
+takes the day lock, re-checks the hold and the technician, then confirms (TR-02) and issues
+the invoice. A cancel or expiry on the card page counts as a decline (EC-38, TR-03). A
+success after the hold lapsed, or with the technician no longer free, keeps the payment and
+leaves the booking PENDING_PAYMENT for T-42 (F/C-6.2). While the deposit is PENDING or
+SUCCEEDED, Cancel on W-13 is refused (409). `getHold` returns a `view` for each of these
+cases. Tests pass `paymentDeps` to `createApp` for a fake gateway.
+
 ## Rules and testing
 
 Availability responses contain only permitted dates/times. Booking validation, allocation and

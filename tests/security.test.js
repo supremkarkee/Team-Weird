@@ -257,8 +257,8 @@ test('T-10 Done when: a valid event is written, an unknown type and a bad portal
   assert.equal(calls.length, 1);
 });
 
-// T-37.2: the limits agreed for emailed-code and verification resends (EC-37)
-test('EC-37: the new resend limits have the agreed values', () => {
+// T-37.2: the limits agreed for emailed-code and verification resends (EC-39)
+test('EC-39: the new resend limits have the agreed values', () => {
   assert.deepEqual(RATE_LIMITS.signInCodeResendPerAccount, { windowMs: 10 * 60_000, limit: 3 });
   assert.deepEqual(RATE_LIMITS.signInCodeResendPerIp, { windowMs: 60 * 60_000, limit: 20 });
   assert.deepEqual(RATE_LIMITS.verificationResendPerEmail, { windowMs: 60 * 60_000, limit: 3 });
@@ -279,7 +279,7 @@ function createCodeStepApp(limiters) {
   return app;
 }
 
-test('EC-37: code resends are counted per waiting account, not per IP', async () => {
+test('EC-39: code resends are counted per waiting account, not per IP', async () => {
   const { signInCodeResendPerAccount } = createRateLimiters({ securityLog: fakeSecurityLog() });
   const app = createCodeStepApp([signInCodeResendPerAccount]);
 
@@ -291,7 +291,7 @@ test('EC-37: code resends are counted per waiting account, not per IP', async ()
   await request(app).post('/').set('x-waiting', 'account-b').expect(200);
 });
 
-test('EC-37: code resends allow twenty per IP per hour across accounts', async () => {
+test('EC-39: code resends allow twenty per IP per hour across accounts', async () => {
   const { signInCodeResendPerIp } = createRateLimiters({ securityLog: fakeSecurityLog() });
   const app = createCodeStepApp([signInCodeResendPerIp]);
 
@@ -301,7 +301,7 @@ test('EC-37: code resends allow twenty per IP per hour across accounts', async (
   await request(app).post('/').set('x-waiting', 'account-new').expect(429);
 });
 
-test('EC-37: verification resends count the trimmed, lower-cased email', async () => {
+test('EC-39: verification resends count the trimmed, lower-cased email', async () => {
   const { verificationResendPerEmail } = createRateLimiters({ securityLog: fakeSecurityLog() });
   const app = createLimitApp(verificationResendPerEmail);
 
@@ -310,7 +310,7 @@ test('EC-37: verification resends count the trimmed, lower-cased email', async (
   await request(app).post('/').type('form').send({ email: 'b@example.test' }).expect(200);
 });
 
-test('EC-37: verification resends allow five per IP per hour', async () => {
+test('EC-39: verification resends allow five per IP per hour', async () => {
   const { verificationResendPerIp } = createRateLimiters({ securityLog: fakeSecurityLog() });
   const app = createLimitApp(verificationResendPerIp);
 
