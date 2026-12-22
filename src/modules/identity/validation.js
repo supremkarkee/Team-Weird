@@ -19,6 +19,7 @@ const email = z
   );
 
 // AD-01: at least 12 characters and not a common password. Not trimmed.
+// Shared by registration (US-AUTH-01), staff activation (US-AUTH-04) and password reset (US-AUTH-08).
 const newPassword = z
   .string({ message: 'Enter a password' })
   .min(12, 'Your password must be at least 12 characters')
@@ -62,6 +63,10 @@ export const signInCodeSchema = z.object({
     .transform((value) => value.replace(/\s+/g, ''))
     .pipe(z.string().regex(/^\d{6}$/, 'Enter the 6-digit code from the email')),
 });
+
+// US-AUTH-08: W-05 asks only for the email; W-06 only for the new password.
+export const forgotPasswordSchema = z.object({ email });
+export const resetPasswordSchema = z.object({ password: newPassword });
 
 /** True if the value is shaped like a verification token from our emails. */
 export function isToken(value) {
