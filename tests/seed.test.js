@@ -4,9 +4,12 @@ import { AUTH_FIXTURES } from '../src/shared/auth-fixtures.js';
 import {
   assertSeedEnvironment,
   GARAGE_CONFIGURATION,
+  SEED_CUSTOMERS,
   SEED_SERVICES,
+  SEED_STAFF,
   SEED_VEHICLES,
   seedDatabase,
+  seedSignInPassword,
 } from '../seeds/seed.js';
 
 function fakeDatabase({ failAt } = {}) {
@@ -173,6 +176,43 @@ describe('seed safety', () => {
         assert.ok(text.includes('$'));
         return secrets.every((secret) => !text.includes(secret) && !values.includes(secret));
       }),
+    );
+  });
+
+  // T-38.2: seeded accounts sign in with SEED_USER_PASSWORD from .env (never committed).
+  test('T-38.2: SEED_USER_PASSWORD becomes the password of every seeded account', async () => {
+    const CHOSEN = 'Fixture-sign-in-2026';
+    const hashed = [];
+    const result = await runSeed({
+      environment: { ...developmentEnvironment, SEED_USER_PASSWORD: CHOSEN },
+      passwordHasher: async (value) => {
+        hashed.push(value);
+        return `argon2id:${hashed.length}`;
+      },
+    });
+    const accounts = SEED_CUSTOMERS.length + SEED_STAFF.length;
+    assert.equal(hashed.filter((value) => value === CHOSEN).length, accounts);
+    // The super admin's recovery code stays random (break-glass is T-73.4).
+    assert.equal(hashed.length, accounts + 1);
+    assert.equal(result.signInReady, true);
+  });
+
+  test('T-38.2: without SEED_USER_PASSWORD the seeded passwords stay random', async () => {
+    const result = await runSeed();
+    assert.equal(result.signInReady, false);
+    assert.equal(seedSignInPassword({}), undefined);
+    assert.equal(seedSignInPassword({ SEED_USER_PASSWORD: '' }), undefined);
+  });
+
+  test('T-38.2: a SEED_USER_PASSWORD under 12 characters is refused', async () => {
+    const SHORT = 'too-short';
+    assert.throws(
+      () => seedSignInPassword({ SEED_USER_PASSWORD: SHORT }),
+      /at least 12 characters/,
+    );
+    await assert.rejects(
+      runSeed({ environment: { ...developmentEnvironment, SEED_USER_PASSWORD: SHORT } }),
+      /at least 12 characters/,
     );
   });
 

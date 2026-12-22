@@ -1,22 +1,22 @@
 // US-VEH-01 to 03 (Application user stories) against ERD 2, through the real app
-// and the real database (DATABASE_URL), signed in with the development stub.
+// and the real database (DATABASE_URL), signed in with tests/helpers/sign-in-as.js.
 // Every vehicle these tests create has a plate starting T14, and is deleted afterwards.
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import request from 'supertest';
+import { signInAs } from '../../../../tests/helpers/sign-in-as.js';
 
 process.env.APP_BASE_URL = 'http://app.localhost';
 process.env.STAFF_BASE_URL = 'http://staff.localhost';
 process.env.SESSION_SECRET ??= 'test-only-session-value';
 process.env.NODE_ENV = 'development';
-process.env.DEV_SIGN_IN_ENABLED = 'true';
 
 const { createApp } = await import('../../../app.js');
 const { query, closePool } = await import('../../../shared/db.js');
 const { AUTH_FIXTURES } = await import('../../../shared/auth-fixtures.js');
 
 const APP = 'app.localhost';
-const ME = AUTH_FIXTURES.CUSTOMER.id; // the customer the development stub signs in as
+const ME = AUTH_FIXTURES.CUSTOMER.id; // the customer signInAs signs in as
 const OTHER = '00000000-0000-4000-8000-0000000000b2'; // a second, test-only customer
 const VALID = {
   registrationNumber: 'T14 AA1',
@@ -147,15 +147,7 @@ function csrfFrom(html) {
 }
 
 async function signedInCustomer(app) {
-  const agent = request.agent(app);
-  const form = await agent.get('/__dev/sign-in').set('Host', APP).expect(200);
-  await agent
-    .post('/__dev/sign-in')
-    .set('Host', APP)
-    .type('form')
-    .send({ _csrf: csrfFrom(form.text), role: 'CUSTOMER' })
-    .expect(302);
-  return agent;
+  return signInAs(request.agent(app), AUTH_FIXTURES.CUSTOMER);
 }
 
 async function csrfToken(agent) {
