@@ -1,0 +1,54 @@
+{# W-23 Emailed sign-in code, US-AUTH-03 #}
+{% extends "layouts/staff.njk" %}
+
+{% block title %}Enter your sign-in code{% endblock %}
+
+{% block content %}
+{% from "partials/errors.njk" import errorSummary %}
+
+<h1>Enter your sign-in code</h1>
+
+{% if resent %}
+  <p role="status">We have sent you a new code. The old one no longer works.</p>
+{% endif %}
+
+{% if failure %}
+  {# W-23 states: wrong or expired code #}
+  <p class="field-error" role="alert">{{ failure }}</p>
+{% endif %}
+
+{{ errorSummary(errors) }}
+
+<p>We have emailed a 6-digit code to the address on your account. The code expires in 10 minutes.</p>
+
+<form method="post" action="/login/code" novalidate>
+  <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+  {% set codeError = errors.code | default('') %}
+  <div class="form-field">
+    <label for="field-code">6-digit code</label>
+    <input
+      type="text"
+      id="field-code"
+      name="code"
+      inputmode="numeric"
+      autocomplete="one-time-code"
+      maxlength="7"
+      {% if codeError %}aria-invalid="true" aria-describedby="field-code-error"{% endif %}
+    >
+    {% if codeError %}
+      <p id="field-code-error" class="field-error">{{ codeError }}</p>
+    {% endif %}
+  </div>
+  <button type="submit" data-disable-on-submit>Sign in</button>
+</form>
+
+<form method="post" action="/login/code/resend">
+  <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+  <button type="submit" data-disable-on-submit>Resend code</button>
+</form>
+
+<form method="post" action="/logout">
+  <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+  <button type="submit">Cancel and start again</button>
+</form>
+{% endblock %}

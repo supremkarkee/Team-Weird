@@ -1,7 +1,11 @@
-﻿{# W-22 Staff sign in (placeholder) #}
+﻿{# Staff portal home (placeholder until each role's start page, W-25) #}
 {% extends "layouts/staff.njk" %}
 {% block title %}Staff portal{% endblock %}
 {% block content %}
 <h1>Staff portal</h1>
-<p>Skeleton is running on the staff portal. Staff sign-in arrives in Sprint 2 (US-AUTH-03).</p>
+{% if signedIn %}
+<p>You are signed in. Your role's pages arrive in later sprints.</p>
+{% else %}
+<p><a href="/login">Sign in</a> with your staff email, password and the emailed code.</p>
+{% endif %}
 {% endblock %}
