@@ -6,7 +6,7 @@
 import { Router } from 'express';
 
 import { requireRole } from '../../shared/auth.js';
-import { ForbiddenError, ValidationError } from '../../shared/errors.js';
+import { ConflictError, ForbiddenError, ValidationError } from '../../shared/errors.js';
 import { consumeFlash, setFlash } from '../../shared/flash.js';
 import { createRateLimiters } from '../../shared/rateLimit.js';
 import { validate } from '../../shared/validate.js';
@@ -18,15 +18,26 @@ import { calendar } from './availability.js';
 import {
   abandonHold,
   CheckoutRefusedError,
+  completeDeposit,
   getAvailability,
   getHold,
+  HoldLapsedError,
+  payDeposit,
   startCheckout,
 } from './service.js';
-import { dateStepSchema, holdIdSchema, holdSchema, serviceStepSchema } from './validation.js';
+import {
+  dateStepSchema,
+  holdIdSchema,
+  holdSchema,
+  paymentReturnSchema,
+  paySchema,
+  serviceStepSchema,
+} from './validation.js';
 
 const SERVICE_STEP = 'bookings/views/service-step.njk';
 const DATE_STEP = 'bookings/views/date-step.njk';
 const HOLD_STEP = 'bookings/views/hold.njk';
+const CONFIRMED = 'bookings/views/confirmed.njk';
 
 // US-BK-02: why checkout did not start, shown on W-12 (W-13 refused states).
 const REFUSED = {
@@ -36,6 +47,8 @@ const REFUSED = {
   vehicle_clash: 'This vehicle already has a booking at that time.',
 };
 const SLOT_TAKEN = 'Sorry, that slot was just taken. Choose another time.';
+const GATEWAY_DOWN =
+  'We could not reach the payment provider, and nothing was charged. Please try again.';
 
 const longDate = new Intl.DateTimeFormat('en-GB', {
   weekday: 'long',
@@ -44,18 +57,30 @@ const longDate = new Intl.DateTimeFormat('en-GB', {
   year: 'numeric',
   timeZone: 'UTC', // already a garage-local calendar date
 });
+// W-14: the free-cancellation deadline, in UK time (CFG-01).
+const dateTime = new Intl.DateTimeFormat('en-GB', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'Europe/London',
+});
 
 /**
- * @param {{ securityLog: { record: Function } }} deps
+ * @param {{ securityLog: { record: Function }, paymentDeps?: object }} deps paymentDeps
+ *   ({ gateway, tokenCrypto }) is for tests only; the app leaves it out
  * @returns {import('express').Router}
  */
-export function createBookingRouter({ securityLog }) {
+export function createBookingRouter({ securityLog, paymentDeps }) {
   const router = Router();
   router.use(requireRole('CUSTOMER')); // CONTRIBUTING 7.1: every route declares who may use it
 
   // AD-10: availability is limited to 60 requests per minute per signed-in user,
   // and starting checkout to 10 per hour per customer.
-  const { availabilityPerUser, checkoutStartPerCustomer } = createRateLimiters({ securityLog });
+  // T-41: paying is limited to 5 attempts per 10 minutes per customer (AD-10).
+  const { availabilityPerUser, checkoutStartPerCustomer, failedPaymentPerCustomer } =
+    createRateLimiters({ securityLog });
 
   /** The customer's own, non-archived vehicles (US-VEH-02 AC1), and the chosen one. */
   async function ownVehicle(req, vehicleId) {
@@ -165,16 +190,73 @@ export function createBookingRouter({ securityLog }) {
     }
   });
 
-  // W-13 Checkout (the hold part; T-41 adds the billing address, card and Pay).
+  // W-13 Checkout, or W-14 once confirmed. Every state is read from the database, so a
+  // reload or the browser's Back button shows where the booking really is.
   router.get('/hold/:id', async (req, res) => {
     const { id } = validateHoldId(req.params);
-    const hold = await getHold(req.user, id);
     res.set('Cache-Control', 'no-store'); // Back must never show a stale countdown
-    res.render(HOLD_STEP, {
+    return renderHold(req, res, id);
+  });
+
+  async function renderHold(req, res, id, { status = 200, errors, values, notice } = {}) {
+    const hold = await getHold(req.user, id);
+    const page = {
       hold,
       dateLabel: longDate.format(new Date(`${hold.day}T00:00:00Z`)),
+      messages: consumeFlash(req),
+    };
+    if (hold.view === 'confirmed') {
+      return res.status(status).render(CONFIRMED, {
+        ...page,
+        cancelUntilLabel: dateTime.format(hold.cancelUntil),
+      });
+    }
+    return res.status(status).render(HOLD_STEP, {
+      ...page,
       timer: formatTimer(hold.timerSeconds),
+      values: values ?? { billingAddress: hold.billingAddress },
+      errors,
+      notice,
     });
+  }
+
+  // US-BK-03, F/C-1 steps 1 and 2: Pay deposit. The browser goes to the gateway's card page.
+  router.post('/hold/:id/pay', failedPaymentPerCustomer, async (req, res) => {
+    const { id } = validateHoldId(req.params);
+    let input;
+    try {
+      input = validate(paySchema, req.body); // BR-13: no amount is accepted
+    } catch (err) {
+      if (!(err instanceof ValidationError)) throw err;
+      return renderHold(req, res, id, { status: 400, errors: err.fields, values: req.body });
+    }
+    try {
+      const { url } = await payDeposit(req.user, id, input, { requestId: req.id, paymentDeps });
+      return res.redirect(303, url);
+    } catch (err) {
+      if (err instanceof HoldLapsedError || err instanceof ConflictError) {
+        return res.redirect(303, `/book/hold/${id}`); // the page shows where it stands
+      }
+      if (err?.name === 'GatewayError') {
+        // Nothing was charged; pressing Pay again reuses the same deposit and card page.
+        return renderHold(req, res, id, { status: 503, values: input, notice: GATEWAY_DOWN });
+      }
+      throw err;
+    }
+  });
+
+  // F/C-1 step 3: back from the card page (EC-37: a GET, checked with the gateway first).
+  router.get('/hold/:id/return', async (req, res) => {
+    const { id } = validateHoldId(req.params);
+    let query;
+    try {
+      query = validate(paymentReturnSchema, req.query);
+    } catch (err) {
+      if (err instanceof ValidationError) throw new ForbiddenError('bad_payment_return');
+      throw err;
+    }
+    await completeDeposit(req.user, id, query, { requestId: req.id, paymentDeps });
+    return res.redirect(303, `/book/hold/${id}`); // Post/Redirect/Get: a reload changes nothing
   });
 
   // US-BK-02 AC3, BR-21: Cancel or Back releases the slot at once.

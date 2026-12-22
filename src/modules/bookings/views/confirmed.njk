@@ -1,0 +1,21 @@
+{# W-14 Booking confirmed (US-BK-03 AC1). The deposit invoice page itself comes with T-55. #}
+{% extends "layouts/customer.njk" %}
+
+{% block title %}Booking confirmed{% endblock %}
+
+{% block content %}
+<h1>Your booking is confirmed</h1>
+
+<dl>
+  <dt>Vehicle</dt><dd>{{ hold.registration }}</dd>
+  <dt>Service</dt><dd>{{ hold.serviceName }}</dd>
+  <dt>Date</dt><dd>{{ dateLabel }}</dd>
+  <dt>Time</dt><dd>{{ hold.startTime }}</dd>
+  <dt>Deposit paid</dt><dd>{{ hold.depositPence | pence }}</dd>
+  <dt>Balance due on completion</dt><dd>{{ hold.balancePence | pence }}</dd>
+  <dt>Deposit invoice</dt><dd>{{ hold.deposit.invoiceNumber }}</dd>
+</dl>
+
+{# CFG-12, BR-23: free cancellation runs for two hours from confirmation. #}
+<p>You can cancel free of charge until {{ cancelUntilLabel }}.</p>
+{% endblock %}

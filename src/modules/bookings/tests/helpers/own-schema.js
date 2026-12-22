@@ -9,9 +9,10 @@ import pg from 'pg';
  * Call before importing shared/db.js.
  * @param {string} prefix lower-case letters, digits and _, e.g. 't40_alloc'
  * @param {string[]} tables public tables to copy; service_type is handled separately
+ * @param {{ sequences?: string[] }} [options] sequences to create fresh in the schema
  * @returns {Promise<{ schema: string, drop: () => Promise<void> }>}
  */
-export async function createOwnSchema(prefix, tables) {
+export async function createOwnSchema(prefix, tables, { sequences = [] } = {}) {
   assert.match(prefix, /^[a-z][a-z0-9_]*$/);
   const url = new URL(process.env.DATABASE_URL);
   assert.equal(url.pathname, '/garage_test', 'Run against garage_test only');
@@ -28,6 +29,10 @@ export async function createOwnSchema(prefix, tables) {
     CREATE TABLE ${schema}.service_type (LIKE public.service_type INCLUDING DEFAULTS INCLUDING CONSTRAINTS);
     ALTER TABLE ${schema}.service_type ADD PRIMARY KEY (id);
   `);
+
+  for (const sequence of sequences) {
+    await admin.query(`CREATE SEQUENCE ${schema}.${sequence}`);
+  }
 
   url.searchParams.set('options', `-c search_path=${schema}`);
   process.env.DATABASE_URL = url.toString();

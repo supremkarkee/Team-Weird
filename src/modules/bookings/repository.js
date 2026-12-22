@@ -246,6 +246,7 @@ export async function findCustomerHold(bookingId, customerId, timeZone, db) {
             to_char(b.day, 'YYYY-MM-DD') AS day,
             to_char(b.start_at AT TIME ZONE $3, 'HH24:MI') AS start_time,
             to_char(b.expires_at AT TIME ZONE $3, 'HH24:MI:SS') AS expires_time,
+            b.confirmed_at,
             CASE WHEN b.status = 'PENDING_PAYMENT'
                  THEN greatest(0, floor(extract(epoch FROM b.expires_at - now())))::int END
               AS seconds_left
@@ -269,6 +270,7 @@ export async function findCustomerHold(bookingId, customerId, timeZone, db) {
       startTime: r.start_time,
       expiresTime: r.expires_time,
       secondsLeft: r.seconds_left,
+      confirmedAt: r.confirmed_at,
     }
   );
 }
@@ -394,4 +396,55 @@ export async function flagBooking(bookingId, technicianId, db) {
     [bookingId, technicianId],
   );
   return toSummary(rows[0]);
+}
+
+// ---------------------------------------------------------------------------
+// T-41: paying the deposit (US-BK-03, F/C-1). Callers pass the transaction client.
+
+/**
+ * The customer's booking under a row lock, with what paying needs. `holdValid` is BR-15 by
+ * the database clock: still PENDING_PAYMENT and not past expires_at. Undefined if the
+ * booking is not this customer's.
+ */
+export async function bookingForPayment(bookingId, customerId, db) {
+  const { rows } = await db.query(
+    `SELECT b.id, b.status, b.deposit_pence, to_char(b.day, 'YYYY-MM-DD') AS day,
+            b.start_at, b.end_at, b.bay_number, b.technician_id, b.service_name_snapshot,
+            b.registration_snapshot,
+            (b.status = 'PENDING_PAYMENT' AND b.expires_at > now()) AS hold_valid
+     FROM booking b WHERE b.id = $1 AND b.customer_id = $2
+     FOR UPDATE`,
+    [bookingId, customerId],
+  );
+  const r = rows[0];
+  return (
+    r && {
+      id: r.id,
+      status: r.status,
+      depositPence: r.deposit_pence,
+      day: r.day,
+      startAt: r.start_at,
+      endAt: r.end_at,
+      bayNumber: r.bay_number,
+      technicianId: r.technician_id,
+      serviceName: r.service_name_snapshot,
+      registration: r.registration_snapshot,
+      holdValid: r.hold_valid,
+    }
+  );
+}
+
+/**
+ * TR-02: the hold becomes CONFIRMED with the deposit paid. Guarded on PENDING_PAYMENT.
+ * expires_at is cleared (booking_expires_at_ck); confirmed_at starts the CFG-12 window.
+ */
+export async function confirmHold(bookingId, db) {
+  const { rowCount } = await db.query(
+    `UPDATE booking
+     SET status = 'CONFIRMED', confirmed_at = now(), expires_at = NULL,
+         balance_status = 'DEPOSIT_PAID', updated_at = now()
+     WHERE id = $1 AND status = 'PENDING_PAYMENT'`,
+    [bookingId],
+  );
+  return rowCount === 1;
 }
