@@ -4,7 +4,6 @@
 services:
   app:
     environment:
-      DEV_SIGN_IN_DOCKER: 'true'
       SMTP_HOST: mail
       SMTP_PORT: '1025'
       MAIL_FROM: 'Garage <no-reply@garage.localhost>'

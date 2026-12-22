@@ -1,10 +1,11 @@
-// T-39, US-BK-02: the checkout hold (W-13) through the real app, signed in with the
-// development stub. As in booking-steps.test.js, every table is an empty temporary copy
+// T-39, US-BK-02: the checkout hold (W-13) through the real app, signed in with
+// tests/helpers/sign-in-as.js. As in booking-steps.test.js, every table is an empty temporary copy
 // (search_path=pg_temp), so each test sees exactly the garage it sets up.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import request from 'supertest';
+import { signInAs } from '../../../../tests/helpers/sign-in-as.js';
 
 const url = new URL(process.env.DATABASE_URL);
 assert.equal(url.pathname, '/garage_test', 'Run against garage_test only');
@@ -15,7 +16,6 @@ process.env.APP_BASE_URL = 'http://app.localhost';
 process.env.STAFF_BASE_URL = 'http://staff.localhost';
 process.env.SESSION_SECRET ??= 'test-only-session-value';
 process.env.NODE_ENV = 'development';
-process.env.DEV_SIGN_IN_ENABLED = 'true';
 delete process.env.HOLD_SERVER_SECONDS; // the CFG-09 and CFG-10 defaults: 330 and 300
 delete process.env.HOLD_TIMER_SECONDS;
 
@@ -120,13 +120,7 @@ function csrfFrom(html) {
 
 async function signedIn(app = createApp()) {
   const agent = request.agent(app);
-  const form = await agent.get('/__dev/sign-in').set('Host', HOST).expect(200);
-  await agent
-    .post('/__dev/sign-in')
-    .set('Host', HOST)
-    .type('form')
-    .send({ _csrf: csrfFrom(form.text), role: 'CUSTOMER' })
-    .expect(302);
+  await signInAs(agent, AUTH_FIXTURES.CUSTOMER);
   const me = {
     get: (path) => agent.get(path).set('Host', HOST),
     post: (path, body) => agent.post(path).set('Host', HOST).type('form').send(body),

@@ -6,13 +6,13 @@ import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import { promisify } from 'node:util';
 import request from 'supertest';
+import { signInAs } from '../../../../tests/helpers/sign-in-as.js';
 import { getSettings } from '../service.js';
 
 process.env.APP_BASE_URL = 'http://app.localhost';
 process.env.STAFF_BASE_URL = 'http://staff.localhost';
 process.env.SESSION_SECRET ??= 'test-only-session-value';
 process.env.NODE_ENV = 'development';
-process.env.DEV_SIGN_IN_ENABLED = 'true';
 
 const { createApp } = await import('../../../app.js');
 const { query, closePool } = await import('../../../shared/db.js');
@@ -63,29 +63,10 @@ after(async () => {
   await closePool();
 });
 
-// Extract the CSRF token from the development sign-in form.
-function csrfFrom(html) {
-  return html.match(/name="_csrf" value="([^"]+)"/)?.[1];
-}
-
-// Sign in using the existing development authentication mechanism.
-async function signedInAs(role, host) {
-  const agent = request.agent(app);
-
-  const form = await agent.get('/__dev/sign-in').set('Host', host).expect(200);
-
-  const csrfToken = csrfFrom(form.text);
-
-  assert.ok(csrfToken, 'Expected a CSRF token on the sign-in form');
-
-  await agent
-    .post('/__dev/sign-in')
-    .set('Host', host)
-    .type('form')
-    .send({ _csrf: csrfToken, role })
-    .expect(302);
-
-  return agent;
+// Sign in as a fictional identity (tests/helpers/sign-in-as.js). The portal follows
+// from the role; callers still pass the host to show which portal each test is on.
+async function signedInAs(role) {
+  return signInAs(request.agent(app), AUTH_FIXTURES[role]);
 }
 
 // T-23.1: Garage settings access-control and rendering test suite.

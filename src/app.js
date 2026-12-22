@@ -9,7 +9,6 @@ import { csrfSync } from 'csrf-sync';
 import { config } from './config/index.js';
 import {
   attachUser,
-  developmentSignInRouter,
   promptCustomerSignIn,
   requireCustomer,
   requireRole,
@@ -177,10 +176,6 @@ export function createApp({
       },
     });
   });
-
-  // Temporary, explicitly enabled local-development sign-in stub for the
-  // walking skeleton. It is protected by the CSRF middleware above.
-  app.use('/__dev/sign-in', developmentSignInRouter);
 
   // US-AUTH-01: public registration and email verification (W-02, W-03), customer portal only
   app.use(['/signup', '/verify-email'], requirePortal('APP'));

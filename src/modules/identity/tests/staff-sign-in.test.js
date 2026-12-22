@@ -354,7 +354,7 @@ describe('US-AUTH-03 staff sign-in with an emailed code', () => {
   test('US-AUTH-03 AC5 [Sec], MS-APP-12: before the code, every other staff page goes to the code page', async () => {
     const agent = request.agent(app);
     await passwordStep(agent, ACCOUNTS.admin);
-    for (const path of ['/', '/settings', '/login', '/vehicles', '/__dev/sign-in']) {
+    for (const path of ['/', '/settings', '/login', '/vehicles', '/change-password']) {
       const res = await agent.get(path).set('Host', STAFF);
       assert.equal(res.status, 302, path);
       assert.equal(res.headers.location, '/login/code', path);

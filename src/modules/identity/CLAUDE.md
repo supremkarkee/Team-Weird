@@ -19,8 +19,8 @@ Implemented on PR #43 (authentication guards):
 
 - `attachUser(req, res, next)` attaches a validated session identity.
 - `requireRole(...roles)`, `requireCustomer` and `requireStaff` enforce role and portal access.
-- `isDevelopmentSignInEnabled(req)` checks explicit development enablement and loopback access.
-- `developmentSignInRouter` is the temporary local development sign-in router.
+- The temporary development sign-in stub from PR #43 was removed in T-38.2. Tests sign in with
+  `signInAs` from `tests/helpers/sign-in-as.js`.
 
 Implemented on T-28.1 (registration and email verification):
 

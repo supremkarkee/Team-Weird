@@ -1,11 +1,12 @@
 // T-25, US-BK-01: booking steps 1 and 2 (W-11, W-12) through the real app, signed in
-// with the development stub. Every table the steps read is an empty temporary copy
+// with tests/helpers/sign-in-as.js. Every table the steps read is an empty temporary copy
 // (search_path=pg_temp), so the garage, bays, technicians and bookings are exactly
 // what each test sets up. Nothing reaches the real tables.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import request from 'supertest';
+import { signInAs } from '../../../../tests/helpers/sign-in-as.js';
 
 const url = new URL(process.env.DATABASE_URL);
 assert.equal(url.pathname, '/garage_test', 'Run against garage_test only');
@@ -16,7 +17,6 @@ process.env.APP_BASE_URL = 'http://app.localhost';
 process.env.STAFF_BASE_URL = 'http://staff.localhost';
 process.env.SESSION_SECRET ??= 'test-only-session-value';
 process.env.NODE_ENV = 'development';
-process.env.DEV_SIGN_IN_ENABLED = 'true';
 
 const { pool } = await import('../../../shared/db.js');
 const { createApp } = await import('../../../app.js');
@@ -106,19 +106,9 @@ beforeEach(async () => {
   );
 });
 
-function csrfFrom(html) {
-  return html.match(/name="_csrf" value="([^"]+)"/)?.[1];
-}
-
 async function signedIn(app = createApp()) {
   const agent = request.agent(app);
-  const form = await agent.get('/__dev/sign-in').set('Host', HOST).expect(200);
-  await agent
-    .post('/__dev/sign-in')
-    .set('Host', HOST)
-    .type('form')
-    .send({ _csrf: csrfFrom(form.text), role: 'CUSTOMER' })
-    .expect(302);
+  await signInAs(agent, AUTH_FIXTURES.CUSTOMER);
   return {
     get: (path) => agent.get(path).set('Host', HOST),
   };

@@ -1,6 +1,6 @@
 /**
- * Shared development fixture identities for the authentication stub and seed
- * scripts. This module has no environment checks and does not enable auth.
+ * Shared fictional identities with fixed IDs for the seed script and tests.
+ * This module has no environment checks and does not enable auth.
  */
 export const AUTH_FIXTURES = Object.freeze({
   CUSTOMER: Object.freeze({

@@ -101,7 +101,14 @@ export class CheckoutRefusedError extends ConflictError {
  * ValidationError if the date is outside the window, not an operating day, closed,
  * or the time is not one of the service's start times.
  */
-async function chosenSlot(settings, service, day, time) {
+/**
+ * BR-01, BR-02: the bookable slot at `day` and `time` for a service of this duration:
+ * an operating day, not closed, inside the horizon (CFG-07), at a valid start time.
+ * Shared with T-94's reschedule.
+ * @param {{ durationMinutes: number }} service
+ * @throws {ValidationError} not a bookable slot (400)
+ */
+export async function chosenSlot(settings, service, day, time) {
   const { fromDay, toDay } = await repo.bookingWindow(settings);
   const notAvailable = new ValidationError({ time: 'That time is not available. Choose another.' });
   if (day < fromDay || day > toDay) throw notAvailable;

@@ -1,22 +1,22 @@
 // US-VEH-01 to 03 (Application user stories) against ERD 2, through the real app
-// and the real database (DATABASE_URL), signed in with the development stub.
+// and the real database (DATABASE_URL), signed in with tests/helpers/sign-in-as.js.
 // Every vehicle these tests create has a plate starting T14, and is deleted afterwards.
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import request from 'supertest';
+import { signInAs } from '../../../../tests/helpers/sign-in-as.js';
 
 process.env.APP_BASE_URL = 'http://app.localhost';
 process.env.STAFF_BASE_URL = 'http://staff.localhost';
 process.env.SESSION_SECRET ??= 'test-only-session-value';
 process.env.NODE_ENV = 'development';
-process.env.DEV_SIGN_IN_ENABLED = 'true';
 
 const { createApp } = await import('../../../app.js');
 const { query, closePool } = await import('../../../shared/db.js');
 const { AUTH_FIXTURES } = await import('../../../shared/auth-fixtures.js');
 
 const APP = 'app.localhost';
-const ME = AUTH_FIXTURES.CUSTOMER.id; // the customer the development stub signs in as
+const ME = AUTH_FIXTURES.CUSTOMER.id; // the customer signInAs signs in as
 const OTHER = '00000000-0000-4000-8000-0000000000b2'; // a second, test-only customer
 const VALID = {
   registrationNumber: 'T14 AA1',
@@ -39,10 +39,79 @@ async function ensureCustomer(id, email, fullName) {
   );
 }
 
-function removeTestVehicles() {
-  return query(
+async function removeTestVehicles() {
+  // Bookings first: they point at the vehicle (US-VEH-03 AC1 makes them).
+  await query(`DELETE FROM booking WHERE customer_id = $1 AND registration_snapshot LIKE 'T14%'`, [
+    ME,
+  ]);
+  await query(
     `DELETE FROM vehicle WHERE owner_id IN ($1, $2) AND registration_number LIKE 'T14%'`,
     [ME, OTHER],
+  );
+}
+
+// US-VEH-03 AC1 needs a real booking, so a bay, a service, a technician and a date of
+// its own, all far from anything another test file uses. Removed in after().
+const BOOKING_BAY = 14001;
+const BOOKING_DAY = '2099-03-02';
+const TECHNICIAN = '00000000-0000-4000-8000-0000000014f1';
+const SERVICE = '11111111-1111-4111-8111-1111111114a1';
+
+async function ensureBookingGarage() {
+  await query('INSERT INTO bay (bay_number) VALUES ($1) ON CONFLICT DO NOTHING', [BOOKING_BAY]);
+  await query('INSERT INTO calendar_day (day) VALUES ($1) ON CONFLICT DO NOTHING', [BOOKING_DAY]);
+  await query(
+    `INSERT INTO app_user (id, email, role, status)
+     VALUES ($1, 't14-technician@test.invalid', 'TECHNICIAN', 'ACTIVE') ON CONFLICT DO NOTHING`,
+    [TECHNICIAN],
+  );
+  await query(
+    `INSERT INTO staff_profile (user_id, full_name) VALUES ($1, 'T14 Technician')
+     ON CONFLICT DO NOTHING`,
+    [TECHNICIAN],
+  );
+  await query(
+    `INSERT INTO service_type (id, name, duration_minutes, price_pence)
+     VALUES ($1, 'T14 test service', 60, 6000) ON CONFLICT DO NOTHING`,
+    [SERVICE],
+  );
+}
+
+async function removeBookingGarage() {
+  await query('DELETE FROM service_type WHERE id = $1', [SERVICE]);
+  await query('DELETE FROM staff_profile WHERE user_id = $1', [TECHNICIAN]);
+  await query('DELETE FROM app_user WHERE id = $1', [TECHNICIAN]);
+  await query('DELETE FROM calendar_day WHERE day = $1 AND NOT is_closed', [BOOKING_DAY]);
+  await query('DELETE FROM bay WHERE bay_number = $1', [BOOKING_BAY]);
+}
+
+/**
+ * A booking for my vehicle at 09:00 UTC on BOOKING_DAY. A hold (PENDING_PAYMENT) gets an
+ * expires_at `holdMinutes` from now: negative means it has lapsed (BR-04).
+ */
+async function bookVehicle(vehicleId, registration, status, holdMinutes = 5) {
+  const hold = status === 'PENDING_PAYMENT';
+  await query(
+    `INSERT INTO booking (customer_id, vehicle_id, created_by, service_type_id,
+       service_name_snapshot, duration_minutes_snapshot, price_pence_snapshot, deposit_pence,
+       balance_pence, registration_snapshot, day, start_at, end_at, bay_number, technician_id,
+       status, balance_status, expires_at)
+     VALUES ($1, $2, $1, $3, 'T14 test service', 60, 6000, 600, 5400, $4, $5,
+       $5::date + time '09:00', $5::date + time '10:00', $6, $7, $8,
+       CASE WHEN $9 THEN 'AWAITING_DEPOSIT' ELSE 'DEPOSIT_PAID' END,
+       CASE WHEN $9 THEN now() + make_interval(mins => $10::int) END)`,
+    [
+      ME,
+      vehicleId,
+      SERVICE,
+      registration,
+      BOOKING_DAY,
+      BOOKING_BAY,
+      TECHNICIAN,
+      status,
+      hold,
+      holdMinutes,
+    ],
   );
 }
 
@@ -78,15 +147,7 @@ function csrfFrom(html) {
 }
 
 async function signedInCustomer(app) {
-  const agent = request.agent(app);
-  const form = await agent.get('/__dev/sign-in').set('Host', APP).expect(200);
-  await agent
-    .post('/__dev/sign-in')
-    .set('Host', APP)
-    .type('form')
-    .send({ _csrf: csrfFrom(form.text), role: 'CUSTOMER' })
-    .expect(302);
-  return agent;
+  return signInAs(request.agent(app), AUTH_FIXTURES.CUSTOMER);
 }
 
 async function csrfToken(agent) {
@@ -116,12 +177,14 @@ describe('vehicles reference feature', () => {
     app = createApp();
     await ensureCustomer(ME, 't14-customer@test.invalid', 'Test Customer');
     await ensureCustomer(OTHER, 't14-other@test.invalid', 'Other Customer');
+    await ensureBookingGarage();
   });
 
   beforeEach(() => removeTestVehicles());
 
   after(async () => {
     await removeTestVehicles();
+    await removeBookingGarage();
     await closePool();
   });
 
@@ -204,9 +267,30 @@ describe('vehicles reference feature', () => {
     await me.get('/vehicles/not-a-vehicle/edit').set('Host', APP).expect(403);
   });
 
-  test.todo(
-    'US-VEH-03 AC1: a vehicle with an active booking cannot be removed (409); needs the real bookings check from T-22/T-43, the T-93 stub always says no booking',
-  );
+  test('US-VEH-03 AC1, BR-43: a vehicle with an active booking cannot be removed (409)', async () => {
+    const me = await signedInCustomer(app);
+    // BR-04: CONFIRMED, REASSIGNMENT_REQUIRED and a live checkout hold are all active.
+    for (const status of ['CONFIRMED', 'REASSIGNMENT_REQUIRED', 'PENDING_PAYMENT']) {
+      await removeTestVehicles();
+      await post(me, '/vehicles', VALID, 302);
+      const id = await activeVehicleId(ME, 'T14AA1');
+      await bookVehicle(id, 'T14AA1', status);
+
+      const res = await post(me, `/vehicles/${id}/archive`, {}, 409);
+      assert.match(res.text, /Cancel or complete this vehicle(’|&#39;|')s booking first/, status);
+      assert.equal(await activeVehicleId(ME, 'T14AA1'), id, `${status}: still not archived`);
+      assert.match(await myList(me), /T14AA1/);
+    }
+  });
+
+  test('US-VEH-03 AC2, BR-04: a lapsed checkout hold does not block removal', async () => {
+    const me = await signedInCustomer(app);
+    await post(me, '/vehicles', VALID, 302);
+    const id = await activeVehicleId(ME, 'T14AA1');
+    await bookVehicle(id, 'T14AA1', 'PENDING_PAYMENT', -1);
+    await post(me, `/vehicles/${id}/archive`, {}, 302);
+    assert.doesNotMatch(await myList(me), /T14AA1/);
+  });
 
   test('US-VEH-03 AC2: a removed vehicle disappears from my list', async () => {
     const me = await signedInCustomer(app);
