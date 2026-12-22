@@ -29,8 +29,11 @@ and the database clock (BR-45). The last two must be called inside the caller's
 `withTransaction()`, after the caller's locks, and refuse otherwise.
 `hasActiveBookingsAffecting` counts only active bookings that have not yet ended,
 and reads booking times and weekdays (`operatingWeekdays`, ISO 1-7) in
-`garage_config.time_zone`. Other functions remain stubs rejecting with
-`ERR_NOT_IMPLEMENTED` until their implementation tasks. Consumers must propagate
+`garage_config.time_zone`. `flagForReassignment` (T-94) lives in `admin-actions.js`, which `index.js` imports on
+first call so the interface stays configuration-free: one transaction per booking, day
+lock first, `chooseTechnician` for the move (holds count), otherwise TR-04. Call it after
+the window is saved or the account disabled, never inside a transaction. Other functions
+remain stubs rejecting with `ERR_NOT_IMPLEMENTED` until their implementation tasks. Consumers must propagate
 errors, never treat them as no active bookings.
 
 T-39 adds the checkout hold (US-BK-02, W-13) inside the module: `service.startCheckout`,
