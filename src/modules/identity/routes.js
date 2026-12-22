@@ -7,6 +7,7 @@ import { Router } from 'express';
 import { validate } from '../../shared/validate.js';
 import { ValidationError } from '../../shared/errors.js';
 import { sendMail as defaultSendMail } from '../../shared/mail.js';
+import { createRateLimiters } from '../../shared/rateLimit.js';
 import { isToken, registrationSchema, resendSchema } from './validation.js';
 import * as service from './service.js';
 
@@ -15,9 +16,16 @@ const CHECK_EMAIL = 'identity/views/check-email.njk';
 const VERIFY = 'identity/views/verify-email.njk';
 
 /**
- * @param {{ sendMail?: Function }} [deps] Injectable for tests; defaults to the shared mailer.
+ * @param {{ sendMail?: Function, securityLog: { record: Function } }} deps sendMail is
+ *   injectable for tests and defaults to the shared mailer; securityLog records 429s.
  */
-export function createRegistrationRouter({ sendMail = defaultSendMail } = {}) {
+export function createRegistrationRouter({ sendMail = defaultSendMail, securityLog } = {}) {
+  if (!securityLog || typeof securityLog.record !== 'function') {
+    throw new TypeError('The registration router needs the security logger');
+  }
+  // NFR-SEC-05, AD-10 (registration) and EC-39 (verification resend)
+  const { registrationPerIp, verificationResendPerIp, verificationResendPerEmail } =
+    createRateLimiters({ securityLog });
   const router = Router();
 
   // W-02 Register
@@ -25,7 +33,7 @@ export function createRegistrationRouter({ sendMail = defaultSendMail } = {}) {
     res.render(SIGNUP, { values: {}, errors: {} });
   });
 
-  router.post('/signup', async (req, res) => {
+  router.post('/signup', registrationPerIp, async (req, res) => {
     let input;
     try {
       input = validate(registrationSchema, req.body);
@@ -72,20 +80,25 @@ export function createRegistrationRouter({ sendMail = defaultSendMail } = {}) {
   });
 
   // W-03 "Resend link": always the same "check your email" page
-  router.post('/verify-email/resend', async (req, res) => {
-    try {
-      const { email } = validate(resendSchema, req.body);
-      await service.resendVerification(email, { sendMail });
-    } catch (err) {
-      if (err instanceof ValidationError) {
-        return res
-          .status(400)
-          .render(VERIFY, { state: 'invalid', values: req.body, errors: err.fields });
+  router.post(
+    '/verify-email/resend',
+    verificationResendPerIp,
+    verificationResendPerEmail,
+    async (req, res) => {
+      try {
+        const { email } = validate(resendSchema, req.body);
+        await service.resendVerification(email, { sendMail });
+      } catch (err) {
+        if (err instanceof ValidationError) {
+          return res
+            .status(400)
+            .render(VERIFY, { state: 'invalid', values: req.body, errors: err.fields });
+        }
+        throw err;
       }
-      throw err;
-    }
-    return res.redirect('/signup/check-email');
-  });
+      return res.redirect('/signup/check-email');
+    },
+  );
 
   return router;
 }

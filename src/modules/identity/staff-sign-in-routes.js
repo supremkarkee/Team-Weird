@@ -7,6 +7,7 @@
 // holdForSignInCode sends any other staff page back to the code page (AC5, MS-APP-12).
 import { Router } from 'express';
 import { validate } from '../../shared/validate.js';
+import { createRateLimiters } from '../../shared/rateLimit.js';
 import { ValidationError } from '../../shared/errors.js';
 import { signInSchema, signInCodeSchema } from './validation.js';
 import {
@@ -69,6 +70,10 @@ export function createStaffSignInRouter({ securityLog, sendMail }) {
   if (typeof sendMail !== 'function') {
     throw new TypeError('The staff sign-in router needs sendMail');
   }
+  // NFR-SEC-05, AD-10: this router's own counters, separate from the customer portal's.
+  // Entering the code has no limiter: wrong codes count toward the AD-02 lockout.
+  const { signInPerIp, signInPerAccount, signInCodeResendPerIp, signInCodeResendPerAccount } =
+    createRateLimiters({ securityLog });
   const router = Router();
   const deps = (req) => ({
     securityLog,
@@ -81,7 +86,7 @@ export function createStaffSignInRouter({ securityLog, sendMail }) {
     res.render(LOGIN, { values: {}, errors: {} });
   });
 
-  router.post('/login', async (req, res) => {
+  router.post('/login', signInPerIp, signInPerAccount, async (req, res) => {
     let input;
     try {
       input = validate(signInSchema, req.body);
@@ -142,13 +147,18 @@ export function createStaffSignInRouter({ securityLog, sendMail }) {
   });
 
   // W-23 "Resend code": the old code stops working
-  router.post(`${CODE_PATH}/resend`, async (req, res) => {
-    const userId = pendingUserId(req);
-    if (!userId) return res.redirect('/login');
-    const { outcome } = await resendSignInCode(userId, deps(req));
-    if (outcome !== STAFF_SIGN_IN.CODE_SENT) return endCodeStep(req, res, outcome);
-    return res.render(CODE, { errors: {}, resent: true });
-  });
+  router.post(
+    `${CODE_PATH}/resend`,
+    signInCodeResendPerIp,
+    signInCodeResendPerAccount,
+    async (req, res) => {
+      const userId = pendingUserId(req);
+      if (!userId) return res.redirect('/login');
+      const { outcome } = await resendSignInCode(userId, deps(req));
+      if (outcome !== STAFF_SIGN_IN.CODE_SENT) return endCodeStep(req, res, outcome);
+      return res.render(CODE, { errors: {}, resent: true });
+    },
+  );
 
   // US-AUTH-05: sign-out (or giving up on the code) revokes the session on the server
   router.post('/logout', async (req, res) => {
