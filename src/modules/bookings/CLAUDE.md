@@ -32,9 +32,16 @@ and reads booking times and weekdays (`operatingWeekdays`, ISO 1-7) in
 `garage_config.time_zone`. `flagForReassignment` (T-94) lives in `admin-actions.js`, which `index.js` imports on
 first call so the interface stays configuration-free: one transaction per booking, day
 lock first, `chooseTechnician` for the move (holds count), otherwise TR-04. Call it after
-the window is saved or the account disabled, never inside a transaction. `find` and
-`get` remain stubs rejecting with `ERR_NOT_IMPLEMENTED` until their implementation tasks. Consumers must propagate
-errors, never treat them as no active bookings.
+the window is saved or the account disabled, never inside a transaction. Consumers must
+propagate errors, never treat them as no active bookings.
+
+T-98 builds `find` and `get` in `staff-reads.js`, which `index.js` imports on first call.
+Both are GARAGE_ADMIN only and read-only. `find` validates the filters with
+`bookingFiltersSchema` (unknown keys refused, registration normalised as vehicles does,
+exact match) and sorts flagged first, then by start (BR-36). `{}` returns every booking,
+in every status, unpaged. `get` adds the vehicle through `vehicles.getForStaff` (archived
+vehicles too) and the note on the garage's own bookings only (BR-46); a missing or
+malformed ID is a 404.
 
 T-94 part 2 adds the other admin actions to `admin-actions.js`: `markNoShow`,
 `cancelAsAdmin`, `reassign` and `reschedule`. Each is for GARAGE_ADMIN only (MS-BK-09),
