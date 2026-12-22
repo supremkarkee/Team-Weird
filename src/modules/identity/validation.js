@@ -18,6 +18,14 @@ const email = z
       .regex(EMAIL_PATTERN, 'Enter a valid email address'),
   );
 
+// AD-01: at least 12 characters and not a common password. Not trimmed.
+const newPassword = z
+  .string({ message: 'Enter a password' })
+  .min(12, 'Your password must be at least 12 characters')
+  .refine((value) => !isCommonPassword(value), {
+    message: 'This password is too common. Choose a different one',
+  });
+
 export const registrationSchema = z.object({
   fullName: z
     .string({ message: 'Enter your full name' })
@@ -29,16 +37,13 @@ export const registrationSchema = z.object({
     .string({ message: 'Enter a UK phone number' })
     .transform(toUkE164)
     .pipe(z.string({ message: 'Enter a UK phone number, like 07700 900123' })),
-  // AD-01: at least 12 characters and not a common password. Not trimmed.
-  password: z
-    .string({ message: 'Enter a password' })
-    .min(12, 'Your password must be at least 12 characters')
-    .refine((value) => !isCommonPassword(value), {
-      message: 'This password is too common. Choose a different one',
-    }),
+  password: newPassword,
 });
 
 export const resendSchema = z.object({ email });
+
+// US-AUTH-04 (W-24): the new staff member's own password, same rule as registration (AD-01)
+export const activationSchema = z.object({ password: newPassword });
 
 // US-AUTH-02: only email and password; the password is checked, never validated for
 // strength here (old passwords must still work), and never trimmed.
