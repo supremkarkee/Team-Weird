@@ -39,6 +39,7 @@ const C1 = '00000000-0000-4000-8000-0000000094d1';
 const ADMIN = '00000000-0000-4000-8000-0000000094b1';
 const SERVICE = '11111111-1111-4111-8111-1111111194b1';
 const CAR = '33333333-3333-4333-8333-3333333394d1';
+const CAR2 = '33333333-3333-4333-8333-3333333394d2';
 const GARAGE_ADMIN = Object.freeze({ id: ADMIN, role: 'GARAGE_ADMIN' });
 const NOT_ADMINS = [
   { id: C1, role: 'CUSTOMER' },
@@ -91,8 +92,9 @@ beforeEach(async () => {
   );
   await pool.query(
     `INSERT INTO vehicle (id, owner_id, registration_number, make, model, manufacture_year, fuel_type)
-     VALUES ($1, $2, 'T94 ADM', 'Ford', 'Focus', 2020, 'PETROL')`,
-    [CAR, C1],
+     VALUES ($1, $2, 'T94 ADM', 'Ford', 'Focus', 2020, 'PETROL'),
+            ($3, $2, 'T94 TWO', 'Kia', 'Ceed', 2021, 'PETROL')`,
+    [CAR, C1, CAR2],
   );
   await pool.query(
     `INSERT INTO service_type (id, name, duration_minutes, price_pence, is_active)
@@ -102,10 +104,18 @@ beforeEach(async () => {
 });
 
 /**
- * A booking for C1's car. Give `day` and `time` (London), or `minutesFromNow` for one
+ * A booking for C1's car (or `car`). Give `day` and `time` (London), or `minutesFromNow` for one
  * whose start is that far from the database clock (negative = already started).
  */
-async function book({ day, time, minutesFromNow, bay = 1, technician = T1, status = 'CONFIRMED' }) {
+async function book({
+  day,
+  time,
+  minutesFromNow,
+  bay = 1,
+  technician = T1,
+  status = 'CONFIRMED',
+  car = CAR,
+}) {
   const start =
     minutesFromNow === undefined
       ? (
@@ -129,9 +139,37 @@ async function book({ day, time, minutesFromNow, bay = 1, technician = T1, statu
        ($4::timestamptz AT TIME ZONE 'Europe/London')::date, $4, $4 + interval '60 minutes',
        $5, $6, $7, 'DEPOSIT_PAID', now())
      RETURNING id`,
-    [C1, CAR, SERVICE, start, bay, technician, status],
+    [C1, car, SERVICE, start, bay, technician, status],
   );
   return rows[0].id;
+}
+
+/** Future dates by the database clock in London: the next two weekdays, a Saturday, and
+ * today. */
+async function dates() {
+  const { rows } = await pool.query(
+    `SELECT to_char(d, 'YYYY-MM-DD') AS day, EXTRACT(ISODOW FROM d)::int AS dow
+     FROM generate_series((now() AT TIME ZONE 'Europe/London')::date,
+                          (now() AT TIME ZONE 'Europe/London')::date + 13, interval '1 day') AS d
+     ORDER BY d`,
+  );
+  const future = rows.slice(1);
+  const weekdays = future.filter((r) => r.dow <= 5).map((r) => r.day);
+  return {
+    today: rows[0].day,
+    first: weekdays[0],
+    second: weekdays[1],
+    saturday: future.find((r) => r.dow === 6).day,
+  };
+}
+
+/** The instant of `time` London on `day`, as an ISO 8601 string with an offset. */
+async function at(day, time) {
+  const { rows } = await pool.query(
+    `SELECT ($1::date + $2::time) AT TIME ZONE 'Europe/London' AS t`,
+    [day, time],
+  );
+  return rows[0].t.toISOString();
 }
 
 async function row(id) {
@@ -633,5 +671,176 @@ describe('T-94 / US-BK-12: reassign', () => {
       [T2],
     );
     assert.equal(rows[0].n, 1);
+  });
+});
+
+describe('T-94 / US-BK-12: reschedule', () => {
+  const moveAs = (actor, id, input) =>
+    bookings.reschedule(id, { technicianId: T2, reason: 'Moved with customer', ...input }, actor);
+  const move = (id, input) => moveAs(GARAGE_ADMIN, id, input);
+
+  test('US-BK-12 AC1, TR-05, F/C-3.1: a flagged booking moved to a new date and time is CONFIRMED', async () => {
+    const { first, second } = await dates();
+    const id = await book({ day: first, time: '09:00', status: 'REASSIGNMENT_REQUIRED', bay: 2 });
+    const startAt = await at(second, '14:00');
+    await move(id, { startAt });
+
+    const b = await row(id);
+    assert.equal(b.status, 'CONFIRMED');
+    assert.equal(b.day, second);
+    assert.equal(b.start_at.toISOString(), startAt);
+    assert.equal(b.end_at.getTime() - b.start_at.getTime(), 60 * 60 * 1000, 'duration snapshot');
+    assert.equal(b.technician_id, T2);
+    assert.equal(b.bay_number, 2, 'BR-10: the current bay is kept when free');
+
+    const [event] = await auditsFor(id);
+    assert.equal(event.action, 'BOOKING_RESCHEDULED');
+    assert.equal(event.from_state, 'REASSIGNMENT_REQUIRED');
+    assert.equal(event.to_state, 'CONFIRMED');
+    assert.equal(event.reason, 'Moved with customer');
+  });
+
+  test('BR-47: a CONFIRMED booking moved to make room stays CONFIRMED; same technician allowed', async () => {
+    const { first } = await dates();
+    const id = await book({ day: first, time: '09:00' });
+    await move(id, { startAt: await at(first, '10:00'), technicianId: T1 });
+    const b = await row(id);
+    assert.equal(b.status, 'CONFIRMED');
+    assert.equal(b.technician_id, T1, 'its own old slot does not block it');
+  });
+
+  test('BR-10: if the current bay is busy then, the lowest free bay', async () => {
+    const { first, second } = await dates();
+    const id = await book({ day: first, time: '09:00', bay: 1, technician: T1 });
+    await book({ day: second, time: '11:00', bay: 1, technician: T2, car: CAR2 });
+    await move(id, { startAt: await at(second, '11:00'), technicianId: T1 });
+    assert.equal((await row(id)).bay_number, 2);
+  });
+
+  test('BR-05: no free bay at the new time is a conflict (409, unchanged)', async () => {
+    const { first, second } = await dates();
+    const id = await book({ day: first, time: '09:00', bay: 1, technician: T1 });
+    await pool.query('UPDATE bay SET is_active = false WHERE bay_number IN (2, 3)');
+    await book({ day: second, time: '11:00', bay: 1, technician: T2, car: CAR2 });
+    await assert.rejects(move(id, { startAt: await at(second, '11:00'), technicianId: T1 }), {
+      name: 'ConflictError',
+      message: 'slot_taken',
+    });
+    assert.equal((await row(id)).day, first);
+  });
+
+  test('BR-35, BR-01: a weekend, a closed day, today or past the horizon is refused (400)', async () => {
+    const { first, second, saturday, today } = await dates();
+    const id = await book({ day: first, time: '09:00', status: 'REASSIGNMENT_REQUIRED' });
+    await pool.query(`INSERT INTO calendar_day (day, is_closed) VALUES ($1, true)`, [second]);
+    const { rows } = await pool.query(
+      `SELECT to_char((now() AT TIME ZONE 'Europe/London')::date + 61, 'YYYY-MM-DD') AS day`,
+    );
+    for (const day of [saturday, second, today, rows[0].day]) {
+      await assert.rejects(move(id, { startAt: await at(day, '10:00') }), (e) => {
+        assert.ok(e instanceof ValidationError, day);
+        assert.ok(e.fields.startAt);
+        return true;
+      });
+    }
+    assert.equal((await row(id)).status, 'REASSIGNMENT_REQUIRED');
+  });
+
+  test('BR-35, BR-02: a start before opening, off the hour, or ending after closing is refused (400)', async () => {
+    const { first, second } = await dates();
+    const id = await book({ day: first, time: '09:00' });
+    for (const time of ['08:00', '10:30', '16:30', '17:00']) {
+      await assert.rejects(move(id, { startAt: await at(second, time) }), ValidationError);
+    }
+  });
+
+  test('BR-35, BR-07: the vehicle already booked at the new time is refused (400)', async () => {
+    const { first, second } = await dates();
+    const id = await book({ day: first, time: '09:00' });
+    await book({ day: second, time: '13:00', bay: 3, technician: T1 });
+    await assert.rejects(move(id, { startAt: await at(second, '13:00') }), (e) => {
+      assert.ok(e instanceof ValidationError);
+      assert.match(e.fields.startAt, /vehicle/);
+      return true;
+    });
+  });
+
+  test('BR-06: a technician who is not free at the new time is a conflict (409)', async () => {
+    const { first, second } = await dates();
+    const id = await book({ day: first, time: '09:00' });
+    await pool.query(
+      `INSERT INTO technician_unavailability (technician_id, start_at, end_at, category, created_by)
+       VALUES ($1, $2, $3, 'LEAVE', $4)`,
+      [T2, await at(second, '09:00'), await at(second, '17:00'), ADMIN],
+    );
+    await assert.rejects(move(id, { startAt: await at(second, '10:00') }), {
+      name: 'ConflictError',
+      message: 'technician_not_free',
+    });
+  });
+
+  test('BR-36: a booking that has started cannot be rescheduled (409)', async () => {
+    const { second } = await dates();
+    const id = await book({ minutesFromNow: -5, status: 'REASSIGNMENT_REQUIRED' });
+    await assert.rejects(move(id, { startAt: await at(second, '10:00') }), {
+      message: 'started',
+    });
+  });
+
+  test('BR-35: only CONFIRMED or REASSIGNMENT_REQUIRED (409)', async () => {
+    const { first, second } = await dates();
+    const id = await book({ day: first, time: '09:00', status: 'COMPLETED' });
+    await assert.rejects(move(id, { startAt: await at(second, '10:00') }), {
+      message: 'not_movable',
+    });
+  });
+
+  test('a start that is not an ISO 8601 instant with an offset, or no reason, is refused (400)', async () => {
+    const { first, second } = await dates();
+    const id = await book({ day: first, time: '09:00' });
+    for (const startAt of [undefined, '', `${second} 10:00`, `${second}T10:00:00`, 'tomorrow']) {
+      await assert.rejects(move(id, { startAt }), ValidationError);
+    }
+    await assert.rejects(
+      move(id, { startAt: await at(second, '10:00'), reason: '' }),
+      ValidationError,
+    );
+  });
+
+  test('MS-BK-09 [Sec]: only a garage admin may reschedule (403, unchanged)', async () => {
+    const { first, second } = await dates();
+    const id = await book({ day: first, time: '09:00' });
+    const startAt = await at(second, '10:00');
+    for (const actor of NOT_ADMINS) {
+      await assert.rejects(moveAs(actor, id, { startAt }), ForbiddenError);
+    }
+    assert.equal((await row(id)).day, first);
+  });
+
+  test('BR-12: two bookings moved into the same slot with T2 at once: one wins, no deadlock', async () => {
+    const { first, second } = await dates();
+    const startAt = await at(second, '11:00');
+    // One move starts a little later each round (0 to 5 ms, taking turns) until their
+    // reads overlap; without the day lock both would pass the technician check.
+    const later = (ms, run) => new Promise((resolve) => setTimeout(resolve, ms)).then(run);
+    for (let round = 0; round < 24; round += 1) {
+      await pool.query('TRUNCATE booking, audit_event');
+      // Each keeps its own bay (1 and 2), so only the day lock keeps them apart. a locks
+      // both days, b only the second: the same order, earliest first.
+      const a = await book({ day: first, time: '09:00', technician: T1, bay: 1 });
+      const b = await book({ day: second, time: '15:00', technician: T1, bay: 2, car: CAR2 });
+      const wait = Math.floor(round / 2) % 6;
+      const results = await Promise.allSettled([
+        later(round % 2 === 0 ? wait : 0, () => move(a, { startAt })),
+        later(round % 2 === 1 ? wait : 0, () => move(b, { startAt })),
+      ]);
+      assert.deepEqual(
+        results.map((r) => r.status).sort(),
+        ['fulfilled', 'rejected'],
+        `round ${round}`,
+      );
+      const lost = results.find((r) => r.status === 'rejected').reason;
+      assert.equal(lost.message, 'technician_not_free', `round ${round}: ${lost}`);
+    }
   });
 });

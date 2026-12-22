@@ -18,7 +18,7 @@ import * as garage from '../garage/index.js';
 import * as payments from '../payments/index.js';
 import * as staff from '../staff/index.js';
 
-import { chooseTechnician } from './allocation.js';
+import { chooseBay, chooseTechnician } from './allocation.js';
 import * as repo from './repository.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -200,7 +200,7 @@ const adminEvent = (actor, booking, requestId) => ({
  * @throws {ConflictError} the booking changed day while its day was being locked (409)
  */
 async function withLockedBooking(bookingId, { graceMinutes = 0, extraDays = [] }, fn) {
-  const day = await repo.bookingDay(bookingId);
+  const day = (await repo.bookingDayAndDuration(bookingId))?.day;
   if (!day) throw new NotFoundError();
   return withTransaction(async (db) => {
     await garage.lockDays([day, ...extraDays], { db });
@@ -392,6 +392,127 @@ export async function reassign(bookingId, input, actor, options = {}) {
         toState: 'CONFIRMED',
         reason,
         details: { technicianId: { from: booking.technicianId, to: technicianId } },
+      },
+      db,
+    );
+  });
+}
+
+/**
+ * US-BK-12 AC1, BR-35, BR-47, TR-05, F/C-3.1 (new date or time), EC-19: move a CONFIRMED
+ * or REASSIGNMENT_REQUIRED booking to a new start with the technician the garage admin
+ * chose. The new start passes the full checkout checks: BR-01 (operating day, not
+ * closed, inside the horizon, so not today) and BR-02; the vehicle has no other booking
+ * then (BR-07). The duration is the booking's own snapshot.
+ *
+ * One transaction: the old and new dates locked earliest first (BR-12), then the bay.
+ * The current bay is kept if it is free, otherwise the lowest free bay (BR-10). The
+ * technician must be free (BR-06). The booking ends CONFIRMED (TR-05 if it was flagged).
+ *
+ * @param {string} bookingId
+ * @param {{ startAt: string, technicianId: string, reason: string }} input startAt is an
+ *   ISO 8601 instant with an offset
+ * @param {{ id: string, role: string }} actor req.user, GARAGE_ADMIN
+ * @param {{ requestId?: string }} [options]
+ * @throws {ForbiddenError} not a garage admin (403)
+ * @throws {ValidationError} no reason or technician, a start that is not bookable, or
+ *   the vehicle is booked then (400)
+ * @throws {NotFoundError} no such booking (404)
+ * @throws {ConflictError} 'not_movable', 'started', 'slot_taken' (no free bay) or
+ *   'technician_not_free' (409)
+ */
+export async function reschedule(bookingId, input, actor, options = {}) {
+  requireGarageAdmin(actor);
+  requireNoTransaction('reschedule');
+  requireBookingId(bookingId);
+  const reason = parseReason(input?.reason);
+  const technicianId = parseTechnicianId(input?.technicianId);
+  const notBookable = new ValidationError({
+    startAt: 'That time is not available. Choose another.',
+  });
+  if (typeof input.startAt !== 'string' || !INSTANT.test(input.startAt)) throw notBookable;
+  const requested = new Date(input.startAt);
+  if (Number.isNaN(requested.getTime())) throw notBookable;
+
+  const settings = await garage.getSettings();
+  const current = await repo.bookingDayAndDuration(bookingId);
+  if (!current) throw new NotFoundError();
+
+  // BR-35, BR-01, BR-02: the same checks a customer's checkout makes, for this duration.
+  const local = await repo.localDayAndTime(requested.toISOString(), settings.timeZone);
+  const { chosenSlot } = await import('./service.js');
+  let slot;
+  try {
+    slot = await chosenSlot(settings, current, local.day, local.time);
+  } catch (error) {
+    if (error instanceof ValidationError) throw notBookable;
+    throw error;
+  }
+  if (slot.startAt.getTime() !== requested.getTime()) throw notBookable;
+
+  await withLockedBooking(bookingId, { extraDays: [slot.day] }, async (db, booking) => {
+    requireMovable(booking);
+    if (booking.durationMinutes !== current.durationMinutes)
+      throw new ConflictError('booking_changed');
+
+    // Closing a day takes its lock, so this is the closure state the move commits under.
+    if ((await garage.listClosedDays(slot.day, slot.day, { db })).length > 0) throw notBookable;
+
+    // BR-07: the vehicle has no other active booking overlapping the new slot.
+    if (
+      booking.vehicleId &&
+      (await repo.vehicleHasOverlap(booking.vehicleId, slot.startAt, slot.endAt, db, {
+        excludeBookingId: booking.id,
+      }))
+    ) {
+      throw new ValidationError({ startAt: 'The vehicle already has a booking at that time.' });
+    }
+
+    // BR-10: keep the current bay if it is free, otherwise the lowest free bay.
+    const [bays, active] = await Promise.all([
+      garage.listActiveBays({ db }),
+      repo.activeBookingsBetween(slot.startAt, slot.endAt, db),
+    ]);
+    const others = active.filter((b) => b.id !== booking.id);
+    const bayNumbers = bays.map((b) => b.bayNumber);
+    const free = chooseBay(bayNumbers, others, slot);
+    const keep =
+      bayNumbers.includes(booking.bayNumber) &&
+      chooseBay([booking.bayNumber], others, slot) === booking.bayNumber;
+    const bayNumber = keep ? booking.bayNumber : free;
+    if (bayNumber === undefined) throw new ConflictError('slot_taken');
+
+    // BR-12: then the bay. A bay retired before we got its lock is no longer free.
+    await garage.lockBays([bayNumber], { db });
+    const stillActive = await garage.listActiveBays({ db });
+    if (!stillActive.some((b) => b.bayNumber === bayNumber)) throw new ConflictError('slot_taken');
+
+    const technicianOk = await technicianFree(db, {
+      technicianId,
+      startAt: slot.startAt.toISOString(),
+      endAt: slot.endAt.toISOString(),
+      excludeBookingId: booking.id,
+    });
+    if (!technicianOk) throw new ConflictError('technician_not_free');
+
+    const moved = await repo.moveBooking(
+      booking.id,
+      booking.status,
+      { technicianId, bayNumber, day: slot.day, startAt: slot.startAt },
+      db,
+    );
+    if (!moved) throw new ConflictError('not_movable');
+    await audit.record(
+      {
+        ...adminEvent(actor, booking, options.requestId),
+        action: 'BOOKING_RESCHEDULED',
+        toState: 'CONFIRMED',
+        reason,
+        details: {
+          startAt: { from: booking.startAt, to: slot.startAt.toISOString() },
+          technicianId: { from: booking.technicianId, to: technicianId },
+          bayNumber: { from: booking.bayNumber, to: bayNumber },
+        },
       },
       db,
     );

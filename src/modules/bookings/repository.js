@@ -403,14 +403,20 @@ export async function flagBooking(bookingId, technicianId, db) {
   return toSummary(rows[0]);
 }
 
-/** The booking's date, without a lock: which calendar_day to lock first (BR-12). */
-export async function bookingDay(bookingId, db) {
+/**
+ * The booking's date and duration, without a lock: which calendar_day to lock first
+ * (BR-12), and the length a reschedule checks its new slot with.
+ * @returns {Promise<{ day: string, durationMinutes: number } | undefined>}
+ */
+export async function bookingDayAndDuration(bookingId, db) {
   db ??= (await import('../../shared/db.js')).pool;
   const { rows } = await db.query(
-    `SELECT to_char(b.day, 'YYYY-MM-DD') AS day FROM booking b WHERE b.id = $1`,
+    `SELECT to_char(b.day, 'YYYY-MM-DD') AS day, b.duration_minutes_snapshot
+     FROM booking b WHERE b.id = $1`,
     [bookingId],
   );
-  return rows[0]?.day;
+  const r = rows[0];
+  return r && { day: r.day, durationMinutes: r.duration_minutes_snapshot };
 }
 
 /**
