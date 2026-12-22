@@ -222,15 +222,28 @@ describe('US-AUTH-04 activate my staff account', () => {
     assert.equal(await passwordHashOf(ACCOUNTS.technician.id), null);
   });
 
-  test('NFR-SEC-12 [Sec]: a new link replaces the old one', async () => {
+  test('US-AUTH-04 AC2 [Sec], EC-36: after two links are sent, the first is refused and the second works', async () => {
     await sendStaffActivation(ACCOUNTS.technician.id, { sendMail: fakeSendMail });
-    const oldToken = lastTokenFor(ACCOUNTS.technician.email);
+    const firstToken = lastTokenFor(ACCOUNTS.technician.email);
     await sendStaffActivation(ACCOUNTS.technician.id, { sendMail: fakeSendMail });
-    const newToken = lastTokenFor(ACCOUNTS.technician.email);
-    assert.notEqual(oldToken, newToken);
+    const secondToken = lastTokenFor(ACCOUNTS.technician.email);
+    assert.notEqual(firstToken, secondToken);
 
-    assert.equal((await activate(request.agent(app), oldToken)).res.status, 400);
-    assert.equal((await activate(request.agent(app), newToken)).res.status, 302);
+    // The second link cancelled the first: only one is still open
+    const { rows } = await query(
+      `SELECT count(*)::int AS open FROM email_token
+       WHERE user_id = $1 AND purpose = 'STAFF_ACTIVATION' AND used_at IS NULL`,
+      [ACCOUNTS.technician.id],
+    );
+    assert.equal(rows[0].open, 1);
+
+    const first = await activate(request.agent(app), firstToken);
+    assert.equal(first.page.status, 400);
+    assert.match(first.page.text, /expired or has already been used/);
+    assert.equal(first.res.status, 400);
+    assert.equal(await passwordHashOf(ACCOUNTS.technician.id), null);
+
+    assert.equal((await activate(request.agent(app), secondToken)).res.status, 302);
   });
 
   test('AD-01: a short or common password is refused with the reason, and the link still works', async () => {
@@ -260,10 +273,11 @@ describe('US-AUTH-04 activate my staff account', () => {
     assert.equal(await passwordHashOf(ACCOUNTS.disabled.id), null);
   });
 
-  test('US-AUTH-04: only active technicians, garage admins and tech admins get activation links', async () => {
-    for (const account of [ACCOUNTS.customer, ACCOUNTS.superAdmin, ACCOUNTS.disabled]) {
-      await assert.rejects(sendStaffActivation(account.id, { sendMail: fakeSendMail }), TypeError);
-    }
+  test('US-AUTH-04: an unknown account gets no link (who may get one is decided by T-51)', async () => {
+    await assert.rejects(
+      sendStaffActivation('00000000-0000-4000-8000-000000000349', { sendMail: fakeSendMail }),
+      TypeError,
+    );
     assert.equal(sent.length, 0);
   });
 

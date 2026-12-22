@@ -71,8 +71,9 @@ Implemented on T-33.2 (staff sign-in with an emailed code, US-AUTH-03, W-22, W-2
 Implemented on T-34.2 (staff activation, US-AUTH-04, W-24):
 
 - `activation-service.js`: `sendStaffActivation(userId, { sendMail })` (published for T-51.3)
-  emails a 72-hour, single-use link (`STAFF_ACTIVATION`, hash only; a new link cancels the
-  old). `activateStaffAccount` sets the password (AD-01) and uses up the link in one
-  transaction, then logs PASSWORD_CHANGED. Active TECHNICIAN, GARAGE_ADMIN and TECH_ADMIN only.
+  emails a 72-hour, single-use link (`STAFF_ACTIVATION`, hash only). EC-36: a new link cancels
+  any older open one in the same transaction. `activateStaffAccount` sets the password (AD-01)
+  and uses up the link in one transaction, then logs PASSWORD_CHANGED. No role checks in the
+  link functions (T-51 decides who gets a link); a disabled account cannot use one.
 - `activation-routes.js`: `/activate` on the staff portal. Opening the link does not use it up.
 

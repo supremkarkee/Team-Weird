@@ -4,20 +4,19 @@
 import { hash, argon2id } from 'argon2';
 import * as repo from './repository.js';
 import { createEmailToken, hashEmailToken } from './email-tokens.js';
-import { CODE_SIGN_IN_ROLES } from './staff-sign-in-service.js';
 import { logSignInEvent } from './sign-in-service.js';
 import { withTransaction } from '../../shared/db.js';
 import { MailError, staffLink } from '../../shared/mail.js';
 
 export const ACTIVATION = Object.freeze({
   ACTIVATED: 'ACTIVATED',
-  LINK_INVALID: 'LINK_INVALID', // unknown, used, expired, replaced, or the account cannot use it
+  LINK_INVALID: 'LINK_INVALID', // unknown, used, expired, replaced, or the account is not active
 });
 
-// The same staff who sign in with password and emailed code (T-33.2). The super admin
-// is set up differently (break glass, US-SA-01), and SUPPORT is reserved.
-const canActivate = (user) =>
-  user !== undefined && CODE_SIGN_IN_ROLES.has(user.role) && user.status === 'ACTIVE';
+// No role checks in the link functions: who may get a link is decided by the caller
+// (T-51 Staff account, US-STF-01: only TECHNICIAN, GARAGE_ADMIN or TECH_ADMIN), which
+// will also send activation and reset links. A disabled account cannot use a link.
+const isActive = (user) => user !== undefined && user.status === 'ACTIVE';
 
 function activationEmail(to, token) {
   return {
@@ -33,8 +32,9 @@ function activationEmail(to, token) {
 }
 
 /**
- * US-AUTH-04: email a new activation link to a staff member. A new link cancels any
- * open one. T-51.3 calls this when the tech admin creates the account.
+ * US-AUTH-04: email a new activation link to a staff member. EC-36: a new link cancels
+ * any older open one, in the same transaction (the resendVerification pattern).
+ * T-51.3 calls this when the tech admin creates the account; it checks the role first.
  * @param {string} userId
  * @param {{ sendMail: Function }} deps
  * @returns {Promise<{ sent: boolean }>} sent is false if the email could not be sent,
@@ -42,11 +42,12 @@ function activationEmail(to, token) {
  */
 export async function sendStaffActivation(userId, { sendMail }) {
   const user = await repo.findUserById(userId);
-  if (!canActivate(user)) {
-    throw new TypeError('Only an active technician, garage admin or tech admin can be activated');
-  }
+  if (user === undefined) throw new TypeError('No account has this ID');
   const { token, tokenHash } = createEmailToken();
-  await withTransaction((db) => repo.replaceActivationToken(userId, tokenHash, db));
+  await withTransaction(async (db) => {
+    await repo.cancelOpenActivationTokens(userId, db);
+    await repo.insertActivationToken(userId, tokenHash, db);
+  });
   try {
     await sendMail(activationEmail(user.email, token));
     return { sent: true };
@@ -59,7 +60,7 @@ export async function sendStaffActivation(userId, { sendMail }) {
 
 /** W-24: true if the link can still be used. Opening the page does not use it up. */
 export async function activationLinkIsOpen(token) {
-  return canActivate(await repo.findOpenActivation(hashEmailToken(token)));
+  return isActive(await repo.findOpenActivation(hashEmailToken(token)));
 }
 
 /**
@@ -74,7 +75,7 @@ export async function activateStaffAccount({ token, password }, deps) {
 
   const userId = await withTransaction(async (db) => {
     const owner = await repo.findOpenActivation(tokenHash, db);
-    if (!canActivate(owner)) return undefined;
+    if (!isActive(owner)) return undefined;
     const usedBy = await repo.useActivationToken(tokenHash, db);
     if (usedBy === undefined) return undefined; // used by a request a moment earlier
     await repo.setPassword(usedBy, passwordHash, db);

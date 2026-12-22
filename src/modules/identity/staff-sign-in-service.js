@@ -10,7 +10,7 @@ import { MailError } from '../../shared/mail.js';
 // Staff who sign in with password + emailed code. The super admin is left out on
 // purpose: US-SA-01 adds the offline recovery code as a third factor (break glass,
 // T-73.4), so password + code alone must not open that account. SUPPORT is reserved.
-export const CODE_SIGN_IN_ROLES = new Set(['TECHNICIAN', 'GARAGE_ADMIN', 'TECH_ADMIN']);
+const CODE_SIGN_IN_ROLES = new Set(['TECHNICIAN', 'GARAGE_ADMIN', 'TECH_ADMIN']);
 
 export const STAFF_SIGN_IN = Object.freeze({
   CODE_SENT: 'CODE_SENT', // password right: a code is on its way

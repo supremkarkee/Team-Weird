@@ -193,13 +193,8 @@ export async function recordWrongSignInCode(tokenId, db = pool) {
 // AD-03, AD-13: a staff activation link is valid for 72 hours (database clock, BR-45).
 const ACTIVATION_LIFETIME = '72 hours';
 
-/**
- * US-AUTH-04: a new activation link replaces any open one. Runs in the caller's
- * transaction, which first locks the user row (one open link at a time).
- */
-export async function replaceActivationToken(userId, tokenHash, db) {
-  await db.query('SELECT id FROM app_user WHERE id = $1 FOR UPDATE', [userId]);
-  await cancelOpenActivationTokens(userId, db);
+/** Store an activation link's hash, valid for 72 hours from now. No role checks here (T-51). */
+export async function insertActivationToken(userId, tokenHash, db = pool) {
   await db.query(
     `INSERT INTO email_token (user_id, purpose, token_hash, expires_at)
      VALUES ($1, 'STAFF_ACTIVATION', $2, now() + $3::interval)`,
@@ -207,7 +202,10 @@ export async function replaceActivationToken(userId, tokenHash, db) {
   );
 }
 
-/** Cancel the user's open activation links (a new link, or the password is now set). */
+/**
+ * EC-36: cancel the user's open activation links. A new link cancels any older open one,
+ * and setting the password cancels any others.
+ */
 export async function cancelOpenActivationTokens(userId, db = pool) {
   await db.query(
     `UPDATE email_token SET used_at = now()
@@ -222,7 +220,7 @@ export async function cancelOpenActivationTokens(userId, db = pool) {
  */
 export async function findOpenActivation(tokenHash, db = pool) {
   const { rows } = await db.query(
-    `SELECT u.id, u.role, u.status
+    `SELECT u.id, u.status
      FROM email_token t JOIN app_user u ON u.id = t.user_id
      WHERE t.token_hash = $1 AND t.purpose = 'STAFF_ACTIVATION'
        AND t.used_at IS NULL AND t.expires_at > now()`,
