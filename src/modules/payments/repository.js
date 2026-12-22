@@ -183,3 +183,66 @@ export async function findTransaction(transactionId, db) {
   const r = rows[0];
   return r && { ...toTransaction(r), refundsChargeRef: r.refunds_charge_ref };
 }
+
+// ---------------------------------------------------------------------------
+// T-96: read-only money lists for other pairs' screens (US-GAD-02). None of these reads
+// gateway_payment_token_encrypted. Times come back as ISO 8601 instants.
+
+const iso = (d) => (d ? d.toISOString() : null);
+
+/**
+ * W-37, W-42: transactions, newest first, each with the invoice or credit note that
+ * documents it. One row more than `limit` is read, to tell whether there are more.
+ * @returns {Promise<{ transactions: object[], hasMore: boolean }>}
+ */
+export async function listTransactions(limit, offset, db) {
+  const { rows } = await db.query(
+    `SELECT t.id, t.booking_id, t.type, t.status, t.amount_pence, t.gateway_tx_ref,
+            t.last_error_code, t.created_at, t.completed_at,
+            i.id AS invoice_id, i.invoice_number, i.document_type
+     FROM payment_transaction t
+     LEFT JOIN invoice i ON i.transaction_id = t.id
+     ORDER BY t.created_at DESC, t.id DESC
+     LIMIT $1 OFFSET $2`,
+    [limit + 1, offset],
+  );
+  return {
+    transactions: rows.slice(0, limit).map((r) => ({
+      id: r.id,
+      bookingId: r.booking_id,
+      type: r.type,
+      status: r.status,
+      amountPence: r.amount_pence,
+      gatewayTxRef: r.gateway_tx_ref,
+      lastErrorCode: r.last_error_code,
+      createdAt: iso(r.created_at),
+      completedAt: iso(r.completed_at),
+      document: r.invoice_id
+        ? { id: r.invoice_id, number: r.invoice_number, type: r.document_type }
+        : null,
+    })),
+    hasMore: rows.length > limit,
+  };
+}
+
+/** W-31: a booking's invoices and credit notes, in the order they were issued. */
+export async function listInvoicesForBooking(bookingId, db) {
+  const { rows } = await db.query(
+    `SELECT i.id, i.invoice_number, i.document_type, i.amount_pence, i.issued_at,
+            i.transaction_id, t.type AS transaction_type
+     FROM invoice i
+     JOIN payment_transaction t ON t.id = i.transaction_id
+     WHERE i.booking_id = $1
+     ORDER BY i.issued_at, i.invoice_number`,
+    [bookingId],
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    number: r.invoice_number,
+    documentType: r.document_type,
+    amountPence: r.amount_pence,
+    issuedAt: iso(r.issued_at),
+    transactionId: r.transaction_id,
+    transactionType: r.transaction_type,
+  }));
+}
