@@ -198,3 +198,131 @@ async function issueInvoice(documentType, transactionId, snapshot, { db, actor, 
   );
   return { invoiceNumber: issued.invoiceNumber };
 }
+
+/**
+ * F/C-2.1, F/C-2.2 step 1, inside the caller's cancel transaction: the PENDING
+ * DEPOSIT_REFUND row, for `percent` of the deposit rounded to the penny. Asking again for
+ * the same booking returns the same row (BR-17: key booking + DEPOSIT_REFUND).
+ * `reason` and the staff member are kept for admin refunds only (ERD §5).
+ * @param {{ bookingId: string, percent?: number, reason?: string,
+ *   actor?: { id: string, role: string }, requestId?: string }} input
+ * @returns {Promise<{ transactionId: string, status: string, amountPence: number } | null>}
+ *   null when the booking has no paid deposit to refund.
+ */
+export async function startDepositRefund(
+  { bookingId, percent = 100, reason, actor, requestId },
+  { db },
+) {
+  requireTransaction(db, 'startDepositRefund');
+  if (!Number.isInteger(percent) || percent < 1 || percent > 100) {
+    throw new TypeError('A refund is a whole percentage from 1 to 100');
+  }
+  const deposit = await repo.findDeposit(bookingId, db, { lock: true });
+  if (deposit?.status !== 'SUCCEEDED') return null;
+  const amountPence = Math.round((deposit.amountPence * percent) / 100);
+  if (amountPence < 1) return null;
+  const byStaff = actor && actor.role !== 'CUSTOMER';
+  const { transaction, created } = await repo.insertPendingDepositRefund(
+    {
+      bookingId,
+      depositTransactionId: deposit.id,
+      amountPence,
+      idempotencyKey: createIdempotencyKey(bookingId, 'DEPOSIT_REFUND'),
+      reason: byStaff ? (reason ?? null) : null,
+      processedBy: byStaff ? actor.id : null,
+    },
+    db,
+  );
+  if (created) {
+    await audit.record(
+      {
+        ...actorFields(actor),
+        action: 'TRANSACTION_STARTED',
+        entityType: 'PAYMENT_TRANSACTION',
+        entityId: transaction.id,
+        toState: 'PENDING',
+        reason: 'DEPOSIT_REFUND',
+        requestId,
+      },
+      db,
+    );
+  }
+  return {
+    transactionId: transaction.id,
+    status: transaction.status,
+    amountPence: transaction.amountPence,
+  };
+}
+
+/**
+ * F/C-2.1, F/C-2.2 steps 2 and 3, after the cancel has committed: ask the gateway for the
+ * refund against the deposit's own charge (MS-BK-08), then record the outcome in a
+ * transaction of its own. SUCCEEDED issues a credit note copying the deposit invoice's
+ * snapshots. A refusal is FAILED, for the admin queue (BR-28, F/C-8). If the gateway
+ * cannot be reached the row stays PENDING and F/C-8 looks it up later; it is never sent
+ * twice from here. Only a PENDING row is sent, so calling this again is safe.
+ * @returns {Promise<{ outcome: 'SUCCEEDED' | 'FAILED' | 'UNKNOWN', creditNoteNumber?: string }>}
+ */
+export async function sendDepositRefund({ transactionId, actor, requestId }, { deps } = {}) {
+  if (isInTransaction()) throw new GatewayError('GATEWAY_IN_TRANSACTION');
+  const shared = await import('../../shared/db.js');
+  const refund = await repo.findTransaction(transactionId, shared.pool);
+  if (!refund || refund.type !== 'DEPOSIT_REFUND') {
+    throw new TypeError('payments.sendDepositRefund needs a DEPOSIT_REFUND transaction');
+  }
+  if (refund.status !== 'PENDING') {
+    return { outcome: refund.status };
+  }
+
+  const { gateway } = dependencies(deps);
+  let result;
+  try {
+    result = await gateway.refund({
+      bookingId: refund.bookingId,
+      type: 'DEPOSIT_REFUND',
+      chargeRef: refund.refundsChargeRef,
+      amountPence: refund.amountPence,
+    });
+  } catch (error) {
+    // 404 unknown_charge or 422 exceeds_refundable: a definite no. Anything else: unknown.
+    const refused =
+      error instanceof GatewayError &&
+      error.code === 'GATEWAY_HTTP_ERROR' &&
+      [404, 422].includes(error.httpStatus);
+    if (!refused) return { outcome: 'UNKNOWN' };
+    result = { status: 'FAILED', failureCode: 'refund_refused' };
+  }
+
+  const event = (action, toState, reason) => ({
+    ...actorFields(actor),
+    action,
+    entityType: 'PAYMENT_TRANSACTION',
+    entityId: refund.id,
+    fromState: 'PENDING',
+    toState,
+    reason,
+    requestId,
+  });
+
+  return shared.withTransaction(async (db) => {
+    if (result.status !== 'SUCCEEDED') {
+      const code = result.failureCode === 'refund_refused' ? 'REFUND_REFUSED' : 'REFUND_FAILED';
+      if (await repo.markFailed(refund.id, code, db)) {
+        await audit.record(event('TRANSACTION_FAILED', 'FAILED', code), db);
+      }
+      return { outcome: 'FAILED' };
+    }
+    if (!(await repo.markRefundSucceeded(refund.id, result.refundRef, db))) {
+      return { outcome: (await repo.findTransaction(refund.id, db)).status };
+    }
+    await audit.record(event('TRANSACTION_SUCCEEDED', 'SUCCEEDED', 'DEPOSIT_REFUND'), db);
+    const snapshot = await repo.findInvoiceForTransaction(refund.refundsTransactionId, db);
+    if (!snapshot) return { outcome: 'SUCCEEDED' };
+    const { invoiceNumber } = await issueInvoice('CREDIT_NOTE', refund.id, snapshot, {
+      db,
+      actor,
+      requestId,
+    });
+    return { outcome: 'SUCCEEDED', creditNoteNumber: invoiceNumber };
+  });
+}

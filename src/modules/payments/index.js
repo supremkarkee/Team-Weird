@@ -1,6 +1,6 @@
 /**
  * Public payment interfaces. Gateway and token-crypto helpers stay internal.
- * T-41: the deposit (US-BK-03, F/C-1). The T-22.1 account-deletion contract remains a stub.
+ * T-41: the deposit (US-BK-03, F/C-1) and the deposit refund (F/C-2.1, F/C-2.2). The T-22.1 account-deletion contract remains a stub.
  * Importing this module loads no configuration: the service is imported on first use.
  * `deps` ({ gateway, tokenCrypto }) is for tests only; the app leaves it out.
  */
@@ -51,6 +51,31 @@ export async function readDepositReturn(input, options) {
  */
 export async function depositState(bookingId, options) {
   return (await service()).depositState(bookingId, options);
+}
+
+/**
+ * F/C-2.1, F/C-2.2 step 1 (BR-17, BR-18): the PENDING DEPOSIT_REFUND row for `percent`
+ * (default 100) of the paid deposit, inside the caller's cancel transaction. Asking again
+ * returns the same row. Resolves null when there is no paid deposit to refund.
+ * @param {{ bookingId: string, percent?: number, reason?: string, actor?: object,
+ *   requestId?: string }} input
+ * @param {{ db: Pick<import('pg').PoolClient, 'query'> }} options from withTransaction()
+ * @returns {Promise<{ transactionId: string, status: string, amountPence: number } | null>}
+ */
+export async function startDepositRefund(input, options) {
+  return (await service()).startDepositRefund(input, options);
+}
+
+/**
+ * F/C-2.1, F/C-2.2 steps 2 and 3, after the cancel has committed, outside any transaction:
+ * the gateway refund, then SUCCEEDED with a credit note, or FAILED for the admin queue
+ * (BR-28). UNKNOWN leaves the row PENDING for F/C-8. Never throws for a gateway problem.
+ * @param {{ transactionId: string, actor?: object, requestId?: string }} input
+ * @param {{ deps?: object }} [options]
+ * @returns {Promise<{ outcome: 'SUCCEEDED' | 'FAILED' | 'UNKNOWN', creditNoteNumber?: string }>}
+ */
+export async function sendDepositRefund(input, options) {
+  return (await service()).sendDepositRefund(input, options);
 }
 
 /**
