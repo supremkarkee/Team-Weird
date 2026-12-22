@@ -52,3 +52,57 @@ export const paymentReturnSchema = z.object({
   ts: z.string().regex(/^\d{1,12}$/),
   sig: z.string().regex(/^[0-9a-f]{64}$/),
 });
+
+const BOOKING_STATUSES = [
+  'PENDING_PAYMENT',
+  'CONFIRMED',
+  'REASSIGNMENT_REQUIRED',
+  'COMPLETED',
+  'NO_SHOW',
+  'CUSTOMER_CANCELLED',
+  'CANCELLED_ADMIN',
+  'EXPIRED',
+  'UNRESOLVED',
+];
+
+/** A real calendar date written YYYY-MM-DD. */
+const calendarDay = (message) =>
+  z
+    .string({ message })
+    .regex(/^\d{4}-\d{2}-\d{2}$/, message)
+    .refine((value) => {
+      const date = new Date(`${value}T00:00:00Z`);
+      return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+    }, message);
+
+/**
+ * T-98, US-GAD-01 AC1 (W-30): the booking search filters of the T-22.1 contract, all
+ * optional and combined with AND. Unknown filters are refused, not dropped. The
+ * registration is normalised as vehicles does (ERD 2), so "ab12 cde" finds AB12CDE.
+ */
+export const bookingFiltersSchema = z
+  .object(
+    {
+      fromDay: calendarDay('Enter a valid first date').optional(),
+      toDay: calendarDay('Enter a valid last date').optional(),
+      status: z.enum(BOOKING_STATUSES, { message: 'Choose a booking status' }).optional(),
+      technicianId: uuid('Choose a technician').optional(),
+      bayNumber: z
+        .number({ message: 'Choose a bay' })
+        .int('Choose a bay')
+        .positive('Choose a bay')
+        .optional(),
+      registrationNumber: z
+        .string({ message: 'Enter a registration' })
+        .trim()
+        .transform((s) => s.toUpperCase().replace(/\s+/g, ''))
+        .pipe(z.string().regex(/^[A-Z0-9]{2,8}$/, 'Enter a valid UK registration'))
+        .optional(),
+    },
+    { message: 'Search with the filters given' },
+  )
+  .strict('Search only by date, status, technician, bay or registration')
+  .refine((f) => !f.fromDay || !f.toDay || f.fromDay <= f.toDay, {
+    message: 'The first date must be on or before the last',
+    path: ['toDay'],
+  });
