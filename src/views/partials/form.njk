@@ -16,7 +16,7 @@
   </div>
 {% endmacro %}
 
-{% macro selectField(name, label, options, values, errors) %}
+{% macro selectField(name, label, options, values, errors, optionLabels) %}
   {% set fieldId = "field-" + name %}
   {% set error = errors[name] | default('') %}
   {% set selectedValue = values[name] | default('') %}
@@ -29,9 +29,9 @@
     >
       {% for option in options %}
         {% if option == '' %}
-          <option value="" {% if selectedValue == option %}selected{% endif %}>Select an option</option>
+          <option value="" {% if selectedValue == option %}selected{% endif %}>{% if optionLabels and optionLabels[option] %}{{ optionLabels[option] }}{% else %}Select an option{% endif %}</option>
         {% else %}
-          <option value="{{ option }}" {% if selectedValue == option %}selected{% endif %}>{{ option | lower | capitalize }}</option>
+          <option value="{{ option }}" {% if selectedValue == option %}selected{% endif %}>{% if optionLabels and optionLabels[option] %}{{ optionLabels[option] }}{% else %}{{ option | lower | capitalize }}{% endif %}</option>
         {% endif %}
       {% endfor %}
     </select>

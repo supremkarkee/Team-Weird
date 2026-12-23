@@ -251,6 +251,81 @@ body {
   font-size: 1.6rem;
 }
 
+/* US-BK-09, W-26/27: fuel information stays prominent and readable without colour alone. */
+.technician-jobs {
+  max-width: 75rem;
+}
+
+.job-filters {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.job-filters .form-field {
+  margin-bottom: 0;
+}
+
+.job-table {
+  overflow-x: auto;
+}
+
+.job-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.job-table caption {
+  text-align: left;
+  padding-bottom: 0.5rem;
+  font-weight: 700;
+}
+
+.job-table th,
+.job-table td {
+  padding: 0.75rem;
+  border: 1px solid #b1b4b6;
+  text-align: left;
+  vertical-align: top;
+}
+
+.job-table th {
+  background: #f3f2f1;
+}
+
+.job-fuel {
+  margin: 0.5rem 0;
+  padding: 0.75rem;
+  border-left: 0.3rem solid #b25e00;
+  background: #fff4e5;
+  color: #0b0c0c;
+}
+
+.job-fuel-missing {
+  border-color: #b10e1e;
+}
+
+.job-admin-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-bottom: 0;
+}
+
+.job-status {
+  text-transform: capitalize;
+}
+
+.job-details dt {
+  margin-top: 0.75rem;
+  font-weight: 700;
+}
+
+.job-details dd {
+  margin: 0.25rem 0;
+}
+
 /* Text the customer or garage typed over several lines (W-16). */
 .multiline {
   white-space: pre-line;

@@ -4,7 +4,7 @@
 {% block content %}
 <h1>Staff portal</h1>
 {% if signedIn %}
-<p>You are signed in. Your role's pages arrive in later sprints.</p>
+<p>You are signed in.{% if staffNavigation | length %} Choose a section from the staff navigation.{% endif %}</p>
 {% else %}
 <p><a href="/login">Sign in</a> with your staff email, password and the emailed code.</p>
 {% endif %}
