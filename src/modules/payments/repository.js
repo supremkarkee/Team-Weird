@@ -340,3 +340,65 @@ export async function listInvoicesForBooking(bookingId, db) {
     transactionType: r.transaction_type,
   }));
 }
+
+// ---------------------------------------------------------------------------
+// T-55: one booking's money for the customer's own page (W-16, US-BK-08).
+
+/**
+ * What has been collected for a booking, on the card or outside the system, and what has gone
+ * back. `refundPendingPence` is refunds not finished yet: PENDING, or FAILED with nothing
+ * replacing them (BR-28, ERD G-3).
+ * @returns {Promise<{ paidPence: number, refundedPence: number, refundPendingPence: number }>}
+ */
+export async function moneyTotals(bookingId, db) {
+  const { rows } = await db.query(
+    `SELECT
+       coalesce(sum(t.amount_pence) FILTER (
+         WHERE t.status = 'SUCCEEDED'
+           AND t.type IN ('DEPOSIT', 'BALANCE', 'MANUAL_SETTLEMENT')), 0)::int AS paid,
+       coalesce(sum(t.amount_pence) FILTER (
+         WHERE t.status = 'SUCCEEDED'
+           AND t.type IN ('DEPOSIT_REFUND', 'SERVICE_REFUND')), 0)::int AS refunded,
+       coalesce(sum(t.amount_pence) FILTER (
+         WHERE t.type IN ('DEPOSIT_REFUND', 'SERVICE_REFUND')
+           AND (t.status = 'PENDING' OR (t.status = 'FAILED' AND NOT EXISTS (
+             SELECT 1 FROM payment_transaction r WHERE r.replaces_transaction_id = t.id
+           )))), 0)::int AS refund_pending
+     FROM payment_transaction t
+     WHERE t.booking_id = $1`,
+    [bookingId],
+  );
+  return {
+    paidPence: rows[0].paid,
+    refundedPence: rows[0].refunded,
+    refundPendingPence: rows[0].refund_pending,
+  };
+}
+
+/**
+ * US-BK-08 AC1: a booking's invoices and credit notes in full, in the order issued, from the
+ * snapshots taken then (ERD §5).
+ */
+export async function documentsForBooking(bookingId, db) {
+  const { rows } = await db.query(
+    `SELECT i.invoice_number, i.document_type, i.amount_pence, i.issued_at,
+            i.customer_name_snapshot, i.billing_address_snapshot, i.registration_snapshot,
+            i.service_name_snapshot, t.type AS transaction_type
+     FROM invoice i
+     JOIN payment_transaction t ON t.id = i.transaction_id
+     WHERE i.booking_id = $1
+     ORDER BY i.issued_at, i.invoice_number`,
+    [bookingId],
+  );
+  return rows.map((r) => ({
+    number: r.invoice_number,
+    documentType: r.document_type,
+    transactionType: r.transaction_type,
+    amountPence: r.amount_pence,
+    issuedAt: iso(r.issued_at),
+    customerName: r.customer_name_snapshot,
+    billingAddress: r.billing_address_snapshot,
+    registration: r.registration_snapshot,
+    serviceName: r.service_name_snapshot,
+  }));
+}

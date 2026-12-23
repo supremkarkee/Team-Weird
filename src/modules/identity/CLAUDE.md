@@ -113,6 +113,20 @@ Implemented on T-37.2 (rate limits, NFR-SEC-05, AD-10, EC-39):
 - The per-IP limiter always comes first. `createRegistrationRouter` now needs `securityLog`.
 - Limiter counts live in each app instance, so route tests create a new app in `beforeEach`.
 
+Implemented on T-49.3 (email change, US-ACC-02; the flow and pages are in accounts):
+
+- `email-change.js`, exported through `index.js` for the accounts module:
+  `checkCurrentPassword(userId, password, { securityLog, request })` (true or false; a wrong
+  one logs REAUTH_FAILED and, like EC-40, does not count toward the lockout),
+  `isEmailInUse(email, { db })`, `createEmailChangeToken(userId, newEmail, { db })` (cancels
+  any open EMAIL_CHANGE link, stores the new one with `pending_email`, 24 hours, returns the
+  raw token) and `confirmEmailChange(token, { db })` (copies `pending_email` into USER.email
+  and uses up the link; returns `{ userId, oldEmail, newEmail }`, or nothing if the link is no
+  good or the address was taken meanwhile, decided by the unique constraint under a savepoint).
+- The EMAIL_CHANGE token functions in `repository.js` check only the link, never the role.
+- `endOldCredentials` now also cancels open EMAIL_CHANGE links (EC-45, MS-APP-15), so a
+  password change or reset cancels a pending email change.
+
 Implemented on T-51.3 (tech admin password reset, US-STF-04, EC-43):
 
 - `prepareAdminPasswordReset(userId, { db })` (exported) runs inside the caller's
@@ -131,9 +145,7 @@ Implemented on T-51.3 (tech admin password reset, US-STF-04, EC-43):
 Implemented on T-50.3 (delete account, US-ACC-03, EC-46), in `account-deletion.js` and
 exported for the accounts module:
 
-- `checkCurrentPassword(userId, password, { securityLog, request, portal })` returns whether
-  the password is right; a wrong one is logged as REAUTH_FAILED and does not count toward the
-  lockout (as EC-40). T-49.3 (change email) can use it too.
+- Deletion uses `checkCurrentPassword` from `email-change.js` (T-49.3) for the password check.
 - `lockUserForDeletion(userId, { db })` locks the USER row and returns `{ role, status }`.
 - `anonymiseCustomerUser(userId, { db })`, in the caller's transaction: the email becomes
   `deleted-<id>@deleted.invalid` (still unique; the real address can register again), the

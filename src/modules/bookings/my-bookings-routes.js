@@ -1,5 +1,5 @@
-// A customer's own bookings, customer portal only: the list (W-15, US-BK-07, T-54) and
-// cancelling (W-17, US-BK-04, US-BK-05, T-53). The booking's detail (W-16) comes with T-55.
+// A customer's own bookings, customer portal only: the list (W-15, US-BK-07, T-54), one
+// booking (W-16, US-BK-08, T-55) and cancelling it (W-17, US-BK-04, US-BK-05, T-53).
 // app.js mounts this router at /bookings behind requirePortal('APP').
 import { Router } from 'express';
 
@@ -7,12 +7,23 @@ import { requireRole } from '../../shared/auth.js';
 import { ConflictError, ValidationError } from '../../shared/errors.js';
 import { validate } from '../../shared/validate.js';
 
+import { getMyBooking } from './booking-detail.js';
 import { listMyBookings, STATUS_LABELS } from './my-bookings.js';
 import { dateTime, longDate, validateBookingId } from './route-helpers.js';
 import { cancelOwnBooking, getCancellation } from './self-cancel.js';
 import { myBookingsSchema } from './validation.js';
 
+// What each invoice or credit note is for, by the transaction it documents (ERD §5).
+const DOCUMENT_FOR = {
+  DEPOSIT: 'Deposit',
+  BALANCE: 'Balance',
+  MANUAL_SETTLEMENT: 'Balance, paid to the garage',
+  DEPOSIT_REFUND: 'Deposit refund',
+  SERVICE_REFUND: 'Refund',
+};
+
 const LIST = 'bookings/views/my-bookings.njk';
+const DETAIL = 'bookings/views/booking-detail.njk';
 const CANCEL = 'bookings/views/cancel.njk';
 
 /**
@@ -43,6 +54,26 @@ export function createMyBookingsRouter({ paymentDeps } = {}) {
       bookings: bookings.map((b) => ({
         ...b,
         dateLabel: longDate.format(new Date(`${b.day}T00:00:00Z`)),
+      })),
+    });
+  });
+
+  // W-16 Booking detail
+  router.get('/:id', async (req, res) => {
+    const { id } = validateBookingId(req.params);
+    const booking = await getMyBooking(req.user, id);
+    if (!booking) return res.redirect(`/book/hold/${id}`); // still, or only ever, a checkout: W-13
+    res.set('Cache-Control', 'no-store'); // Back must show the current status
+    return res.render(DETAIL, {
+      booking,
+      dateLabel: longDate.format(new Date(`${booking.day}T00:00:00Z`)),
+      cancelUntilLabel: booking.cancelUntil && dateTime.format(booking.cancelUntil),
+      cancelledLabel: booking.cancelledAt && dateTime.format(booking.cancelledAt),
+      completedLabel: booking.serviceRecord && dateTime.format(booking.serviceRecord.completedAt),
+      documents: booking.account.documents.map((d) => ({
+        ...d,
+        purpose: DOCUMENT_FOR[d.transactionType],
+        issuedLabel: longDate.format(new Date(d.issuedAt)),
       })),
     });
   });
