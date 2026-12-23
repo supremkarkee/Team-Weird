@@ -1,5 +1,6 @@
 // T-41, US-BK-03: paying the deposit (W-13, W-14; F/C-1) through the real app, with a fake
 // gateway passed to createApp. T-42.2, BR-16: a deposit that succeeds late (F/C-6.2).
+// T-43.2, BR-43: never for a vehicle archived meanwhile.
 // As in checkout-hold.test.js, every table is an empty
 // temporary copy (search_path=pg_temp), so each test sees exactly the garage it sets up.
 import assert from 'node:assert/strict';
@@ -243,10 +244,9 @@ async function invoiceCount() {
 }
 
 async function placement(id) {
-  const { rows } = await pool.query(
-    `SELECT bay_number, technician_id FROM booking WHERE id = $1`,
-    [id],
-  );
+  const { rows } = await pool.query(`SELECT bay_number, technician_id FROM booking WHERE id = $1`, [
+    id,
+  ]);
   return { bay: rows[0].bay_number, technician: rows[0].technician_id };
 }
 
@@ -536,6 +536,8 @@ describe('T-42.2 / BR-16, F/C-6.2: a deposit that succeeds too late', () => {
     const page = (await me.get(`/book/hold/${id}`).expect(200)).text;
     assert.match(page, /refunding your £6\.00 deposit in full/);
     assert.doesNotMatch(page, /\/pay"/, 'no Pay button');
+    // T-43.2: back to W-11, which works even if the vehicle has been archived since.
+    assert.match(page, /href="\/book\?vehicleId=/);
   });
 
   test('BR-16: lapsed, and someone else took the only bay: refunded in full', async () => {
@@ -555,6 +557,34 @@ describe('T-42.2 / BR-16, F/C-6.2: a deposit that succeeds too late', () => {
     await lapse(id);
     await moreCapacity();
     await confirmedAtNine(day, { bay: 2, technician: TECH2, mine: true }); // bay 1 and TECH free
+    await comeBack(me, id).expect(303);
+
+    assert.equal((await booking(id)).status, 'EXPIRED');
+    assert.deepEqual(await refunds(), [{ status: 'SUCCEEDED', amount_pence: 600 }]);
+  });
+
+  test('T-43.2, BR-43, EC-42: lapsed, and the vehicle was archived meanwhile: refunded, never booked', async () => {
+    const { me, id } = await holding();
+    await pay(me, id).expect(303);
+    await lapse(id); // the lapsed hold no longer blocks archiving (BR-04)
+    await pool.query('UPDATE vehicle SET archived_at = now() WHERE id = $1', [MY_CAR]);
+    await comeBack(me, id).expect(303);
+
+    assert.equal((await booking(id)).status, 'EXPIRED');
+    assert.deepEqual(await refunds(), [{ status: 'SUCCEEDED', amount_pence: 600 }]);
+    assert.equal(await invoiceCount(), 0);
+  });
+
+  test('EC-42: the deposit lands after the slot has started: refunded, not confirmed', async () => {
+    const { me, id } = await holding();
+    await pay(me, id).expect(303);
+    // The hold ran out and the slot's own time has passed (BR-45: the database clock).
+    await pool.query(
+      `UPDATE booking SET expires_at = now() - interval '1 hour',
+         start_at = now() - interval '30 minutes', end_at = now() + interval '30 minutes'
+       WHERE id = $1`,
+      [id],
+    );
     await comeBack(me, id).expect(303);
 
     assert.equal((await booking(id)).status, 'EXPIRED');

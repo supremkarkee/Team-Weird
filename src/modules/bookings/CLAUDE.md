@@ -102,6 +102,16 @@ commit (BR-18). No invoice is issued, so there is no credit note. A booking that
 already expired is never brought back (EC-41): it is refunded. W-13 shows the `refunded`
 view. The hold sweep (BR-20) is still to come.
 
+T-43.2 is the vehicle locking agreement with vehicles (BR-43, the reference feature).
+Booking creation calls `vehicles.lockForBooking(customerId, vehicleId, { db })` in its
+own transaction: `startCheckout` after the account lock, and `completeDeposit`'s success
+transaction before the day lock. It locks the vehicle row FOR SHARE and returns
+undefined for a missing, foreign or archived vehicle: checkout refuses it (403), and a
+deposit that lands for one is refunded (settleLatePayment, EC-42). Archiving locks the row FOR
+UPDATE and then calls `hasActiveBookingForVehicle`, so the two always wait for each other
+and the result is consistent (`tests/vehicle-lock.test.js`). Lock order everywhere:
+checkout account, then vehicle, then day (earliest first), then bay (lowest first).
+
 ## Rules and testing
 
 Availability responses contain only permitted dates/times. Booking validation, allocation and

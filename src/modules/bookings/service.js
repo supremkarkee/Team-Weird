@@ -131,8 +131,9 @@ export async function chosenSlot(settings, service, day, time) {
 /**
  * US-BK-02, TR-01 (F/C-1 transaction 1): start checkout by holding the chosen slot.
  *
- * The account lock comes first, then the BR-07 and BR-08 checks, then T-40's
- * allocation (BR-12 day and bay locks, re-check, insert), all in one transaction.
+ * The account lock comes first, then the vehicle (T-43.2, BR-43), then the BR-07 and
+ * BR-08 checks, then T-40's allocation (BR-12 day and bay locks, re-check, insert), all
+ * in one transaction.
  *
  * @param {{ id: string, role: string }} actor req.user
  * @param {{ vehicleId: string, serviceId: string, day: string, time: string }} input
@@ -140,7 +141,8 @@ export async function chosenSlot(settings, service, day, time) {
  *   tie-break, for tests; routes leave it out (Math.random)
  * @returns {Promise<{ id: string }>} the hold
  * @throws {ValidationError} the service is not active or the slot is not bookable (400)
- * @throws {ForbiddenError} not a customer, or not their own active vehicle (403)
+ * @throws {ForbiddenError} not a customer, or not their own active vehicle, including
+ *   one archived while this checkout waited for its lock (403)
  * @throws {CheckoutRefusedError} BR-07 or BR-08 (409)
  * @throws {import('./allocation.js').SlotTakenError} the slot went first (409)
  */
@@ -163,6 +165,13 @@ export async function startCheckout(actor, input, { requestId, random } = {}) {
 
   return withTransaction(async (db) => {
     await repo.lockCheckoutAccount(actor.id, db);
+
+    // T-43.2, BR-43: lock the vehicle (FOR SHARE) and check it again under the lock, before
+    // any day or bay lock. Archiving waits for this transaction, and a checkout that waited
+    // for an archive sees the vehicle archived and is refused.
+    if (!(await vehicles.lockForBooking(actor.id, vehicle.id, { db }))) {
+      throw new ForbiddenError('not_owner');
+    }
 
     // BR-08: one open hold (CFG-14) and two active bookings (CFG-13), this one included.
     const counts = await repo.checkoutCounts(actor.id, db);
@@ -384,9 +393,12 @@ export async function completeDeposit(actor, bookingId, query, options = {}) {
     return;
   }
 
-  // SUCCEEDED. Lock the booking's day first (BR-12), then read the booking again under it.
+  // SUCCEEDED. Lock the vehicle (T-43.2, BR-43), then the booking's day (BR-12), then read
+  // the booking again under them. A vehicle archived after its hold lapsed cannot be
+  // booked: the payment is refunded (settleLatePayment).
   const { day } = seen;
   const refund = await withTransaction(async (db) => {
+    const vehicleActive = Boolean(await vehicles.lockForBooking(actor.id, seen.vehicleId, { db }));
     await garage.lockDays([day], { db });
     const booking = await repo.bookingForPayment(bookingId, actor.id, db);
     if (booking.status === 'CONFIRMED') {
@@ -394,8 +406,13 @@ export async function completeDeposit(actor, bookingId, query, options = {}) {
       return null;
     }
     const onTime =
-      booking.holdValid && booking.day === day && (await technicianStillFree(booking, db));
-    if (!onTime) return settleLatePayment(booking, result, { db, actor, requestId });
+      vehicleActive &&
+      booking.holdValid &&
+      booking.day === day &&
+      (await technicianStillFree(booking, db));
+    if (!onTime) {
+      return settleLatePayment(booking, result, { db, actor, requestId, vehicleActive });
+    }
 
     await result.settle(db, { invoice: await invoiceFor(booking, actor, db) });
     await repo.confirmHold(bookingId, db); // TR-02
@@ -442,8 +459,9 @@ function confirmedEvent(bookingId, actor, requestId, reason) {
 
 /**
  * T-42.2, BR-16, F/C-6.2: the deposit succeeded, but after the hold lapsed, or once the
- * hold's technician or bay was no longer free. Runs inside completeDeposit's transaction,
- * after the day lock (BR-12).
+ * hold's technician or bay was no longer free, or once its vehicle was archived. Runs
+ * inside completeDeposit's transaction, after the vehicle lock (T-43.2) and the day lock
+ * (BR-12).
  *
  * - A bay and a technician are still free for the same slot (findLateSlot): record the
  *   charge, move the booking to them if they are new (BOOKING_REALLOCATED), confirm it
@@ -454,12 +472,17 @@ function confirmedEvent(bookingId, actor, requestId, reason) {
  *
  * A booking that is no longer PENDING_PAYMENT (it expired before the money arrived) is
  * never brought back: TR-02 starts only from PENDING_PAYMENT, so it is refunded (EC-41).
+ * Nor is a booking whose vehicle was archived after its hold lapsed (BR-43, EC-42).
  *
  * @returns {Promise<{ transactionId: string } | null>} the refund for the caller to send
  *   after the commit, or null when the booking was confirmed
  */
-async function settleLatePayment(booking, result, { db, actor, requestId }) {
-  const slot = booking.status === 'PENDING_PAYMENT' ? await findLateSlot(booking, db) : undefined;
+async function settleLatePayment(booking, result, { db, actor, requestId, vehicleActive }) {
+  // T-43.2, BR-43: a vehicle archived after the hold lapsed is never booked.
+  const slot =
+    vehicleActive && booking.status === 'PENDING_PAYMENT'
+      ? await findLateSlot(booking, db)
+      : undefined;
 
   if (slot) {
     await result.settle(db, { invoice: await invoiceFor(booking, actor, db) });
@@ -518,8 +541,8 @@ async function settleLatePayment(booking, result, { db, actor, requestId }) {
 
 /**
  * BR-16, re-allocating if needed: the booking's own slot, checked again under the day
- * lock and leaving the booking itself out, as a reschedule does (BR-35): the day is not
- * closed (BR-01), the vehicle has no other active booking then (BR-07), and a bay and a
+ * lock and leaving the booking itself out, as a reschedule does (BR-35): the slot has not
+ * already started (BR-45 clock; EC-42), the day is not closed (BR-01), the vehicle has no other active booking then (BR-07), and a bay and a
  * technician are free for the whole slot (BR-05, BR-06). The booking keeps its own bay
  * and technician when they are still free; otherwise T-40's chooseBay (BR-10) and
  * chooseTechnician (BR-11) pick new ones. The chosen bay is locked after the day (BR-12).
@@ -529,6 +552,8 @@ async function settleLatePayment(booking, result, { db, actor, requestId }) {
  *   when nothing is free
  */
 async function findLateSlot(booking, db, { random = Math.random } = {}) {
+  // EC-42: a deposit that lands after the slot has started cannot book it.
+  if (!booking.startsInFuture) return undefined;
   const slot = {
     day: booking.day,
     startAt: new Date(booking.startAt),

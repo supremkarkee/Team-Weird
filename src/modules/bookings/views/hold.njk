@@ -27,7 +27,8 @@
 {% elif hold.view == 'refunded' %}
   {# T-42.2, BR-16: paid after the hold lapsed, and no bay or technician was free. #}
   <p class="field-error" role="alert">Your payment arrived after your slot was released, and the slot is no longer free. We are refunding your {{ hold.depositPence | pence }} deposit in full, and you have not been booked in.</p>
-  <p><a href="/book/date?vehicleId={{ hold.vehicleId }}&amp;serviceId={{ hold.serviceId }}&amp;day={{ hold.day }}">Choose another time</a></p>
+  {# W-11, not W-12: the vehicle may have been archived meanwhile (T-43.2); W-11 pre-selects it only if it is still mine. #}
+  <p><a href="/book?vehicleId={{ hold.vehicleId }}&amp;serviceId={{ hold.serviceId }}">Book another time</a></p>
 {% elif hold.view == 'failed' %}
   {# US-BK-03 AC2, EC-38 #}
   <p class="field-error" role="alert">Your payment did not go through, so nothing was charged and the slot has been released.</p>

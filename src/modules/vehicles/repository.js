@@ -62,6 +62,16 @@ export async function findByIdForUpdate(id, db) {
   return toVehicle(rows[0]);
 }
 
+/**
+ * T-43.2, BR-43: the lock booking creation takes. FOR SHARE lets several bookings for the
+ * vehicle go ahead together, but waits for an archive (FOR UPDATE above), and an archive
+ * waits for it, so the archived_at read here cannot change before the booking commits.
+ */
+export async function findByIdForShare(id, db) {
+  const { rows } = await db.query(`SELECT ${COLUMNS} FROM vehicle WHERE id = $1 FOR SHARE`, [id]);
+  return toVehicle(rows[0]);
+}
+
 export async function insert(v, db = pool) {
   const { rows } = await db.query(
     `INSERT INTO vehicle (owner_id, registration_number, make, model, manufacture_year,

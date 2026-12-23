@@ -17,10 +17,10 @@ only the shared building blocks in `src/shared`.
   `app.js` mounts the router at `/vehicles` behind `requirePortal('APP')`; `routes.js` applies
   `requireRole('CUSTOMER')` to every route; the app-wide CSRF check in `app.js` covers every
   POST. `getForStaff` is not an HTTP route.
-- `service.js` exposes `listMyVehicles`, `addVehicle`, `getOwnedVehicle`, `updateVehicle` and
-  `archiveVehicle`. Errors are the shared `ValidationError`, `ForbiddenError` and `ConflictError`.
-- `repository.js` exposes `listActiveByOwner`, `findById`, `findByIdForUpdate`, `findForStaff`,
-  `insert`, `update` and `archive`, each taking an optional `db` (the pool or a transaction
+- `service.js` exposes `listMyVehicles`, `addVehicle`, `getOwnedVehicle`, `updateVehicle`,
+  `archiveVehicle` and `lockForBooking`. Errors are the shared `ValidationError`, `ForbiddenError` and `ConflictError`.
+- `repository.js` exposes `listActiveByOwner`, `findById`, `findByIdForUpdate`,
+  `findByIdForShare`, `findForStaff`, `insert`, `update` and `archive`, each taking an optional `db` (the pool or a transaction
   client).
 - `getForStaff(vehicleId, { db })` is the internal staff read contract added by T95.1. It
   validates `vehicleId` as a UUID, returns the permitted vehicle fields including `fuelType`,
@@ -31,7 +31,16 @@ only the shared building blocks in `src/shared`.
 - Templates are rendered as `vehicles/views/list.njk` and `vehicles/views/form.njk`.
 
 Archiving calls the bookings contract `hasActiveBookingForVehicle(vehicleId, { db })` inside the
-transaction that locks the vehicle row. No migration belongs here; issue #27 owns the schema.
+transaction that locks the vehicle row FOR UPDATE.
+
+T-43.2 (BR-43) is the locking agreement with bookings: `lockForBooking(ownerId, vehicleId, { db })`
+is published in `index.js` for booking creation. It needs the caller's transaction client,
+locks the row FOR SHARE, and returns the vehicle, or undefined if it is missing, archived or
+someone else's. Bookings calls it before its BR-12 day and bay locks. FOR SHARE and FOR UPDATE
+wait for each other, so a vehicle is never archived while a booking for it is being created.
+Tested in `src/modules/bookings/tests/vehicle-lock.test.js`.
+
+No migration belongs here; issue #27 owns the schema.
 
 ## Rules and testing
 

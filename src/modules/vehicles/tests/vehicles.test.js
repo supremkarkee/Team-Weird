@@ -174,6 +174,9 @@ describe('vehicles reference feature', () => {
   let app;
 
   before(async () => {
+    // These tests add and delete rows, so never against the development database.
+    const { rows } = await query('SELECT current_database() AS name');
+    assert.equal(rows[0].name, 'garage_test', 'Vehicles tests need the garage_test database');
     app = createApp();
     await ensureCustomer(ME, 't14-customer@test.invalid', 'Test Customer');
     await ensureCustomer(OTHER, 't14-other@test.invalid', 'Other Customer');
