@@ -27,6 +27,7 @@ import { createDashboardRouter } from './modules/operations/index.js';
 import { router as garageRouter, listActiveServices, getSettings } from './modules/garage/index.js';
 import {
   createPasswordResetRouter,
+  createStaffPasswordResetRouter,
   createRegistrationRouter,
   createSignInRouter,
   createStaffSignInRouter,
@@ -38,6 +39,9 @@ import { sendMail as defaultSendMail } from './shared/mail.js';
 // Imported from routes.js, not index.js, so importing bookings' public interface stays
 // free of configuration and database setup for other modules (see bookings/index.js).
 import { createBookingRouter } from './modules/bookings/routes.js';
+// T-51.3: from routes.js, not index.js, so bookings and garage can import the staff
+// module's index (listActiveTechnicians) without loading identity and mail.
+import { createStaffAccountsRouter } from './modules/staff/routes.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -193,9 +197,15 @@ export function createApp({
     (req.portal === 'STAFF' ? staffSignIn : customerSignIn)(req, res, next),
   );
 
-  // US-AUTH-08: password reset (W-05, W-06), customer portal only
-  app.use(['/forgot-password', '/reset-password'], requirePortal('APP'));
-  app.use(createPasswordResetRouter({ sendMail, securityLog }));
+  // US-AUTH-08: password reset (W-05, W-06). Forgot password is on the customer portal only:
+  // staff ask the tech admin. W-06 is on both portals, each with its own router, for links
+  // the tech admin sends (T-51.3, US-STF-04); each accepts only its own accounts' links.
+  app.use('/forgot-password', requirePortal('APP'));
+  const customerReset = createPasswordResetRouter({ sendMail, securityLog });
+  const staffReset = createStaffPasswordResetRouter({ securityLog });
+  app.use((req, res, next) =>
+    (req.portal === 'STAFF' ? staffReset : customerReset)(req, res, next),
+  );
 
   // US-AUTH-07: any signed-in user changes their password (W-20) at /change-password on
   // their own portal (EC-40). A signed-out customer is sent to sign in first (US-PUB-02).
@@ -222,6 +232,14 @@ export function createApp({
 
   // US-AUTH-04: new staff set their own password from the emailed link (W-24), staff portal only
   app.use('/activate', requirePortal('STAFF'), createActivationRouter({ securityLog }));
+
+  // T-51.3: W-39, W-40 staff accounts (US-STF-01 to US-STF-04), tech admin only (NFR-SEC-01)
+  app.use(
+    '/staff-accounts',
+    requirePortal('STAFF'),
+    requireRole('TECH_ADMIN'),
+    createStaffAccountsRouter({ sendMail }),
+  );
 
   // US-BK-17: Garage settings are restricted to garage administrators on the staff portal.
   app.use('/settings', requirePortal('STAFF'), requireRole('GARAGE_ADMIN'), garageRouter);

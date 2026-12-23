@@ -1,0 +1,88 @@
+{# W-39 Staff accounts (US-STF-01 to US-STF-04, AD-07). Tech admin only. #}
+{% extends "layouts/staff.njk" %}
+{% from "partials/flash.njk" import flashMessage %}
+{% block title %}Staff accounts{% endblock %}
+{% block content %}
+  <h1>Staff accounts</h1>
+  {% for item in messages %}
+    {{ flashMessage(item.message, 'alert' if item.type == 'warning' else 'status') }}
+  {% endfor %}
+
+  <p><a href="/staff-accounts/new">Create staff account</a></p>
+
+  {% if accounts | length %}
+    <table class="staff-accounts">
+      <caption>Staff members, by name</caption>
+      <thead>
+        <tr>
+          <th scope="col">Name</th>
+          <th scope="col">Email</th>
+          <th scope="col">Role</th>
+          <th scope="col">Status</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for account in accounts %}
+          {% set isMe = account.id == me %}
+          {% set lastTechAdmin = onlyOneTechAdmin and account.role == 'TECH_ADMIN' and account.status == 'ACTIVE' %}
+          <tr>
+            <td>{{ account.fullName }}</td>
+            <td>{{ account.email }}</td>
+            <td>{{ roleLabels[account.role] }}</td>
+            <td>
+              {{ 'Active' if account.status == 'ACTIVE' else 'Disabled' }}
+              {% if not account.hasPassword %}<br><span class="hint">No password set yet</span>{% endif %}
+            </td>
+            <td>
+              {% if isMe %}
+                {# AD-07: no changes to your own account #}
+                <p class="hint">This is your account. Another tech admin must change it.</p>
+              {% else %}
+                {% if account.status == 'ACTIVE' %}
+                  {% if lastTechAdmin %}
+                    <p class="hint">The last active tech admin cannot be disabled or given another role.</p>
+                  {% else %}
+                    <form method="post" action="/staff-accounts/{{ account.id }}/disable">
+                      <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                      <button type="submit" data-disable-on-submit>Disable</button>
+                    </form>
+                  {% endif %}
+                {% elif account.status == 'DISABLED' %}
+                  <form method="post" action="/staff-accounts/{{ account.id }}/enable">
+                    <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                    <button type="submit" data-disable-on-submit>Enable</button>
+                  </form>
+                {% endif %}
+
+                {% if not lastTechAdmin %}
+                  <form method="post" action="/staff-accounts/{{ account.id }}/role">
+                    <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                    <label for="role-{{ account.id }}">New role for {{ account.fullName }}</label>
+                    <select id="role-{{ account.id }}" name="role">
+                      {% for role in roles %}
+                        {% if role != account.role %}
+                          <option value="{{ role }}">{{ roleLabels[role] }}</option>
+                        {% endif %}
+                      {% endfor %}
+                    </select>
+                    <button type="submit" data-disable-on-submit>Change role</button>
+                  </form>
+                {% endif %}
+
+                {% if account.status == 'ACTIVE' %}
+                  <form method="post" action="/staff-accounts/{{ account.id }}/password-reset">
+                    <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                    <button type="submit" data-disable-on-submit>Send password reset</button>
+                  </form>
+                {% endif %}
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p>There are no staff accounts yet.</p>
+  {% endif %}
+{% endblock %}

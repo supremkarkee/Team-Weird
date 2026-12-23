@@ -1,7 +1,8 @@
 // US-AUTH-08 password reset: W-05 Forgot password and W-06 Set new password.
+// T-51.3 (US-STF-04): W-06 also on the staff portal, for links the tech admin sends.
 // Thin: rate limits, validate, call the service, redirect (Post/Redirect/Get).
-// app.js lets only the customer portal reach /forgot-password and /reset-password
-// (requirePortal('APP')), and the app-wide CSRF check runs for every POST first.
+// app.js lets only the customer portal reach /forgot-password; /reset-password is on both
+// portals, each with its own router. The app-wide CSRF check runs for every POST first.
 // These pages are public: the customer cannot sign in.
 import { Router } from 'express';
 import { validate } from '../../shared/validate.js';
@@ -13,6 +14,53 @@ import * as service from './password-reset-service.js';
 
 const FORGOT = 'identity/views/forgot-password.njk';
 const RESET = 'identity/views/reset-password.njk';
+const LAYOUTS = Object.freeze({ APP: 'layouts/public.njk', STAFF: 'layouts/staff.njk' });
+
+/**
+ * W-06 Set new password, for one portal. Each portal accepts only links for its own
+ * accounts (resetPassword checks), and logs PASSWORD_CHANGED for that portal.
+ */
+function addResetRoutes(router, { securityLog, portal }) {
+  const view = (locals) => ({ layout: LAYOUTS[portal], portal, ...locals });
+
+  // W-06: the link from the email only shows the form, with the token in a hidden field.
+  // The token is checked and used up on the POST only, because mail scanners open links.
+  router.get('/reset-password', (req, res) => {
+    const token = req.query.token;
+    if (!isToken(token)) return res.status(400).render(RESET, view({ state: 'invalid' }));
+    return res.render(RESET, view({ state: 'form', token, errors: {} }));
+  });
+
+  router.post('/reset-password', async (req, res) => {
+    const token = req.body.token;
+    if (!isToken(token)) return res.status(400).render(RESET, view({ state: 'invalid' }));
+
+    let password;
+    try {
+      ({ password } = validate(resetPasswordSchema, req.body));
+    } catch (err) {
+      if (err instanceof ValidationError) {
+        // The link is not used up by a password that breaks the policy
+        return res.status(400).render(RESET, view({ state: 'form', token, errors: err.fields }));
+      }
+      throw err;
+    }
+
+    const changed = await service.resetPassword(token, password, {
+      securityLog,
+      portal,
+      request: { ipAddress: req.ip, userAgent: req.get('user-agent'), requestId: req.id },
+    });
+    // Used, expired, or a link for the other portal's accounts
+    if (!changed) return res.status(400).render(RESET, view({ state: 'invalid' }));
+    return res.redirect('/reset-password/done');
+  });
+
+  // W-06 success, leading to sign in on this portal
+  router.get('/reset-password/done', (req, res) => {
+    res.render(RESET, view({ state: 'done' }));
+  });
+}
 
 /**
  * @param {{ sendMail?: Function, securityLog: { record: Function } }} deps
@@ -50,41 +98,22 @@ export function createPasswordResetRouter({ sendMail = defaultSendMail, security
     res.render(FORGOT, { state: 'sent' });
   });
 
-  // W-06: the link from the email only shows the form, with the token in a hidden field.
-  // The token is checked and used up on the POST only, because mail scanners open links.
-  router.get('/reset-password', (req, res) => {
-    const token = req.query.token;
-    if (!isToken(token)) return res.status(400).render(RESET, { state: 'invalid' });
-    return res.render(RESET, { state: 'form', token, errors: {} });
-  });
+  addResetRoutes(router, { securityLog, portal: 'APP' });
 
-  router.post('/reset-password', async (req, res) => {
-    const token = req.body.token;
-    if (!isToken(token)) return res.status(400).render(RESET, { state: 'invalid' });
+  return router;
+}
 
-    let password;
-    try {
-      ({ password } = validate(resetPasswordSchema, req.body));
-    } catch (err) {
-      if (err instanceof ValidationError) {
-        // The link is not used up by a password that breaks the policy
-        return res.status(400).render(RESET, { state: 'form', token, errors: err.fields });
-      }
-      throw err;
-    }
-
-    const changed = await service.resetPassword(token, password, {
-      securityLog,
-      request: { ipAddress: req.ip, userAgent: req.get('user-agent'), requestId: req.id },
-    });
-    if (!changed) return res.status(400).render(RESET, { state: 'invalid' }); // used or expired
-    return res.redirect('/reset-password/done');
-  });
-
-  // W-06 success, leading to sign in
-  router.get('/reset-password/done', (req, res) => {
-    res.render(RESET, { state: 'done' });
-  });
-
+/**
+ * T-51.3, US-STF-04: W-06 on the staff portal, where a staff member sets the password from
+ * a link the tech admin sent. There is no forgot-password page for staff: they ask the
+ * tech admin (US-AUTH-08).
+ * @param {{ securityLog: { record: Function } }} deps
+ */
+export function createStaffPasswordResetRouter({ securityLog }) {
+  if (!securityLog || typeof securityLog.record !== 'function') {
+    throw new TypeError('The staff password reset router needs the security logger');
+  }
+  const router = Router();
+  addResetRoutes(router, { securityLog, portal: 'STAFF' });
   return router;
 }

@@ -21,8 +21,28 @@ returns `[{ id, fullName }]` for accounts whose `app_user.role` is `TECHNICIAN` 
 `app_user.status` is `ACTIVE`, ordered by `fullName` and then UUID. It returns `[]` when no
 technician matches and propagates database failures. The optional `db` is the pool or an
 existing transaction client. The query selects no email, password hash, recovery code,
-session or other authentication fields. Staff administration and break-glass functions
-remain pending the owning pair's public contract; do not invent signatures here.
+session or other authentication fields. Break-glass functions remain pending the owning
+pair's public contract; do not invent signatures here.
+
+Implemented on T-51.3 (staff accounts, US-STF-01 to US-STF-04, W-39, W-40, AD-07, EC-43):
+
+- `routes.js`: `createStaffAccountsRouter({ sendMail })`, mounted by app.js at
+  `/staff-accounts` on the staff portal behind `requireRole('TECH_ADMIN')`. app.js imports it
+  from `routes.js`, not `index.js`, so `index.js` stays a light read contract for bookings and
+  garage. GET `/` is W-39, GET `/new` is W-40, POST `/` creates, and POST `/:id/disable`,
+  `/:id/enable`, `/:id/role` and `/:id/password-reset` change one account.
+- `accounts-service.js`: every function checks the actor is a tech admin again, refuses their
+  own account (403), and refuses SUPER_ADMIN or SUPPORT as a new role (403). Disable, enable
+  and role change manage only TECHNICIAN, GARAGE_ADMIN and TECH_ADMIN accounts (anything else
+  is a 403). Each change locks the active tech admins, then the target, so two changes cannot
+  together leave no active tech admin (409). A 409 is shown as a warning on W-39.
+- Logs (ERD §7): every change writes an AUDIT_EVENT on the target (`STAFF_CREATED`,
+  `STAFF_DISABLED`, `STAFF_ENABLED`, `STAFF_ROLE_CHANGED` with `{ role: { from, to } }`,
+  `PASSWORD_RESET_SENT`). Disable and role change end every session of the target and write
+  SESSION_REVOKED; a reset writes PASSWORD_RESET_SENT. Both security events name the tech admin.
+- A new staff account has no password: the activation email (T-34) lets them set it.
+- Not done here: BR-34 reassignment when a technician is disabled or moved to another role.
+  That is T-52.3 (#90), through `bookings.flagForReassignment`.
 
 ## Rules and testing
 
