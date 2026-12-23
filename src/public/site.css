@@ -2,3 +2,66 @@ body {
   font-family: system-ui, sans-serif;
   margin: 2rem;
 }
+
+/* Shared messages and forms. Colours meet WCAG AA contrast on their backgrounds. */
+
+/* One-time messages (partials/flash.njk): role="status" for success, role="alert" for warnings. */
+.flash-message {
+  max-width: 40rem;
+  margin: 1rem 0;
+  padding: 0.75rem 1rem;
+  border-left: 0.375rem solid #00703c;
+  background: #e8f5ec;
+  color: #0b0c0c;
+  font-weight: 600;
+}
+
+.flash-message[role='alert'] {
+  border-left-color: #b25e00;
+  background: #fff4e5;
+}
+
+/* The "There is a problem" box (partials/errors.njk). */
+.error-summary {
+  max-width: 40rem;
+  margin: 1rem 0;
+  padding: 0.75rem 1rem;
+  border: 0.25rem solid #d4351c;
+}
+
+.error-summary h2 {
+  margin-top: 0;
+  font-size: 1.25rem;
+}
+
+.error-summary a {
+  color: #d4351c;
+  font-weight: 600;
+}
+
+.field-error {
+  margin: 0.25rem 0 0;
+  color: #d4351c;
+  font-weight: 600;
+}
+
+/* One label and its control per row. */
+.form-field {
+  margin-bottom: 1rem;
+}
+
+.form-field label {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-weight: 600;
+}
+
+[aria-invalid='true'] {
+  outline: 0.125rem solid #d4351c;
+}
+
+.hint {
+  margin: 0 0 0.25rem;
+  color: #505a5f;
+}
+
