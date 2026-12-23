@@ -38,6 +38,7 @@ import { sendMail as defaultSendMail } from './shared/mail.js';
 // Imported from routes.js, not index.js, so importing bookings' public interface stays
 // free of configuration and database setup for other modules (see bookings/index.js).
 import { createBookingRouter } from './modules/bookings/routes.js';
+import { createMyBookingsRouter } from './modules/bookings/my-bookings-routes.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -218,6 +219,15 @@ export function createApp({
     requirePortal('APP'),
     promptCustomerSignIn,
     createBookingRouter({ securityLog, paymentDeps }),
+  );
+
+  // US-BK-04, US-BK-05: a customer cancels their own booking (W-17), customer portal only;
+  // the router itself requires CUSTOMER.
+  app.use(
+    '/bookings',
+    requirePortal('APP'),
+    promptCustomerSignIn,
+    createMyBookingsRouter({ paymentDeps }),
   );
 
   // US-AUTH-04: new staff set their own password from the emailed link (W-24), staff portal only

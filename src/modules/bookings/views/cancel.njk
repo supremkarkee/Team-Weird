@@ -1,0 +1,49 @@
+{# W-17 Cancel booking (US-BK-04, US-BK-05). States: confirm, window closed (BR-25), refunded, refund pending, cannot be cancelled. #}
+{% extends "layouts/customer.njk" %}
+
+{% block title %}{{ 'Booking cancelled' if booking.status == 'CUSTOMER_CANCELLED' else 'Cancel booking' }}{% endblock %}
+
+{% block content %}
+{% macro garageContact(contact) %}
+{% if contact.phone or contact.email %}
+<dl>
+  {% if contact.phone %}<dt>Phone</dt><dd><a href="tel:{{ contact.phone }}">{{ contact.phone }}</a></dd>{% endif %}
+  {% if contact.email %}<dt>Email</dt><dd><a href="mailto:{{ contact.email }}">{{ contact.email }}</a></dd>{% endif %}
+</dl>
+{% endif %}
+{% endmacro %}
+
+<h1>{{ 'Your booking is cancelled' if booking.status == 'CUSTOMER_CANCELLED' else 'Cancel booking' }}</h1>
+
+{% if booking.view == 'refunded' %}
+  <p role="status">Your {{ booking.refund.amountPence | pence }} deposit has been refunded in full to the card you paid with.</p>
+  {% if booking.refund.creditNoteNumber %}<p>Credit note: {{ booking.refund.creditNoteNumber }}</p>{% endif %}
+{% elif booking.view == 'refund_pending' %}
+  {# BR-28: the cancellation stands whatever the refund does. #}
+  <p role="status">Your {{ booking.depositPence | pence }} deposit refund is pending. You do not need to do anything. If you have a question about it, contact the garage.</p>
+  {{ garageContact(booking.contact) }}
+{% elif booking.view == 'closed' %}
+  {# US-BK-04 AC2, BR-25 #}
+  <p>The time for cancelling online ended on {{ cancelUntilLabel }}. To cancel now, please contact the garage.</p>
+  {{ garageContact(booking.contact) }}
+{% elif booking.view == 'not_cancellable' %}
+  <p>This booking cannot be cancelled. If you need help with it, please contact the garage.</p>
+  {{ garageContact(booking.contact) }}
+{% endif %}
+
+{# BR-09: no bay or technician on this page. #}
+<dl>
+  <dt>Vehicle</dt><dd>{{ booking.registration }}</dd>
+  <dt>Service</dt><dd>{{ booking.serviceName }}</dd>
+  <dt>Date</dt><dd>{{ dateLabel }}</dd>
+  <dt>Time</dt><dd>{{ booking.startTime }}</dd>
+</dl>
+
+{% if booking.view == 'open' %}
+  <p>If you cancel now, your {{ booking.depositPence | pence }} deposit will be refunded in full. You can cancel online until {{ cancelUntilLabel }}.</p>
+  <form method="post" action="/bookings/{{ booking.id }}/cancel">
+    <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+    <button type="submit" data-disable-on-submit>Cancel booking</button>
+  </form>
+{% endif %}
+{% endblock %}
