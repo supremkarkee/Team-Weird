@@ -643,3 +643,166 @@ test('T-58.3: rescheduling preserves the original duration', async () => {
 
   assert.equal(duration, 120 * 60 * 1000);
 });
+
+// T-58.3: W-29 to W-32 navigation integration.
+
+async function openSchedule(selectedDay = day) {
+  const agent = await signedIn(admin);
+
+  return agent.get('/schedule').query({ day: selectedDay }).set('Host', staffHost).expect(200);
+}
+
+test('T-58.3: confirmed future bookings display reassignment links', async () => {
+  const id = await addBooking();
+  const page = await openSchedule();
+
+  assert.ok(page.text.includes(`href="${reassignmentUrl(id)}"`));
+  assert.match(page.text, /Reassign or reschedule/);
+});
+
+test('T-58.3: flagged future bookings display reassignment links', async () => {
+  const id = await addBooking({
+    status: 'REASSIGNMENT_REQUIRED',
+  });
+
+  const page = await openSchedule();
+
+  assert.ok(page.text.includes(`href="${reassignmentUrl(id)}"`));
+});
+
+for (const status of [
+  'COMPLETED',
+  'NO_SHOW',
+  'CUSTOMER_CANCELLED',
+  'CANCELLED_ADMIN',
+  'EXPIRED',
+  'UNRESOLVED',
+]) {
+  test(`T-58.3: ${status} bookings have no reassignment link`, async () => {
+    const id = await addBooking({ status });
+
+    const page = await openSchedule();
+
+    assert.ok(!page.text.includes(`href="${reassignmentUrl(id)}"`));
+  });
+}
+
+test('T-58.3: historical confirmed bookings have no reassignment link', async () => {
+  const historicalDay = '2020-01-06';
+
+  const id = await addBooking({
+    selectedDay: historicalDay,
+  });
+
+  const page = await openSchedule(historicalDay);
+
+  assert.ok(page.text.includes(`data-booking-id="${id}"`));
+  assert.ok(!page.text.includes(`href="${reassignmentUrl(id)}"`));
+});
+
+test('T-58.3: historical flagged bookings have no reassignment link', async () => {
+  const historicalDay = '2020-01-06';
+
+  const id = await addBooking({
+    selectedDay: historicalDay,
+    status: 'REASSIGNMENT_REQUIRED',
+  });
+
+  const page = await openSchedule(historicalDay);
+
+  assert.ok(page.text.includes(`data-booking-id="${id}"`));
+  assert.ok(!page.text.includes(`href="${reassignmentUrl(id)}"`));
+});
+
+test('T-58.3: multi-hour bookings display one reassignment link', async () => {
+  const id = await addBooking({ hours: 3 });
+
+  const page = await openSchedule();
+
+  const occurrences = page.text.split(`href="${reassignmentUrl(id)}"`).length - 1;
+
+  assert.equal(occurrences, 1);
+});
+
+test('T-58.3: multiple eligible bookings have independent links', async () => {
+  const first = await addBooking({ bay: 1 });
+  const second = await addBooking({ bay: 2 });
+
+  const page = await openSchedule();
+
+  assert.ok(page.text.includes(`href="${reassignmentUrl(first)}"`));
+  assert.ok(page.text.includes(`href="${reassignmentUrl(second)}"`));
+});
+
+test('T-58.3: mixed booking states restrict navigation correctly', async () => {
+  const eligible = await addBooking({ bay: 1 });
+
+  const ineligible = await addBooking({
+    bay: 2,
+    status: 'COMPLETED',
+  });
+
+  const page = await openSchedule();
+
+  assert.ok(page.text.includes(`href="${reassignmentUrl(eligible)}"`));
+  assert.ok(!page.text.includes(`href="${reassignmentUrl(ineligible)}"`));
+});
+
+test('T-58.3: navigation provides descriptive accessible labels', async () => {
+  await addBooking({ service: 'Synthetic Maintenance' });
+
+  const page = await openSchedule();
+
+  assert.match(
+    page.text,
+    /aria-label="Reassign or reschedule Synthetic Maintenance at 09:00 with Synthetic Technician 1"/,
+  );
+});
+
+test('T-58.3: navigation escapes service names in accessible labels', async () => {
+  await addBooking({
+    service: 'Maintenance <em>Example</em>',
+  });
+
+  const page = await openSchedule();
+
+  assert.match(
+    page.text,
+    /aria-label="Reassign or reschedule Maintenance &lt;em&gt;Example&lt;\/em&gt;/,
+  );
+
+  assert.doesNotMatch(page.text, /Maintenance <em>Example<\/em>/);
+});
+
+test('T-58.3: administrator can navigate from schedule to W-32', async () => {
+  const id = await addBooking({
+    service: 'Navigation Test Service',
+  });
+
+  const agent = await signedIn(admin);
+
+  const schedule = await agent.get('/schedule').query({ day }).set('Host', staffHost).expect(200);
+
+  const link = schedule.text.match(/href="(\/admin\/bookings\/[^"]+\/reassign)"/);
+
+  assert.ok(link);
+  assert.equal(link[1], reassignmentUrl(id));
+
+  const destination = await agent.get(link[1]).set('Host', staffHost).expect(200);
+
+  assert.match(destination.text, /Navigation Test Service/);
+  assert.match(destination.text, /name="technicianId"/);
+  assert.match(destination.text, /name="reason"/);
+});
+
+test('T-58.3: schedule navigation leaves booking data unchanged', async () => {
+  const id = await addBooking();
+
+  const before = await bookingSnapshot(id);
+
+  await openSchedule();
+  const destination = await openPage(id);
+
+  assert.equal(destination.status, 200);
+  assert.deepEqual(await bookingSnapshot(id), before);
+});
