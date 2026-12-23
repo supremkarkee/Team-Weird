@@ -73,11 +73,11 @@ docker compose run --rm --no-deps app npm test
 git diff --check
 ```
 
-Before syncing the newer main, the contributor's Docker output confirmed: the full suite passes with 934 tests,
-0 failures, 0 skipped and 0 TODOs, including all 28 technician-jobs tests. The changed JavaScript
-passes local syntax checks, and `git diff --check` is clean. The contributor also ran
-`npm run lint` successfully with no ESLint errors. After resolving the main merge, the full
-suite and lint must be rerun. Cross-pair review and green CI remain required before merging.
+After syncing main and resolving the conflicts, the contributor's Docker run passed all
+1057 tests with 0 failures, 0 skipped and 0 TODOs, including all 28 technician-jobs tests.
+The changed JavaScript passes local syntax checks. The contributor also ran `npm run lint`
+successfully with no ESLint errors, and `git diff --check` is clean. Cross-pair review and
+green CI remain required before merging.
 
 For a manual check, sign in on the staff portal as a technician, open **My jobs**, select a day
 with assigned bookings, change the status filter, and open one service link. Check fuel type
