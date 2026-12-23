@@ -29,7 +29,8 @@ Implemented on T-48.3 (US-ACC-01, W-18):
   behind `requirePortal('APP')` and `promptCustomerSignIn`; the router requires CUSTOMER.
 - `service.getProfile` and `service.updateProfile` take the customer ID from `req.user.id`
   only (AC3). `validation.profileSchema` allows only full name (2-100), UK phone (stored as
-  E.164) and billing address (optional, up to 300; empty saves none). No audit event: ERD §7
+  E.164) and billing address (optional, 1 to 300; empty is saved as NULL, EC-44). Each rule
+  is a copy of identity's or bookings' and names its source. No audit event: ERD §7
   does not list profile changes.
 - W-18 links to Change password (T-36.2). Change email (W-19) and Delete account (W-21) are
   added by T-49.3 and T-50.3.
