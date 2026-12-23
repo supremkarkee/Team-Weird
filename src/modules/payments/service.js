@@ -196,6 +196,21 @@ export async function depositState(bookingId, { db } = {}) {
 }
 
 /**
+ * W-17: where the booking's deposit refund stands.
+ * @returns {Promise<{ status: 'NONE' | 'PENDING' | 'SUCCEEDED' | 'FAILED',
+ *   amountPence: number | null, creditNoteNumber: string | null }>}
+ */
+export async function depositRefundState(bookingId, { db } = {}) {
+  db ??= (await import('../../shared/db.js')).pool;
+  const refund = await repo.findDepositRefund(bookingId, db);
+  return {
+    status: refund?.status ?? 'NONE',
+    amountPence: refund?.amountPence ?? null,
+    creditNoteNumber: refund?.creditNoteNumber ?? null,
+  };
+}
+
+/**
  * ERD §5: an invoice or credit note for a successful transaction, numbered and audited.
  * @param {'INVOICE' | 'CREDIT_NOTE'} documentType
  */

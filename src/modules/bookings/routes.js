@@ -15,6 +15,7 @@ import * as vehicles from '../vehicles/index.js';
 
 import { SlotTakenError } from './allocation.js';
 import { calendar } from './availability.js';
+import { dateTime, longDate, validateBookingId } from './route-helpers.js';
 import {
   abandonHold,
   CheckoutRefusedError,
@@ -27,7 +28,6 @@ import {
 } from './service.js';
 import {
   dateStepSchema,
-  holdIdSchema,
   holdSchema,
   paymentReturnSchema,
   paySchema,
@@ -49,23 +49,6 @@ const REFUSED = {
 const SLOT_TAKEN = 'Sorry, that slot was just taken. Choose another time.';
 const GATEWAY_DOWN =
   'We could not reach the payment provider, and nothing was charged. Please try again.';
-
-const longDate = new Intl.DateTimeFormat('en-GB', {
-  weekday: 'long',
-  day: 'numeric',
-  month: 'long',
-  year: 'numeric',
-  timeZone: 'UTC', // already a garage-local calendar date
-});
-// W-14: the free-cancellation deadline, in UK time (CFG-01).
-const dateTime = new Intl.DateTimeFormat('en-GB', {
-  weekday: 'long',
-  day: 'numeric',
-  month: 'long',
-  hour: '2-digit',
-  minute: '2-digit',
-  timeZone: 'Europe/London',
-});
 
 /**
  * @param {{ securityLog: { record: Function }, paymentDeps?: object }} deps paymentDeps
@@ -193,7 +176,7 @@ export function createBookingRouter({ securityLog, paymentDeps }) {
   // W-13 Checkout, or W-14 once confirmed. Every state is read from the database, so a
   // reload or the browser's Back button shows where the booking really is.
   router.get('/hold/:id', async (req, res) => {
-    const { id } = validateHoldId(req.params);
+    const { id } = validateBookingId(req.params);
     res.set('Cache-Control', 'no-store'); // Back must never show a stale countdown
     return renderHold(req, res, id);
   });
@@ -222,7 +205,7 @@ export function createBookingRouter({ securityLog, paymentDeps }) {
 
   // US-BK-03, F/C-1 steps 1 and 2: Pay deposit. The browser goes to the gateway's card page.
   router.post('/hold/:id/pay', failedPaymentPerCustomer, async (req, res) => {
-    const { id } = validateHoldId(req.params);
+    const { id } = validateBookingId(req.params);
     let input;
     try {
       input = validate(paySchema, req.body); // BR-13: no amount is accepted
@@ -247,7 +230,7 @@ export function createBookingRouter({ securityLog, paymentDeps }) {
 
   // F/C-1 step 3: back from the card page (EC-37: a GET, checked with the gateway first).
   router.get('/hold/:id/return', async (req, res) => {
-    const { id } = validateHoldId(req.params);
+    const { id } = validateBookingId(req.params);
     let query;
     try {
       query = validate(paymentReturnSchema, req.query);
@@ -261,7 +244,7 @@ export function createBookingRouter({ securityLog, paymentDeps }) {
 
   // US-BK-02 AC3, BR-21: Cancel or Back releases the slot at once.
   router.post('/hold/:id/cancel', async (req, res) => {
-    const { id } = validateHoldId(req.params);
+    const { id } = validateBookingId(req.params);
     const back = await abandonHold(req.user, id, { requestId: req.id });
     setFlash(req, 'success', 'Your slot has been released.');
     res.redirect(
@@ -271,16 +254,6 @@ export function createBookingRouter({ securityLog, paymentDeps }) {
   });
 
   return router;
-}
-
-/** A malformed hold ID gets the same 403 as someone else's (US-VEH-02 AC3 pattern). */
-function validateHoldId(params) {
-  try {
-    return validate(holdIdSchema, params);
-  } catch (err) {
-    if (err instanceof ValidationError) throw new ForbiddenError('not_owner');
-    throw err;
-  }
 }
 
 /** CFG-10: seconds as m:ss, e.g. 300 → '5:00'. */

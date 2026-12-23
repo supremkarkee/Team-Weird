@@ -1,0 +1,33 @@
+{# W-18 Profile #}
+{% extends "layouts/customer.njk" %}
+
+{% block title %}My profile{% endblock %}
+
+{% block content %}
+{% from "partials/form.njk" import textField %}
+{% from "partials/errors.njk" import errorSummary %}
+{% from "partials/flash.njk" import flashMessage %}
+
+<h1>My profile</h1>
+
+{% for item in messages %}
+  {{ flashMessage(item.message) }}
+{% endfor %}
+
+{# W-18 state: validation errors #}
+{{ errorSummary(errors) }}
+
+{# US-ACC-01 AC1: the email is shown, not edited here (US-ACC-02 changes it, T-49.3) #}
+<p>Email address: {{ email }}</p>
+
+<form method="post" action="/profile" novalidate>
+  <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+  {{ textField('fullName', 'Full name', values, errors) }}
+  {{ textField('phoneNumber', 'Phone number', values, errors) }}
+  {{ textField('billingAddress', 'Billing address (optional)', values, errors) }}
+  <button type="submit" data-disable-on-submit>Save my details</button>
+</form>
+
+{# US-AUTH-07, W-20 (T-36.2). Change email (W-19) and Delete account (W-21) come with T-49.3 and T-50.3. #}
+<p><a href="/change-password">Change password</a></p>
+{% endblock %}

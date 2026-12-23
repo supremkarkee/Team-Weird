@@ -18,6 +18,7 @@ process.env.APP_BASE_URL = 'http://app.localhost';
 process.env.STAFF_BASE_URL = 'http://staff.localhost';
 process.env.SESSION_SECRET ??= 'test-only-session-value';
 process.env.NODE_ENV = 'development';
+process.env.GATEWAY_PUBLIC_URL = 'http://pay.localhost:4000';
 delete process.env.HOLD_SERVER_SECONDS;
 delete process.env.HOLD_TIMER_SECONDS;
 
@@ -681,5 +682,30 @@ describe('T-41: who may pay, and how', () => {
     const { me, id } = await holding();
     for (let i = 0; i < 5; i += 1) await pay(me, id).expect(303);
     await pay(me, id).expect(429);
+  });
+});
+
+describe('T-41 / NFR-SEC-10: W-13 may send its form on to the card page', () => {
+  const policyOf = (res) => res.headers['content-security-policy'];
+  const formAction = (res) => policyOf(res).match(/(?:^|;)\s*form-action ([^;]+)/)[1];
+
+  test('the checkout page, and Pay shown again with an error, allow the gateway in form-action', async () => {
+    const { me, id } = await holding();
+    const page = await me.get(`/book/hold/${id}`).expect(200);
+    const again = await pay(me, id, { billingAddress: '' }).expect(400);
+    // Browsers apply form-action to the redirect as well: the card page must be allowed.
+    const sent = await pay(me, id).expect(303);
+    for (const res of [page, again]) {
+      assert.equal(formAction(res), "'self' http://pay.localhost:4000");
+      assert.ok(formAction(res).split(' ').includes(new URL(sent.headers.location).origin));
+    }
+  });
+
+  test('[Sec] every other page keeps form-action to ourselves, and nothing else differs', async () => {
+    const { me, id } = await holding();
+    const other = await me.get('/book').expect(200);
+    assert.equal(formAction(other), "'self'");
+    const checkout = await me.get(`/book/hold/${id}`).expect(200);
+    assert.equal(policyOf(checkout).replace(' http://pay.localhost:4000', ''), policyOf(other));
   });
 });

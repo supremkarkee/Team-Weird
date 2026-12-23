@@ -563,6 +563,67 @@ export async function confirmHold(bookingId, db) {
 }
 
 // ---------------------------------------------------------------------------
+// T-53: the customer's own cancellation (US-BK-04, US-BK-05, F/C-2.1).
+
+/**
+ * One of the customer's own bookings with what W-17 shows. `insideWindow` is BR-23 by the
+ * database clock (BR-45): no more than `windowMinutes` (CFG-12) since confirmed_at. `lock`
+ * takes the row lock, for the cancel transaction. Undefined if the booking is not this
+ * customer's. Bay and technician are never read (BR-09).
+ */
+export async function bookingForSelfCancel(
+  { bookingId, customerId, windowMinutes, timeZone },
+  db,
+  { lock = false } = {},
+) {
+  db ??= (await import('../../shared/db.js')).pool;
+  const { rows } = await db.query(
+    `SELECT b.id, b.status, b.service_name_snapshot, b.registration_snapshot, b.deposit_pence,
+            to_char(b.day, 'YYYY-MM-DD') AS day,
+            to_char(b.start_at AT TIME ZONE $4, 'HH24:MI') AS start_time,
+            b.confirmed_at + make_interval(mins => $3::int) AS cancel_until,
+            coalesce(now() <= b.confirmed_at + make_interval(mins => $3::int), false)
+              AS inside_window
+     FROM booking b
+     WHERE b.id = $1 AND b.customer_id = $2
+     ${lock ? 'FOR UPDATE' : ''}`,
+    [bookingId, customerId, windowMinutes, timeZone],
+  );
+  const r = rows[0];
+  return (
+    r && {
+      id: r.id,
+      status: r.status,
+      serviceName: r.service_name_snapshot,
+      registration: r.registration_snapshot,
+      depositPence: r.deposit_pence,
+      day: r.day,
+      startTime: r.start_time,
+      cancelUntil: r.cancel_until,
+      insideWindow: r.inside_window,
+    }
+  );
+}
+
+/**
+ * TR-08, TR-09: CONFIRMED or REASSIGNMENT_REQUIRED to CUSTOMER_CANCELLED, guarded on the
+ * owner and the status the caller read. Ending the active status frees the bay and
+ * technician (BR-04). The reason and refund % are for admin cancellations only (ERD §4).
+ * @returns {Promise<boolean>} whether the row changed
+ */
+export async function cancelByCustomer(bookingId, customerId, fromStatus, db) {
+  const { rowCount } = await db.query(
+    `UPDATE booking
+     SET status = 'CUSTOMER_CANCELLED', cancelled_at = now(), cancelled_by = $2,
+         updated_at = now()
+     WHERE id = $1 AND customer_id = $2 AND status = $3
+       AND status IN ('CONFIRMED', 'REASSIGNMENT_REQUIRED')`,
+    [bookingId, customerId, fromStatus],
+  );
+  return rowCount === 1;
+}
+
+// ---------------------------------------------------------------------------
 // T-98: the garage admin's booking reads (US-GAD-01), behind bookings.find and .get.
 
 /**
