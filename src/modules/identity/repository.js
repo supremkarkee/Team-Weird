@@ -359,6 +359,7 @@ export async function lockEmail(userId, db) {
 /** US-ACC-02 AC1: the new sign-in email. The unique constraint refuses a taken address. */
 export async function updateEmail(userId, email, db) {
   await db.query('UPDATE app_user SET email = $2 WHERE id = $1', [userId, email]);
+}
 
 // ---------------------------------------------------------------------------
 // T-51.3, US-STF-04: a password reset sent by the tech admin.
