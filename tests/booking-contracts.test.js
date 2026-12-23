@@ -3,8 +3,6 @@ import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import * as payments from '../src/modules/payments/index.js';
 
-const id = '00000000-0000-4000-8000-000000000002';
-
 test('T-21.1: the public payments interface keeps gateway and token crypto internal', () => {
   // T-41 adds the deposit and deposit-refund functions, T-96 the money lists; the gateway
   // client and token crypto stay internal.
@@ -52,34 +50,5 @@ test('T-22.1: every published function imports without app configuration or depe
   assert.equal(child.stderr, '');
 });
 
-// Calling an unbuilt guard must never look like an empty search, no blockers,
-// a successful mutation or a successful token purge. No SQL may run in a stub.
-const cases = [
-  // bookings.find and get are built (T-98): see bookings/tests/staff-reads.test.js.
-  // bookings.flagForReassignment is built (T-94): see bookings/tests/flag-for-reassignment.test.js.
-  // bookings.markNoShow, cancelAsAdmin, reassign and reschedule are built (T-94): see
-  // bookings/tests/admin-booking-actions.test.js.
-  ['payments.purgeTokensForCustomer', (options) => payments.purgeTokensForCustomer(id, options)],
-];
-
-for (const [name, invoke] of cases) {
-  test(`T-22.1: ${name} rejects explicitly without database work`, async () => {
-    let queries = 0;
-    const options = Object.freeze({
-      db: Object.freeze({
-        query() {
-          queries += 1;
-          throw new Error('A contract stub must not query the database');
-        },
-      }),
-    });
-    const result = invoke(options);
-    assert.ok(result instanceof Promise);
-    await assert.rejects(result, (error) => {
-      assert.equal(error.code, 'ERR_NOT_IMPLEMENTED');
-      assert.equal(error.message, `${name.split(' ')[0]} is not implemented (T-22.1).`);
-      return true;
-    });
-    assert.equal(queries, 0);
-  });
-}
+// All T-22.1 contracts are now implemented. Database behaviour is covered by
+// their owning modules, including payments/tests/purge-tokens.test.js.

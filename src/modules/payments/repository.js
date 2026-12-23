@@ -30,6 +30,26 @@ const toTransaction = (r) =>
   };
 
 /**
+ * US-ACC-03 AC2/3, ERD Section 5: only this customer's DEPOSIT tokens are purged.
+ * No pool fallback or transaction management: the account service owns the client.
+ * Do not read or RETURNING tokens; transaction/invoice records remain untouched.
+ * @param {string} customerId Validated customer UUID.
+ * @param {Pick<import('pg').PoolClient, 'query'>} db Caller's deletion transaction.
+ * @returns {Promise<void>}
+ */
+export async function purgeCustomerTokens(customerId, db) {
+  await db.query(
+    `UPDATE payment_transaction AS t
+     SET gateway_payment_token_encrypted = NULL
+     FROM booking AS b
+     WHERE b.id = t.booking_id AND b.customer_id = $1
+       AND t.type = 'DEPOSIT'
+       AND t.gateway_payment_token_encrypted IS NOT NULL`,
+    [customerId],
+  );
+}
+
+/**
  * BR-17, BR-18 step 1: a PENDING DEPOSIT row, once per booking. A second call for the same
  * booking (double-click, retry) finds the first row by its idempotency key instead.
  * @returns {Promise<{ transaction: object, created: boolean }>}
