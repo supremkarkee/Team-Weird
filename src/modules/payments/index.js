@@ -1,7 +1,7 @@
 /**
  * Public payment interfaces. Gateway and token-crypto helpers stay internal.
  * T-41: the deposit (US-BK-03, F/C-1) and the deposit refund (F/C-2.1, F/C-2.2). T-96: read-only
- * money lists (US-GAD-02). The T-22.1 account-deletion contract remains a stub.
+ * money lists (US-GAD-02). Account deletion purges tokens under US-ACC-03.
  * Importing this module loads no configuration: the service is imported on first use.
  * `deps` ({ gateway, tokenCrypto }) is for tests only; the app leaves it out.
  */
@@ -144,23 +144,19 @@ export async function listFailedRefunds(actor, options) {
  * Purge a customer's stored payment tokens (US-ACC-03 AC2, ERD Sections 2/5).
  * Accounts must first authorise the customer, reauthenticate and check BR-41
  * blockers in its serialised deletion transaction. Use that same transaction
- * here. The future implementation clears gateway_payment_token_encrypted on
+ * here. Clears gateway_payment_token_encrypted on
  * the customer's DEPOSIT transactions via their bookings; it preserves booking,
  * transaction and invoice history and never returns/logs tokens (BR-29).
- * Repeating a purge after tokens are already cleared is a no-op when implemented.
+ * Repeating a purge after tokens are already cleared is a no-op.
  * This is local token removal, not a gateway call (BR-18).
  *
- * Stub always rejects with ERR_NOT_IMPLEMENTED. Accounts must propagate the
- * error and roll back, never report successful deletion while tokens remain.
+ * Requires the caller's active shared transaction. Accounts must propagate errors
+ * and roll back, never report successful deletion while tokens remain.
  * @param {string} customerId Customer user UUID, resolved from the trusted session.
  * @param {object} options Existing account-deletion transaction.
  * @param {Pick<import('pg').PoolClient, 'query'>} options.db Client from shared withTransaction().
  * @returns {Promise<void>} Resolves only when local tokens have been cleared.
  */
 export async function purgeTokensForCustomer(customerId, { db }) {
-  void customerId;
-  void db;
-  throw Object.assign(new Error('payments.purgeTokensForCustomer is not implemented (T-22.1).'), {
-    code: 'ERR_NOT_IMPLEMENTED',
-  });
+  return (await service()).purgeTokensForCustomer(customerId, { db });
 }

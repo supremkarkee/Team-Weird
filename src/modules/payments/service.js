@@ -9,10 +9,12 @@
 import { config } from '../../config/index.js';
 import * as audit from '../../shared/audit.js';
 import { isInTransaction } from '../../shared/transaction-context.js';
+import { validate } from '../../shared/validate.js';
 
 import { createTokenCrypto } from './crypto.js';
 import { createGatewayClient, createIdempotencyKey, GatewayError } from './gateway-client.js';
 import * as repo from './repository.js';
+import { customerIdSchema } from './validation.js';
 
 let defaults;
 /** The real gateway and token crypto from config, made on first use; tests pass their own. */
@@ -26,6 +28,20 @@ function requireTransaction(db, name) {
   if (!db || typeof db.query !== 'function' || !isInTransaction()) {
     throw new TypeError(`payments.${name} needs the client from withTransaction()`);
   }
+}
+
+/**
+ * US-ACC-03 AC2/3, ERD Section 5: remove stored tokens during account deletion,
+ * preserving booking, payment and invoice history. T-50 owns authorisation,
+ * password reauthentication, BR-41 blockers and the enclosing deletion transaction.
+ * @param {string} customerId Customer UUID from the trusted account service.
+ * @param {{ db: Pick<import('pg').PoolClient, 'query'> }} options Existing deletion transaction.
+ * @returns {Promise<void>} No tokens or row data are returned.
+ */
+export async function purgeTokensForCustomer(customerId, { db }) {
+  requireTransaction(db, 'purgeTokensForCustomer');
+  const id = validate(customerIdSchema, customerId);
+  await repo.purgeCustomerTokens(id, db);
 }
 
 const actorFields = (actor) =>
