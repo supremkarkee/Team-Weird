@@ -5,6 +5,9 @@
 // session (req.user.id), never from a request.
 import * as repo from './repository.js';
 
+// US-ACC-01 W-18: app.js mounts this at /profile on the customer portal (T-48.3)
+export { router as profileRouter } from './routes.js';
+
 /**
  * W-13: the customer's name and saved billing address, to pre-fill checkout and copy
  * onto invoices (ERD §5). billingAddress is null until one is saved.
