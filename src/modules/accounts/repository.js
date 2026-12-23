@@ -18,3 +18,40 @@ export async function updateBillingAddress(customerId, billingAddress, db = pool
   );
   return rowCount === 1;
 }
+
+/** US-ACC-01 AC1: what W-18 shows. undefined if the customer has no profile. */
+export async function findProfile(customerId, db = pool) {
+  const { rows } = await db.query(
+    `SELECT u.email, p.full_name, p.phone_number, p.billing_address
+     FROM customer_profile p JOIN app_user u ON u.id = p.user_id
+     WHERE p.user_id = $1`,
+    [customerId],
+  );
+  const r = rows[0];
+  return (
+    r && {
+      email: r.email,
+      fullName: r.full_name,
+      phoneNumber: r.phone_number,
+      billingAddress: r.billing_address,
+    }
+  );
+}
+
+/**
+ * US-ACC-01 AC2: save the editable details. The WHERE uses only the ID the service was
+ * given (the session's), so no other profile can change (AC3). Returns whether it existed.
+ */
+export async function updateProfile(
+  customerId,
+  { fullName, phoneNumber, billingAddress },
+  db = pool,
+) {
+  const { rowCount } = await db.query(
+    `UPDATE customer_profile
+     SET full_name = $2, phone_number = $3, billing_address = $4, updated_at = now()
+     WHERE user_id = $1`,
+    [customerId, fullName, phoneNumber, billingAddress],
+  );
+  return rowCount === 1;
+}

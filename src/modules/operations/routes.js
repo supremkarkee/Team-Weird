@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { requireRole } from '../../shared/auth.js';
 import { requirePortal } from '../../shared/portal.js';
-import { getDashboard } from './service.js';
+import { ValidationError } from '../../shared/errors.js';
+import { getDashboard, loadDaySchedule } from './service.js';
 
 /** W-28: leave other roles and the customer portal to their existing home handlers. */
 export function createDashboardRouter(db) {
@@ -19,5 +20,31 @@ export function createDashboardRouter(db) {
       res.render('operations/views/dashboard.njk', await getDashboard(req.user, db));
     },
   );
+  return router;
+}
+
+/**
+ * W-29 read-only route. app.js mounts the staff-portal and GARAGE_ADMIN guards first.
+ * @param {{db?: object}} [options] Shared database connection supplied by createApp().
+ * @returns {import('express').Router}
+ */
+export function createDayScheduleRouter({ db } = {}) {
+  const router = Router();
+  router.get('/', async (req, res) => {
+    try {
+      const schedule = await loadDaySchedule(req.query, req.user, { db });
+      return res.render('operations/views/day-schedule.njk', {
+        schedule,
+        values: { day: schedule.day },
+        errors: {},
+      });
+    } catch (error) {
+      if (!(error instanceof ValidationError)) throw error;
+      return res.status(400).render('operations/views/day-schedule.njk', {
+        values: req.query,
+        errors: error.fields,
+      });
+    }
+  });
   return router;
 }

@@ -31,6 +31,9 @@ export const config = Object.freeze({
   databaseUrl: process.env.DATABASE_URL,
   sessionSecret: process.env.SESSION_SECRET,
   gatewayUrl: process.env.GATEWAY_URL,
+  // The gateway's address in the customer's browser, for W-13's form-action (app.js). The
+  // default is the gateway's own (gateway/README.md).
+  gatewayPublicUrl: new URL(process.env.GATEWAY_PUBLIC_URL || 'http://pay.localhost:4000'),
   // Payment factories validate these when payments are enabled. Do not require
   // payment secrets to run unrelated features or the configuration-free imports.
   gatewaySecret: process.env.GATEWAY_SECRET,

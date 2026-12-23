@@ -20,9 +20,20 @@ interfaces.
 Implemented exports (T-41, BR-48): `getBillingDetails(customerId, { db? })` returns the
 customer's name and saved billing address for checkout and invoices, and
 `saveBillingAddress(customerId, address, { db })` saves the address entered at checkout,
-inside the checkout transaction. T-48 builds the rest of the profile around them. Proposed
-profile, email-change and deletion functions are pending agreement and must not be
-documented with invented signatures.
+inside the checkout transaction. Proposed email-change and deletion functions are pending
+agreement and must not be documented with invented signatures.
+
+Implemented on T-48.3 (US-ACC-01, W-18):
+
+- `profileRouter` (exported) serves `/profile` on the customer portal, mounted in `app.js`
+  behind `requirePortal('APP')` and `promptCustomerSignIn`; the router requires CUSTOMER.
+- `service.getProfile` and `service.updateProfile` take the customer ID from `req.user.id`
+  only (AC3). `validation.profileSchema` allows only full name (2-100), UK phone (stored as
+  E.164) and billing address (optional, 1 to 300; empty is saved as NULL, EC-44). Each rule
+  is a copy of identity's or bookings' and names its source. No audit event: ERD §7
+  does not list profile changes.
+- W-18 links to Change password (T-36.2). Change email (W-19) and Delete account (W-21) are
+  added by T-49.3 and T-50.3.
 
 ## Rules and testing
 
