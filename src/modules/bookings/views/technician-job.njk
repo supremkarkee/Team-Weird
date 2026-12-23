@@ -1,0 +1,52 @@
+{# W-27 Job details and completion - US-BK-09/10, T-57.3 #}
+{% extends "layouts/staff.njk" %}
+{% from "bookings/views/job-safety.njk" import fuelInformation %}
+{% from "partials/form.njk" import textField, textareaField %}
+{% from "partials/errors.njk" import errorSummary %}
+
+{% block title %}Job details{% endblock %}
+{% block content %}
+<div class="technician-jobs">
+  <h1>Job details</h1>
+  {{ errorSummary(errors) }}
+  {% if completionError %}<p class="error-summary" role="alert">{{ completionError }}</p>{% endif %}
+  <h2>{{ job.serviceName }}</h2>
+  {{ fuelInformation(job) }}
+  <dl class="job-details">
+    <dt>Date</dt><dd><time datetime="{{ job.day }}">{{ job.day }}</time></dd>
+    <dt>Time</dt><dd>{{ job.startLabel }}–{{ job.endLabel }} ({{ timeZone }})</dd>
+    <dt>Bay</dt><dd>{{ job.bayNumber }}</dd>
+    <dt>Registration</dt><dd>{% if job.registration %}{{ job.registration }}{% elif job.adminNote %}See admin note{% else %}Unavailable{% endif %}</dd>
+    <dt>Status</dt><dd class="job-status">{{ job.statusLabel }}</dd>
+    {% if job.vehicle %}
+      <dt>Vehicle</dt><dd>{{ job.vehicle.make }} {{ job.vehicle.model }} ({{ job.vehicle.manufactureYear }})</dd>
+      {% if job.vehicle.transmission %}<dt>Transmission</dt><dd>{{ job.vehicle.transmission }}</dd>{% endif %}
+    {% endif %}
+  </dl>
+  {% if completion.outcome %}
+    <section role="status" aria-label="Completion result">
+      <h2>Job completed</h2>
+      {% if completion.outcome == 'PAID' %}<p>Balance paid.</p>
+      {% elif completion.outcome == 'OUTSTANDING' %}<p>Balance outstanding. Garage staff will arrange settlement.</p>
+      {% else %}<p>Balance payment awaiting confirmation. Garage staff will check the payment.</p>{% endif %}
+    </section>
+    {% if completion.record %}
+      <h2>Service record</h2>
+      <p class="multiline">{{ completion.record.workNotes }}</p>
+      {% if completion.record.mileageAtService is not none %}
+        <p>Mileage at service: {{ completion.record.mileageAtService }}</p>
+      {% endif %}
+    {% endif %}
+  {% elif completion.available %}
+    <h2>Complete this job</h2>
+    {% if not completion.allowed %}<p id="completion-start-message">Complete becomes available at the scheduled start time. Refresh this page then.</p>{% endif %}
+    <form method="post" action="/jobs/{{ job.id }}/complete">
+      <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+      {{ textareaField('workNotes', 'Work notes', values, errors) }}
+      {{ textField('mileageAtService', 'Mileage at service (optional)', values, errors, 'number') }}
+      <button type="submit" data-disable-on-submit{% if not completion.allowed %} disabled aria-describedby="completion-start-message"{% endif %}>Complete job</button>
+    </form>
+  {% endif %}
+  <p><a href="/jobs?day={{ job.day }}">Back to my jobs</a></p>
+</div>
+{% endblock %}

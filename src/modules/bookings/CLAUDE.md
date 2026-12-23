@@ -133,6 +133,36 @@ Cancel or the garage's contact details (BR-23, BR-25). It never reads the bay, t
 the garage's cancellation reason. Checkouts (PENDING_PAYMENT, EXPIRED) redirect to W-13, and
 W-13/W-14 redirect here once a booking has moved on.
 
+US-BK-09 adds the technician's read-only job list (W-26) and job information view
+(the read-only portion of W-27): `GET /jobs` and `GET /jobs/:id`, confirmed in EC-48.
+`technician-routes.js` is mounted by `app.js` behind STAFF and TECHNICIAN guards, after
+the pending sign-in-code guard. Like the existing checkout router, the app imports this
+router directly to keep `bookings/index.js` configuration-free. These reads stay internal;
+the public `find` and `get` contracts remain GARAGE_ADMIN only.
+
+`technician-service.js` validates the trusted actor before any query. Its repository
+filters on the session technician ID in SQL, including individual job lookups. A missing,
+malformed or reassigned job returns the same 403. Every load re-checks assignment, and
+responses are private/no-store. The list filters by a validated day and optional existing
+booking status; the default day uses the database clock in the configured garage time zone.
+
+Fuel type comes from `vehicles.getForStaff` only after the scoped booking read, including
+archived vehicles for historical work. Admin bookings have no linked vehicle: their escaped
+admin note supplies vehicle and fuel information under BP-01/BR-46. Do not infer fuel type
+by parsing free text. The explicit projection excludes money, account/customer profile
+fields, ownership IDs and VIN. A failed read propagates; it is not an empty list.
+The original read feature is documented in `docs/development/US-BK-09-technician-jobs.md`.
+
+T-57.3 implements US-BK-10 on W-27: `POST /jobs/:id/complete` (EC-49), behind the same
+STAFF/TECHNICIAN guards and global CSRF protection. `completion-service.js` validates
+the session actor and locks the assigned booking, checking CONFIRMED and the database
+start time (BR-37/45). It saves the service record and guarded TR-06 transition with
+`payments.startBalance` and the audit events in one transaction. The gateway is called
+after commit, then its outcome, balance state and invoice are recorded together in a
+new transaction (BR-18/38). A failed charge leaves the work COMPLETED and OUTSTANDING;
+an unknown outcome stays PENDING for F/C-8 and is never automatically retried.
+See `docs/development/T-57.3-completion-balance.md`.
+
 ## Rules and testing
 
 Availability responses contain only permitted dates/times. Booking validation, allocation and

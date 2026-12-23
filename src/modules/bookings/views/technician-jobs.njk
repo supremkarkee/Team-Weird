@@ -1,0 +1,47 @@
+{# W-26 Technician: my jobs — US-BK-09 #}
+{% extends "layouts/staff.njk" %}
+{% from "partials/form.njk" import textField, selectField %}
+{% from "partials/table.njk" import dataTable %}
+{% from "partials/errors.njk" import errorSummary %}
+{% from "bookings/views/job-safety.njk" import fuelInformation %}
+
+{% block title %}My jobs{% endblock %}
+{% block content %}
+<div class="technician-jobs">
+  <h1>My jobs</h1>
+  {{ errorSummary(errors) }}
+  {# GET filters do not change state; the synchroniser token stays out of the URL. #}
+  <form method="get" action="/jobs" class="job-filters">
+    {{ textField('day', 'Date', values, errors, 'date') }}
+    {{ selectField('status', 'Status', statusOptions, values, errors, statusLabels) }}
+    <button type="submit">Show jobs</button>
+  </form>
+  {% if page %}
+    <h2>Jobs for <time datetime="{{ page.day }}">{{ page.day }}</time></h2>
+    <p>Times in {{ page.timeZone }}.</p>
+    <div class="job-table" role="region" aria-label="Assigned jobs" tabindex="0">
+      {% call dataTable('Your assigned jobs', [
+        {key: 'time', label: 'Time'}, {key: 'bay', label: 'Bay'},
+        {key: 'service', label: 'Service'}, {key: 'registration', label: 'Registration'},
+        {key: 'status', label: 'Status'}, {key: 'fuel', label: 'Vehicle and fuel information'}
+      ], page.jobs, '') %}
+        {% for job in page.jobs %}
+          <tr>
+            <td>{{ job.startLabel }}–{{ job.endLabel }}</td>
+            <td>{{ job.bayNumber }}</td>
+            <td><a href="/jobs/{{ job.id }}">{{ job.serviceName }}</a></td>
+            <td>{% if job.registration %}{{ job.registration }}{% elif job.adminNote %}See admin note{% else %}Unavailable{% endif %}</td>
+            <td class="job-status">{{ job.statusLabel }}</td>
+            <td>
+              {% if job.vehicle %}<p>{{ job.vehicle.make }} {{ job.vehicle.model }}</p>{% endif %}
+              {{ fuelInformation(job) }}
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="6">No jobs match the selected date and status.</td></tr>
+        {% endfor %}
+      {% endcall %}
+    </div>
+  {% endif %}
+</div>
+{% endblock %}
