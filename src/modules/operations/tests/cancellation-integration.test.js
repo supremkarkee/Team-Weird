@@ -1071,3 +1071,149 @@ describe('T-59.3 full-refund integration', () => {
     assert.equal(gateway.calls[0].amountPence, 600);
   });
 });
+
+const { GatewayError } = await import('../../payments/gateway-client.js');
+
+function createFailureGateway(mode) {
+  const calls = [];
+
+  return {
+    calls,
+
+    async refund(input) {
+      calls.push({
+        ...input,
+        insideTransaction: isInTransaction(),
+      });
+
+      if (mode === 'timeout') {
+        throw new GatewayError('GATEWAY_TIMEOUT');
+      }
+
+      return {
+        status: 'FAILED',
+        failureCode: 'refund_failed',
+      };
+    },
+  };
+}
+
+describe('T-59.3 refund failure recovery', () => {
+  for (const [mode, expectedStatus] of [
+    ['declined', 'FAILED'],
+    ['timeout', 'PENDING'],
+  ]) {
+    test(mode + ' refund leaves the booking cancelled', async () => {
+      const id = await createInvoicedBooking();
+      const gateway = createFailureGateway(mode);
+
+      await cancelWithRefund(id, '50', gateway);
+
+      const booking = await readBooking(id);
+
+      assert.equal(booking.status, 'CANCELLED_ADMIN');
+      assert.equal(booking.cancellation_refund_percent, 50);
+      assert.ok(booking.cancelled_at);
+    });
+
+    test(mode + ' refund records the correct payment status', async () => {
+      const id = await createInvoicedBooking();
+      const gateway = createFailureGateway(mode);
+
+      await cancelWithRefund(id, '50', gateway);
+
+      const refunds = await readRefunds(id);
+
+      assert.equal(refunds.length, 1);
+      assert.equal(refunds[0].status, expectedStatus);
+      assert.equal(Number(refunds[0].amount_pence), 300);
+    });
+
+    test(mode + ' refund creates no credit note', async () => {
+      const id = await createInvoicedBooking();
+      const gateway = createFailureGateway(mode);
+
+      await cancelWithRefund(id, '50', gateway);
+
+      const notes = await readCreditNotes(id);
+
+      assert.equal(notes.length, 0);
+    });
+
+    test(mode + ' refund preserves the original deposit', async () => {
+      const id = await createInvoicedBooking();
+      const gateway = createFailureGateway(mode);
+
+      await cancelWithRefund(id, '50', gateway);
+
+      const payments = await readPayments(id);
+
+      const deposit = payments.find((payment) => payment.type === 'DEPOSIT');
+
+      assert.ok(deposit);
+      assert.equal(deposit.status, 'SUCCEEDED');
+      assert.equal(Number(deposit.amount_pence), 600);
+    });
+
+    test(mode + ' refund preserves administrator attribution', async () => {
+      const id = await createInvoicedBooking();
+      const gateway = createFailureGateway(mode);
+
+      await cancelWithRefund(id, '50', gateway);
+
+      const [refund] = await readRefunds(id);
+      const booking = await readBooking(id);
+
+      assert.equal(refund.processed_by, admin.id);
+      assert.equal(booking.cancelled_by, admin.id);
+
+      assert.equal(refund.reason, 'Workshop equipment failure');
+    });
+
+    test(mode + ' refund preserves cancellation audit history', async () => {
+      const id = await createInvoicedBooking();
+      const gateway = createFailureGateway(mode);
+
+      await cancelWithRefund(id, '50', gateway);
+
+      const audit = await readCancellationAudit(id);
+
+      assert.equal(audit.length, 1);
+      assert.equal(audit[0].from_state, 'CONFIRMED');
+      assert.equal(audit[0].to_state, 'CANCELLED_ADMIN');
+      assert.equal(audit[0].actor_user_id, admin.id);
+
+      assert.equal(audit[0].reason, 'Workshop equipment failure');
+    });
+
+    test(mode + ' refund occurs outside the transaction', async () => {
+      const id = await createInvoicedBooking();
+      const gateway = createFailureGateway(mode);
+
+      await cancelWithRefund(id, '50', gateway);
+
+      assert.equal(gateway.calls.length, 1);
+      assert.equal(gateway.calls[0].insideTransaction, false);
+      assert.equal(gateway.calls[0].amountPence, 300);
+    });
+
+    test(mode + ' refund prevents duplicate cancellation attempts', async () => {
+      const id = await createInvoicedBooking();
+      const gateway = createFailureGateway(mode);
+
+      await cancelWithRefund(id, '50', gateway);
+
+      await assert.rejects(cancelWithRefund(id, '50', gateway), ConflictError);
+
+      const refunds = await readRefunds(id);
+      const audit = await readCancellationAudit(id);
+      const notes = await readCreditNotes(id);
+
+      assert.equal(gateway.calls.length, 1);
+      assert.equal(refunds.length, 1);
+      assert.equal(refunds[0].status, expectedStatus);
+      assert.equal(audit.length, 1);
+      assert.equal(notes.length, 0);
+    });
+  }
+});
