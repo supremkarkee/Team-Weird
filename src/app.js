@@ -24,6 +24,7 @@ import { notFound, createErrorHandler } from './shared/errorHandler.js';
 import { formatPence } from './shared/money.js';
 import { router as vehiclesRouter } from './modules/vehicles/index.js';
 import { profileRouter } from './modules/accounts/index.js';
+import { createDashboardRouter } from './modules/operations/index.js';
 import { router as garageRouter, listActiveServices, getSettings } from './modules/garage/index.js';
 import {
   createPasswordResetRouter,
@@ -156,6 +157,8 @@ export function createApp({
   app.use(holdForSignInCode);
 
   // 8. Routes. Every guard is applied BEFORE the router it protects is mounted.
+  // W-28: only fully authenticated garage admins on the staff portal take this route.
+  app.use(createDashboardRouter(db));
   // W-01 / US-PUB-01: the public home page. It uses only these two garage reads and
   // passes on only the fields the page shows, so no customer, booking, staff or
   // availability data can reach it (AC3). Contact details are garage settings (T-23.2).
