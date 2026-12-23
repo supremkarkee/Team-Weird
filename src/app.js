@@ -24,6 +24,9 @@ import { notFound, createErrorHandler } from './shared/errorHandler.js';
 import { formatPence } from './shared/money.js';
 import { router as vehiclesRouter } from './modules/vehicles/index.js';
 import { profileRouter } from './modules/accounts/index.js';
+// T-50.3: from delete-routes.js, not index.js, so bookings (which imports the accounts
+// index for billing) does not also load identity, vehicles and payments.
+import { accountDeletedPage, createDeleteAccountRouter } from './modules/accounts/delete-routes.js';
 import { createDashboardRouter, createDayScheduleRouter } from './modules/operations/index.js';
 import { router as garageRouter, listActiveServices, getSettings } from './modules/garage/index.js';
 import {
@@ -233,6 +236,15 @@ export function createApp({
   // US-PUB-02: a signed-out visitor is sent to sign in and comes back afterwards. Put
   // promptCustomerSignIn in front of every customer-only router.
   app.use('/vehicles', requirePortal('APP'), promptCustomerSignIn, vehiclesRouter);
+
+  // US-ACC-03: delete my account (W-21), mounted before /profile so it is matched first
+  app.use(
+    '/profile/delete',
+    requirePortal('APP'),
+    promptCustomerSignIn,
+    createDeleteAccountRouter({ securityLog }),
+  );
+  app.get('/account-deleted', requirePortal('APP'), accountDeletedPage);
 
   // US-ACC-01: a customer's own profile (W-18), customer portal only, like /vehicles.
   // The router itself requires CUSTOMER and takes the ID from the session (AC3).

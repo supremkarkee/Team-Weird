@@ -40,6 +40,13 @@ someone else's. Bookings calls it before its BR-12 day and bay locks. FOR SHARE 
 wait for each other, so a vehicle is never archived while a booking for it is being created.
 Tested in `src/modules/bookings/tests/vehicle-lock.test.js`.
 
+T-50.3 (US-ACC-03) adds two functions for account deletion, published in `index.js` and
+called by the accounts module inside its deletion transaction: `lockForOwnerDeletion(ownerId,
+{ db })` locks every vehicle of the customer FOR UPDATE (in ID order), before the BR-41 check,
+so it waits for any booking being created for them and blocks new ones; and
+`archiveForOwnerDeletion(ownerId, { db })` archives them all and clears VIN and registration
+(ERD §2). Both need the caller's transaction client.
+
 No migration belongs here; issue #27 owns the schema.
 
 ## Rules and testing

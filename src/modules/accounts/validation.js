@@ -26,3 +26,8 @@ export const profileSchema = z.object({
       .max(300, 'Your billing address must be 300 characters or fewer'),
   ),
 });
+
+// US-ACC-03, W-21: only the password. It is never trimmed (it must match exactly).
+export const deleteAccountSchema = z.object({
+  password: z.string({ message: 'Enter your password' }).min(1, 'Enter your password'),
+});

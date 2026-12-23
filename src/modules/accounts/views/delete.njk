@@ -1,0 +1,59 @@
+{# W-21 Delete account (US-ACC-03, BR-41) #}
+{% extends "layouts/customer.njk" %}
+{% from "partials/errors.njk" import errorSummary %}
+
+{% block title %}Delete my account{% endblock %}
+
+{% block content %}
+<h1>Delete my account</h1>
+
+{% if blockers.hasActiveBookings or blockers.hasOutstandingBalance %}
+  {# W-21 state: blocked by an active booking or an outstanding balance (AC1, BR-41) #}
+  <div class="flash-message" role="alert">
+    <p>Your account cannot be deleted yet:</p>
+    <ul>
+      {% if blockers.hasActiveBookings %}
+        <li>You have a booking that is still active. Cancel it, or wait until it is finished.</li>
+      {% endif %}
+      {% if blockers.hasOutstandingBalance %}
+        <li>You have a balance to pay. Contact the garage to settle it.</li>
+      {% endif %}
+    </ul>
+  </div>
+  <p><a href="/profile">Back to my profile</a></p>
+{% else %}
+  {{ errorSummary(errors) }}
+
+  <h2>What will be deleted</h2>
+  <ul>
+    <li>Your name, phone number, billing address and email address</li>
+    <li>Your vehicles, including their registration and VIN</li>
+    <li>Any saved card details</li>
+    <li>Your password. You will be signed out everywhere and cannot sign in again.</li>
+  </ul>
+
+  <h2>What the garage keeps</h2>
+  <p>Your past bookings, payments and invoices, as the garage must keep its records.
+    They no longer lead back to you.</p>
+
+  <p><strong>This cannot be undone.</strong></p>
+
+  <form method="post" action="/profile/delete" novalidate>
+    <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+    {% set error = errors.password | default('') %}
+    <div class="form-field">
+      <label for="field-password">Enter your password to confirm</label>
+      <input
+        type="password"
+        id="field-password"
+        name="password"
+        autocomplete="current-password"
+        {% if error %}aria-invalid="true" aria-describedby="field-password-error"{% endif %}
+      >
+      {% if error %}<p id="field-password-error" class="field-error">{{ error }}</p>{% endif %}
+    </div>
+    <button type="submit" data-disable-on-submit>Delete my account</button>
+  </form>
+  <p><a href="/profile">Cancel and go back to my profile</a></p>
+{% endif %}
+{% endblock %}
