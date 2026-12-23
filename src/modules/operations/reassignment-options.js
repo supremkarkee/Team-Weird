@@ -27,24 +27,23 @@ export async function getReassignmentOptions(bookingId, actor, { db } = {}) {
 
   const { day, startAt, endAt } = booking;
 
-  // Retrieve availability information through public interfaces.
-  const [technicians, activeBookings, unavailability] = await Promise.all([
-    staff.listActiveTechnicians({ db }),
+  // Execute reads sequentially to support shared PostgreSQL clients
+  // without overlapping queries on the same connection.
+  const technicians = await staff.listActiveTechnicians({ db });
 
-    bookings.find(
-      {
-        fromDay: day,
-        toDay: day,
-      },
-      actor,
-      {
-        db,
-        activeOnly: true,
-      },
-    ),
+  const activeBookings = await bookings.find(
+    {
+      fromDay: day,
+      toDay: day,
+    },
+    actor,
+    {
+      db,
+      activeOnly: true,
+    },
+  );
 
-    garage.listUnavailability(startAt, endAt, { db }),
-  ]);
+  const unavailability = await garage.listUnavailability(startAt, endAt, { db });
 
   // Exclude conflicting bookings and technician absences.
   const availableTechnicians = filterAvailableTechnicians({
