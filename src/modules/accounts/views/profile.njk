@@ -17,8 +17,8 @@
 {# W-18 state: validation errors #}
 {{ errorSummary(errors) }}
 
-{# US-ACC-01 AC1: the email is shown, not edited here (US-ACC-02 changes it, T-49.3) #}
-<p>Email address: {{ email }}</p>
+{# US-ACC-01 AC1: the email is shown, not edited here. W-18's Change button (US-ACC-02, W-19) #}
+<p>Email address: {{ email }} <a href="/profile/email">Change</a></p>
 
 <form method="post" action="/profile" novalidate>
   <input type="hidden" name="_csrf" value="{{ csrfToken }}">
@@ -28,7 +28,7 @@
   <button type="submit" data-disable-on-submit>Save my details</button>
 </form>
 
-{# US-AUTH-07, W-20 (T-36.2). Change email (W-19) comes with T-49.3. #}
+{# US-AUTH-07, W-20 (T-36.2) #}
 <p><a href="/change-password">Change password</a></p>
 {# US-ACC-03, W-21 (T-50.3) #}
 <p><a href="/profile/delete">Delete my account</a></p>
