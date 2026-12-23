@@ -23,7 +23,7 @@ import { notFound, createErrorHandler } from './shared/errorHandler.js';
 // import { securityLog } from "./shared/securityLog.js";                // Do not remove
 import { formatPence } from './shared/money.js';
 import { router as vehiclesRouter } from './modules/vehicles/index.js';
-import { profileRouter } from './modules/accounts/index.js';
+import { createConfirmEmailRouter, createProfileRouter } from './modules/accounts/index.js';
 import { createDashboardRouter, createDayScheduleRouter } from './modules/operations/index.js';
 import { router as garageRouter, listActiveServices, getSettings } from './modules/garage/index.js';
 import {
@@ -226,7 +226,20 @@ export function createApp({
 
   // US-ACC-01: a customer's own profile (W-18), customer portal only, like /vehicles.
   // The router itself requires CUSTOMER and takes the ID from the session (AC3).
-  app.use('/profile', requirePortal('APP'), promptCustomerSignIn, profileRouter);
+  app.use(
+    '/profile',
+    requirePortal('APP'),
+    promptCustomerSignIn,
+    createProfileRouter({ securityLog, sendMail }),
+  );
+
+  // US-ACC-02: the link from the email-change email. Customer portal only; no sign-in
+  // needed, because the link proves the new inbox (EC-45).
+  app.use(
+    '/confirm-email',
+    requirePortal('APP'),
+    createConfirmEmailRouter({ securityLog, sendMail }),
+  );
 
   // US-BK-01: booking steps 1 and 2 (W-11, W-12), customer portal only (NFR-SEC-01);
   // the router itself requires CUSTOMER and applies the AD-10 availability limiter.
