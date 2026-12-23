@@ -1,4 +1,4 @@
-{# W-14 Booking confirmed (US-BK-03 AC1). The deposit invoice page itself comes with T-55. #}
+{# W-14 Booking confirmed (US-BK-03 AC1). The deposit invoice itself is on W-16. #}
 {% extends "layouts/customer.njk" %}
 
 {% block title %}Booking confirmed{% endblock %}
@@ -13,7 +13,7 @@
   <dt>Time</dt><dd>{{ hold.startTime }}</dd>
   <dt>Deposit paid</dt><dd>{{ hold.depositPence | pence }}</dd>
   <dt>Balance due on completion</dt><dd>{{ hold.balancePence | pence }}</dd>
-  <dt>Deposit invoice</dt><dd>{{ hold.deposit.invoiceNumber }}</dd>
+  <dt>Deposit invoice</dt><dd><a href="/bookings/{{ hold.id }}#invoices">{{ hold.deposit.invoiceNumber }}</a></dd>
 </dl>
 
 {# CFG-12, BR-23: free cancellation runs for two hours from confirmation. #}

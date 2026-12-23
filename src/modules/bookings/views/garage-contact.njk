@@ -1,0 +1,9 @@
+{# BR-25: how to reach the garage, on W-16 and W-17. Either detail may not be set yet (W-36). #}
+{% macro garageContact(contact) %}
+{% if contact.phone or contact.email %}
+<dl>
+  {% if contact.phone %}<dt>Phone</dt><dd><a href="tel:{{ contact.phone }}">{{ contact.phone }}</a></dd>{% endif %}
+  {% if contact.email %}<dt>Email</dt><dd><a href="mailto:{{ contact.email }}">{{ contact.email }}</a></dd>{% endif %}
+</dl>
+{% endif %}
+{% endmacro %}

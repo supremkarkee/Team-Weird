@@ -11,7 +11,14 @@ process.env.APP_BASE_URL = 'http://app.localhost';
 process.env.STAFF_BASE_URL = 'http://staff.localhost';
 process.env.NODE_ENV = 'development'; // plain-HTTP session cookies, as the other app tests
 
-const TABLES = ['garage_config', 'app_user', 'booking', 'session', 'security_event'];
+const TABLES = [
+  'garage_config',
+  'app_user',
+  'booking',
+  'service_record',
+  'session',
+  'security_event',
+];
 const own = await createOwnSchema('t54_list', TABLES);
 
 const { pool } = await import('../../../shared/db.js');
@@ -204,6 +211,7 @@ describe('T-54 / US-BK-07: My bookings', () => {
   test("US-BK-07 AC2 [Sec]: another customer's booking ID in the URL returns 403", async () => {
     const id = await book({ customer: OTHER.id });
     const get = await signedIn();
+    await get(`/bookings/${id}`).expect(403); // W-16
     await get(`/bookings/${id}/cancel`).expect(403); // W-17
     await get(`/book/hold/${id}`).expect(403); // W-13, W-14
   });
@@ -234,17 +242,19 @@ describe('T-54 / US-BK-07: My bookings', () => {
     assert.equal(services(await get('/bookings?status=EXPIRED')).length, 1);
   });
 
-  test('every status has a label and links only to a page that shows it', async () => {
+  test('every status has a label and links to the page that shows it', async () => {
+    const detail = (id) => `/bookings/${id}`; // W-16
+    const checkout = (id) => `/book/hold/${id}`; // W-13
     const pages = {
-      PENDING_PAYMENT: ['Checkout not finished', (id) => `/book/hold/${id}`],
-      CONFIRMED: ['Confirmed', (id) => `/book/hold/${id}`],
-      REASSIGNMENT_REQUIRED: ['Being rearranged by the garage', (id) => `/bookings/${id}/cancel`],
-      COMPLETED: ['Completed'],
-      CUSTOMER_CANCELLED: ['Cancelled by you', (id) => `/bookings/${id}/cancel`],
-      CANCELLED_ADMIN: ['Cancelled by the garage'],
-      NO_SHOW: ['No-show'],
-      UNRESOLVED: ['Not rearranged in time'],
-      EXPIRED: ['Checkout ended', (id) => `/book/hold/${id}`],
+      PENDING_PAYMENT: ['Checkout not finished', checkout],
+      CONFIRMED: ['Confirmed', detail],
+      REASSIGNMENT_REQUIRED: ['Being rearranged by the garage', detail],
+      COMPLETED: ['Completed', detail],
+      CUSTOMER_CANCELLED: ['Cancelled by you', detail],
+      CANCELLED_ADMIN: ['Cancelled by the garage', detail],
+      NO_SHOW: ['No-show', detail],
+      UNRESOLVED: ['Not rearranged in time', detail],
+      EXPIRED: ['Checkout ended', checkout],
     };
     const get = await signedIn();
     for (const [status, [label, href]] of Object.entries(pages)) {
@@ -252,8 +262,7 @@ describe('T-54 / US-BK-07: My bookings', () => {
       const page = await get(`/bookings?status=${status}`).expect(200);
       const [row] = page.text.match(/<tbody>[\s\S]*<\/tbody>/);
       assert.ok(row.includes(`<td>${label}</td>`), status);
-      if (href) assert.ok(row.includes(`href="${href(id)}"`), status);
-      else assert.doesNotMatch(row, /href=/, status);
+      assert.ok(row.includes(`href="${href(id)}"`), status);
     }
   });
 

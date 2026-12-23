@@ -6,7 +6,12 @@
 import { Router } from 'express';
 
 import { requireRole } from '../../shared/auth.js';
-import { ConflictError, ForbiddenError, ValidationError } from '../../shared/errors.js';
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from '../../shared/errors.js';
 import { consumeFlash, setFlash } from '../../shared/flash.js';
 import { createRateLimiters } from '../../shared/rateLimit.js';
 import { validate } from '../../shared/validate.js';
@@ -178,7 +183,13 @@ export function createBookingRouter({ securityLog, paymentDeps }) {
   router.get('/hold/:id', async (req, res) => {
     const { id } = validateBookingId(req.params);
     res.set('Cache-Control', 'no-store'); // Back must never show a stale countdown
-    return renderHold(req, res, id);
+    try {
+      return await renderHold(req, res, id);
+    } catch (err) {
+      // Flagged, completed or cancelled since: the booking's own page shows it (W-16, T-55).
+      if (err instanceof NotFoundError) return res.redirect(`/bookings/${id}`);
+      throw err;
+    }
   });
 
   async function renderHold(req, res, id, { status = 200, errors, values, notice } = {}) {

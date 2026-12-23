@@ -250,3 +250,8 @@ body {
 .garage-dashboard dd {
   font-size: 1.6rem;
 }
+
+/* Text the customer or garage typed over several lines (W-16). */
+.multiline {
+  white-space: pre-line;
+}

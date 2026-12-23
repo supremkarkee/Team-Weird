@@ -1,18 +1,10 @@
 {# W-17 Cancel booking (US-BK-04, US-BK-05). States: confirm, window closed (BR-25), refunded, refund pending, cannot be cancelled. #}
 {% extends "layouts/customer.njk" %}
+{% from "bookings/views/garage-contact.njk" import garageContact %}
 
 {% block title %}{{ 'Booking cancelled' if booking.status == 'CUSTOMER_CANCELLED' else 'Cancel booking' }}{% endblock %}
 
 {% block content %}
-{% macro garageContact(contact) %}
-{% if contact.phone or contact.email %}
-<dl>
-  {% if contact.phone %}<dt>Phone</dt><dd><a href="tel:{{ contact.phone }}">{{ contact.phone }}</a></dd>{% endif %}
-  {% if contact.email %}<dt>Email</dt><dd><a href="mailto:{{ contact.email }}">{{ contact.email }}</a></dd>{% endif %}
-</dl>
-{% endif %}
-{% endmacro %}
-
 <h1>{{ 'Your booking is cancelled' if booking.status == 'CUSTOMER_CANCELLED' else 'Cancel booking' }}</h1>
 
 {% if booking.view == 'refunded' %}
@@ -47,5 +39,6 @@
   </form>
 {% endif %}
 
+{% if booking.view != 'not_cancellable' %}<p><a href="/bookings/{{ booking.id }}">Booking details</a></p>{% endif %}
 <p><a href="/bookings">My bookings</a></p>
 {% endblock %}
