@@ -55,8 +55,7 @@ router.post('/unavailability', async (req, res) => {
         `Unavailability saved. Bookings moved: ${result.moved}. Flagged for reassignment: ${result.flagged}.`,
       );
     } else {
-      // Only the server-generated correlation ID and the error's class and code; no
-      // message, form or booking data.
+      // The service returns allowlisted metadata, never a raw exception.
       console.error({
         event: 'garage.reassignment_unverified',
         requestId: req.id,

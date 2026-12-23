@@ -32,8 +32,10 @@ After that commits it calls `bookings.flagForReassignment(technicianId, window, 
 { requestId })` (T-94), which moves or flags each affected CONFIRMED booking in its own
 transaction (BR-33, F/C-3). Garage never changes booking rows itself. The admin sees the
 moved and flagged totals. If T-94 fails part-way, the window stays saved, the admin is warned
-that some bookings may already have changed, and only the request ID and the error's class
-and database code are logged. The request ID (BR-44) is on every audit event of the save.
+that some bookings may already have changed. Log the server-generated request ID and an
+allowlisted error name (otherwise `UnknownError`); only PostgreSQL errors may include
+the fixed database class and a validated SQLSTATE. Never log raw exceptions. Use the same
+`req.id` (BR-44) for the save, every T-94 audit event and the warning log.
 
 ## Rules and testing
 

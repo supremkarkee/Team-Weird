@@ -1,3 +1,4 @@
+import pg from 'pg';
 import { withTransaction } from '../../shared/db.js';
 import { record } from '../../shared/audit.js';
 import { ForbiddenError, ValidationError } from '../../shared/errors.js';
@@ -16,15 +17,29 @@ export function techniciansForForm(actor) {
   return listActiveTechnicians();
 }
 
-/**
- * Safe metadata only about why reassignment could not be verified: the error's class
- * and database code (e.g. '23514'), never its message, stack or any booking data.
- */
+// Error names are mutable. Never copy arbitrary exception strings into the log.
+const safeErrorNames = new Set([
+  'Error',
+  'TypeError',
+  'ReferenceError',
+  'RangeError',
+  'SyntaxError',
+  'ValidationError',
+  'ForbiddenError',
+  'ConflictError',
+  'NotFoundError',
+  'DatabaseError',
+  'error', // pg reports the wire message name in lower case.
+]);
+
 function unverified(error) {
-  if (!error) return { unverified: true, cause: { reason: 'incomplete_result' } };
-  const cause = {};
-  if (typeof error.constructor?.name === 'string') cause.errorType = error.constructor.name;
-  if (typeof error.code === 'string') cause.errorCode = error.code;
+  const name = error?.name;
+  const cause = { errorName: safeErrorNames.has(name) ? name : 'UnknownError' };
+  if (error instanceof pg.DatabaseError) {
+    cause.errorType = 'DatabaseError';
+    if (typeof error.code === 'string' && /^[0-9A-Z]{5}$/.test(error.code))
+      cause.errorCode = error.code;
+  }
   return { unverified: true, cause };
 }
 
@@ -74,5 +89,5 @@ export async function saveUnavailability(input, actor, { requestId } = {}) {
     // Never report zero or suggest saving the same absence again.
     return unverified(error);
   }
-  return unverified();
+  return { unverified: true, cause: { reason: 'incomplete_result' } };
 }

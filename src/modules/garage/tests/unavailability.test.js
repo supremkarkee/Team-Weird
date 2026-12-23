@@ -208,10 +208,7 @@ test('US-BK-11 AC2: a failed second reassignment preserves the first and logs on
     assert.equal(log.mock.callCount(), 1);
     const args = log.mock.calls[0].arguments;
     const { requestId } = args[0];
-    assert.match(
-      requestId,
-      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
-    );
+    assert.match(requestId, UUID);
     // Safe metadata only: the error's class and database code (the check constraint),
     // never its message.
     assert.deepEqual(args, [
@@ -219,6 +216,7 @@ test('US-BK-11 AC2: a failed second reassignment preserves the first and logs on
         event: 'garage.reassignment_unverified',
         requestId,
         errorType: 'DatabaseError',
+        errorName: 'error',
         errorCode: '23514',
       },
     ]);
@@ -231,7 +229,11 @@ test('US-BK-11 AC2: a failed second reassignment preserves the first and logs on
       { technician_id: other.id, status: 'CONFIRMED' },
       { technician_id: tech.id, status: 'CONFIRMED' },
     ]);
-    const audit = await pool.query('SELECT action FROM audit_event ORDER BY action');
+    const audit = await pool.query('SELECT action, request_id FROM audit_event ORDER BY action');
+    assert.deepEqual(
+      audit.rows.map((row) => row.request_id),
+      [requestId, requestId],
+    );
     assert.deepEqual(
       audit.rows.map((row) => row.action),
       ['BOOKING_TECHNICIAN_MOVED', 'UNAVAILABILITY_RECORDED'],
@@ -239,6 +241,25 @@ test('US-BK-11 AC2: a failed second reassignment preserves the first and logs on
   } finally {
     await pool.query('ALTER TABLE audit_event DROP CONSTRAINT fail_second');
   }
+});
+
+test('US-BK-11 [Sec]: untrusted exception metadata cannot enter the reassignment log', async (t) => {
+  const requestId = randomUUID();
+  // The save uses a transaction client. Fail the first standalone T-94 read.
+  t.mock.method(
+    pool,
+    'query',
+    async () => {
+      throw Object.assign(new Error('private diagnostic'), {
+        name: 'untrusted\nname',
+        code: 'private code',
+      });
+    },
+    { times: 1 },
+  );
+  const result = await saveUnavailability(unavailabilitySchema.parse(input), admin, { requestId });
+  assert.deepEqual(result, { unverified: true, cause: { errorName: 'UnknownError' } });
+  assert.equal(await count(), 1);
 });
 
 test('BR-32: invalid dates, category, technician and expired windows are rejected', async () => {
