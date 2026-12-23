@@ -47,16 +47,21 @@ router.get('/unavailability', (req, res) => renderUnavailability(req, res));
 router.post('/unavailability', async (req, res) => {
   try {
     const input = validate(unavailabilitySchema, req.body ?? {});
-    const result = await saveUnavailability(input, req.user);
-    if (result) {
+    const result = await saveUnavailability(input, req.user, { requestId: req.id });
+    if (!result.unverified) {
       setFlash(
         req,
         'success',
         `Unavailability saved. Bookings moved: ${result.moved}. Flagged for reassignment: ${result.flagged}.`,
       );
     } else {
-      // Only the server-generated correlation ID; no exception, form or booking data.
-      console.error({ event: 'garage.reassignment_unverified', requestId: req.id });
+      // Only the server-generated correlation ID and the error's class and code; no
+      // message, form or booking data.
+      console.error({
+        event: 'garage.reassignment_unverified',
+        requestId: req.id,
+        ...result.cause,
+      });
       setFlash(
         req,
         'warning',

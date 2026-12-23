@@ -10,20 +10,29 @@
     {{ flashMessage(item.message, 'alert' if item.type == 'warning' else 'status') }}
   {% endfor %}
   {{ errorSummary(errors) }}
-  <form method="post" action="/settings/unavailability">
+  <form method="post" action="/settings/unavailability" novalidate>
     <input type="hidden" name="_csrf" value="{{ csrfToken }}">
-    <label for="field-technicianId">Technician</label>
-    <select id="field-technicianId" name="technicianId" required>
-      <option value="">Choose a technician</option>
-      {% for technician in technicians %}
-        <option value="{{ technician.id }}" {% if values.technicianId == technician.id %}selected{% endif %}>{{ technician.fullName }}</option>
-      {% endfor %}
-    </select>
-    <p>Enter dates and times in London time.</p>
+    {% set error = errors.technicianId | default('') %}
+    <div class="form-field">
+      <label for="field-technicianId">Technician</label>
+      <select id="field-technicianId" name="technicianId" required
+        {% if error %}aria-invalid="true" aria-describedby="field-technicianId-error"{% endif %}>
+        <option value="">Choose a technician</option>
+        {% for technician in technicians %}
+          <option value="{{ technician.id }}" {% if values.technicianId == technician.id %}selected{% endif %}>{{ technician.fullName }}</option>
+        {% endfor %}
+      </select>
+      {% if error %}<p id="field-technicianId-error" class="field-error">{{ error }}</p>{% endif %}
+    </div>
     {% for name, label in {startAt: 'Start', endAt: 'End'} %}
+      {% set error = errors[name] | default('') %}
       <div class="form-field">
         <label for="field-{{ name }}">{{ label }}</label>
-        <input type="datetime-local" id="field-{{ name }}" name="{{ name }}" value="{{ values[name] }}" required>
+        <p id="field-{{ name }}-hint" class="hint">Date and time, in London time</p>
+        <input type="datetime-local" id="field-{{ name }}" name="{{ name }}" value="{{ values[name] }}" required
+          aria-describedby="field-{{ name }}-hint{% if error %} field-{{ name }}-error{% endif %}"
+          {% if error %}aria-invalid="true"{% endif %}>
+        {% if error %}<p id="field-{{ name }}-error" class="field-error">{{ error }}</p>{% endif %}
       </div>
     {% endfor %}
     {{ selectField('category', 'Category', categories, values, errors) }}

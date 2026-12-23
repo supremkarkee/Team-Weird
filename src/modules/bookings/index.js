@@ -191,12 +191,15 @@ export async function markNoShow(bookingId, actor) {
  * @param {string} technicianId Affected technician UUID.
  * @param {{startAt: string, endAt: string}|undefined} window Half-open ISO 8601 interval with explicit offsets, or all future bookings.
  * @param {Actor} actor Trusted identity responsible for the triggering change.
+ * @param {{ requestId?: string }} [options] the caller's request ID (BR-44), put on every
+ *   booking audit event, so they can be followed with the change that caused them (T-44.2)
  * @returns {Promise<BookingSummary[]>} Affected bookings after automatic move or flag, soonest first.
  */
-export async function flagForReassignment(technicianId, window, actor) {
+export async function flagForReassignment(technicianId, window, actor, { requestId } = {}) {
   // T-94: loaded on first use, so importing this module stays configuration-free.
   const actions = await import('./admin-actions.js');
-  return actions.flagForReassignment(technicianId, window, actor);
+  // Only the request ID is passed on: the BR-11 tie-break stays the real one.
+  return actions.flagForReassignment(technicianId, window, actor, { requestId });
 }
 
 /**

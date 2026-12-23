@@ -28,6 +28,7 @@ const admin = { id: randomUUID(), role: 'GARAGE_ADMIN' };
 const tech = { id: randomUUID(), role: 'TECHNICIAN' };
 const other = { id: randomUUID(), role: 'TECHNICIAN' };
 const path = '/settings/unavailability';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const host = new URL(process.env.STAFF_BASE_URL).host;
 const input = {
   technicianId: tech.id,
@@ -117,6 +118,8 @@ test('US-BK-11 AC1: London times, categories only and no supplied actor or notes
   assert.equal(audit.action, 'UNAVAILABILITY_RECORDED');
   assert.equal(audit.entity_id, row.id);
   assert.ok(!('reason' in audit.details));
+  // BR-44: the request's own ID, so the audit trail can be followed.
+  assert.match(audit.request_id, UUID);
 });
 
 test('US-BK-11 AC1: W-35 waits for the calendar lock before saving', async () => {
@@ -179,6 +182,15 @@ test('US-BK-11 AC2: real T-94 moves the first booking and flags the second after
   assert.equal(rows[0].technician_id, other.id);
   assert.equal(rows[0].status, 'CONFIRMED');
   assert.equal(rows[1].status, 'REASSIGNMENT_REQUIRED');
+  // BR-44: the absence and both booking changes carry the same request ID.
+  const audits = await pool.query('SELECT action, request_id FROM audit_event ORDER BY action');
+  assert.deepEqual(
+    audits.rows.map((row) => row.action),
+    ['BOOKING_FLAGGED', 'BOOKING_TECHNICIAN_MOVED', 'UNAVAILABILITY_RECORDED'],
+  );
+  const ids = new Set(audits.rows.map((row) => row.request_id));
+  assert.equal(ids.size, 1);
+  assert.match([...ids][0], UUID);
 });
 
 test('US-BK-11 AC2: a failed second reassignment preserves the first and logs only safe metadata', async (t) => {
@@ -200,7 +212,17 @@ test('US-BK-11 AC2: a failed second reassignment preserves the first and logs on
       requestId,
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
     );
-    assert.deepEqual(args, [{ event: 'garage.reassignment_unverified', requestId }]);
+    // Safe metadata only: the error's class and database code (the check constraint),
+    // never its message.
+    assert.deepEqual(args, [
+      {
+        event: 'garage.reassignment_unverified',
+        requestId,
+        errorType: 'DatabaseError',
+        errorCode: '23514',
+      },
+    ]);
+    assert.doesNotMatch(JSON.stringify(args), /fail_second/);
     assert.equal(await count(), 2);
     const { rows } = await pool.query(
       'SELECT technician_id, status FROM booking ORDER BY start_at',
