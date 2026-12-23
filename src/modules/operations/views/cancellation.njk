@@ -1,0 +1,284 @@
+{# T-59.3 / US-BK-13 / W-33 #}
+{% extends "layouts/staff.njk" %}
+{% from "partials/errors.njk" import errorSummary %}
+
+{% block title %}Cancel booking{% endblock %}
+
+{% block content %}
+<div class="cancellation-page">
+
+  <nav class="cancellation-navigation" aria-label="Booking navigation">
+    <a href="/">Garage admin dashboard</a>
+    <a href="{{ scheduleUrl }}">Day schedule</a>
+  </nav>
+
+  <header class="cancellation-heading">
+    <h1>Cancel booking</h1>
+
+    <p>
+      Review the appointment and specify the deposit refund
+      before confirming cancellation.
+    </p>
+  </header>
+
+  {{ errorSummary(errors) }}
+
+  <section
+    class="cancellation-summary"
+    aria-labelledby="cancellation-summary-title"
+  >
+    <h2 id="cancellation-summary-title">Current booking</h2>
+
+    <dl class="cancellation-summary-grid">
+
+      <div>
+        <dt>Service</dt>
+        <dd>{{ booking.serviceName }}</dd>
+      </div>
+
+      <div>
+        <dt>Appointment date</dt>
+        <dd>
+          <time datetime="{{ booking.day }}">
+            {{ booking.appointmentDate }}
+          </time>
+        </dd>
+      </div>
+
+      <div>
+        <dt>Appointment time</dt>
+        <dd>
+          {{ booking.startTime }} &ndash; {{ booking.endTime }}
+          (London time)
+        </dd>
+      </div>
+
+      <div>
+        <dt>Service duration</dt>
+        <dd>{{ booking.durationMinutes }} minutes</dd>
+      </div>
+
+      <div>
+        <dt>Service bay</dt>
+        <dd>Bay {{ booking.bayNumber }}</dd>
+      </div>
+
+      <div>
+        <dt>Booking status</dt>
+        <dd>
+          <span class="cancellation-status
+            {% if booking.status == 'REASSIGNMENT_REQUIRED' %}
+              cancellation-status-warning
+            {% else %}
+              cancellation-status-confirmed
+            {% endif %}
+          ">
+            {{ booking.statusLabel }}
+          </span>
+        </dd>
+      </div>
+
+      <div>
+        <dt>Payment status</dt>
+        <dd>
+          {% if booking.balanceStatus == 'DEPOSIT_PAID' %}
+            Deposit paid
+          {% elif booking.balanceStatus == 'AWAITING_DEPOSIT' %}
+            Awaiting deposit
+          {% elif booking.balanceStatus == 'SETTLED' %}
+            Settled
+          {% elif booking.balanceStatus == 'OUTSTANDING' %}
+            Outstanding balance
+          {% else %}
+            Unavailable
+          {% endif %}
+        </dd>
+      </div>
+
+    </dl>
+  </section>
+
+  <div class="cancellation-columns">
+
+    <section
+      class="cancellation-panel"
+      aria-labelledby="cancellation-details-title"
+    >
+      <h2 id="cancellation-details-title">
+        Cancellation details
+      </h2>
+
+      <p>
+        A cancellation reason and refund percentage are required.
+      </p>
+
+      <form
+        method="post"
+        action="{{ cancellationUrl }}"
+        class="cancellation-form"
+      >
+        <input
+          type="hidden"
+          name="_csrf"
+          value="{{ csrfToken }}"
+        >
+
+        <div class="cancellation-field">
+          <label for="field-reason">
+            Reason for cancellation
+          </label>
+
+          <p id="reason-hint" class="cancellation-hint">
+            Provide a reason for the audit record.
+            Maximum 500 characters.
+          </p>
+
+          {% if errors.reason %}
+            <p id="reason-error" class="cancellation-error">
+              {{ errors.reason }}
+            </p>
+          {% endif %}
+
+          <textarea
+            id="field-reason"
+            name="reason"
+            rows="6"
+            maxlength="500"
+            required
+            aria-describedby="reason-hint{% if errors.reason %} reason-error{% endif %}"
+            {% if errors.reason %}aria-invalid="true"{% endif %}
+          >{{ values.reason | default('') }}</textarea>
+        </div>
+
+        <div class="cancellation-field">
+          <label for="field-refundPercent">
+            Deposit refund percentage
+          </label>
+
+          <p id="refund-hint" class="cancellation-hint">
+            Enter a whole number between 0 and 100.
+          </p>
+
+          {% if errors.refundPercent %}
+            <p id="refund-error" class="cancellation-error">
+              {{ errors.refundPercent }}
+            </p>
+          {% endif %}
+
+          <div class="cancellation-percentage">
+            <input
+              type="number"
+              id="field-refundPercent"
+              name="refundPercent"
+              min="0"
+              max="100"
+              step="1"
+              inputmode="numeric"
+              required
+              value="{{ values.refundPercent | default('') }}"
+              aria-describedby="refund-hint{% if errors.refundPercent %} refund-error{% endif %}"
+              {% if errors.refundPercent %}aria-invalid="true"{% endif %}
+            >
+            <span aria-hidden="true">%</span>
+          </div>
+        </div>
+
+        <div
+          class="cancellation-warning"
+          id="cancellation-warning"
+        >
+          <h3>Before you confirm</h3>
+
+          <p>
+            Cancelling this booking will release the service bay
+            and technician. The cancellation will remain in effect
+            even if the refund cannot be completed immediately.
+          </p>
+        </div>
+
+        <button
+          type="submit"
+          class="cancellation-submit"
+          aria-describedby="cancellation-warning"
+        >
+          Confirm cancellation
+        </button>
+
+        <a
+          class="cancellation-back"
+          href="{{ scheduleUrl }}"
+        >
+          Keep booking and return to schedule
+        </a>
+      </form>
+    </section>
+
+    <aside
+      class="cancellation-guidance"
+      aria-labelledby="refund-guidance-title"
+    >
+      <h2 id="refund-guidance-title">
+        Deposit refund guidance
+      </h2>
+
+      <p>
+        Refunds are calculated from the deposit paid
+        for this booking.
+      </p>
+
+      <dl class="cancellation-refund-options">
+
+        <div>
+          <dt>0% &mdash; No refund</dt>
+          <dd>
+            The garage retains the full deposit.
+          </dd>
+        </div>
+
+        <div>
+          <dt>50% &mdash; Partial refund</dt>
+          <dd>
+            Half of the paid deposit is refunded.
+          </dd>
+        </div>
+
+        <div>
+          <dt>100% &mdash; Full refund</dt>
+          <dd>
+            The entire paid deposit is refunded.
+          </dd>
+        </div>
+
+      </dl>
+
+      <div class="cancellation-information">
+        <h3>Payment processing</h3>
+
+        <p>
+          If no deposit was paid, there is no deposit to refund.
+        </p>
+
+        <p>
+          A requested refund may require further payment
+          processing or administrator review.
+        </p>
+      </div>
+
+      <div class="cancellation-information">
+        <h3>Audit record</h3>
+
+        <p>
+          The cancellation reason, refund percentage and
+          administrator identity are recorded for accountability.
+        </p>
+      </div>
+    </aside>
+
+  </div>
+
+  <footer class="cancellation-footer">
+    <a href="/">Return to garage admin dashboard</a>
+  </footer>
+
+</div>
+{% endblock %}
