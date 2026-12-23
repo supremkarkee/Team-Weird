@@ -65,3 +65,104 @@ body {
   color: #505a5f;
 }
 
+/* W-28: keep dashboard styles local to the operations home. */
+.garage-dashboard {
+  max-width: 68rem;
+  margin: 1rem auto;
+  color: #162e3b;
+}
+
+.garage-dashboard header,
+.garage-dashboard dl,
+.garage-dashboard dl div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+
+.garage-dashboard h1,
+.garage-dashboard p,
+.garage-dashboard dd {
+  margin: 0;
+}
+
+.garage-dashboard section {
+  margin-top: 1.5rem;
+  border: 1px solid #ced9dc;
+  border-radius: 0.5rem;
+  overflow: hidden;
+}
+
+.garage-dashboard h2 {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  font-size: 1.15rem;
+  background: #e7f2f2;
+}
+
+.garage-dashboard #flagged-title {
+  background: #fff1d6;
+  color: #703900;
+}
+
+.garage-dashboard h2 span {
+  margin-left: 0.4rem;
+  padding: 0.1rem 0.5rem;
+  background: white;
+  border-radius: 1rem;
+  font-size: 1rem;
+}
+
+.garage-dashboard section p,
+.garage-dashboard dl div {
+  padding: 1rem;
+}
+
+.dashboard-table {
+  overflow-x: auto;
+}
+
+.dashboard-table table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.dashboard-table caption {
+  text-align: left;
+  color: #47616c;
+  font-size: 0.925rem;
+  padding: 0.75rem 1rem 0;
+}
+
+.dashboard-table th,
+.dashboard-table td {
+  padding: 0.75rem 1rem;
+  white-space: nowrap;
+}
+
+.dashboard-table td {
+  border-top: 1px solid #dae3e6;
+}
+
+.dashboard-table td:last-child {
+  text-transform: capitalize;
+}
+
+.garage-dashboard dl {
+  margin-top: 1.5rem;
+}
+
+.garage-dashboard dl div {
+  flex: 1 1 16rem;
+  background: #162e3b;
+  color: white;
+  border-radius: 0.5rem;
+  font-weight: 600;
+}
+
+.garage-dashboard dd {
+  font-size: 1.6rem;
+}

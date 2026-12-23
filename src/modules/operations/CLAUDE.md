@@ -16,9 +16,15 @@ Bookings owns booking transitions and allocation; payments owns refunds, settlem
 invoices; garage owns configuration; staff owns roles and logs. Operations communicates with
 each through public `index.js` interfaces and never imports internal repositories.
 
-No operations implementation or published `index.js` contract is present on `origin/main`.
-Implemented exports: none. Search, queue, schedule and action signatures remain proposed until
-Pair 3 publishes them; do not present names or arguments as agreed contracts.
+T-45.2 (#82) exports `createDashboardRouter(db)` for the staff home (`GET /`, W-28).
+Keep it after the sign-in code guard and before the existing home handlers. Only a fully
+signed-in GARAGE_ADMIN on STAFF sees the dashboard; all other visitors fall through.
+
+W-28 is read-only. Get today's Europe/London date from PostgreSQL (BR-45). Use the public
+`bookings.find` twice: all REASSIGNMENT_REQUIRED bookings in BR-36 order, then today's
+inclusive day range in chronological order. Show only counts from the public payments
+listings. Never substitute zero for a rejected read. No search, schedule editor or booking
+actions are part of this dashboard. See [T-45.2](../../../docs/development/T-45.2-admin-dashboard.md).
 
 ## Rules and testing
 
