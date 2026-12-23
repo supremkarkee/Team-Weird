@@ -1,0 +1,91 @@
+{# W-16 Booking detail (US-BK-08, US-BK-04 AC2, US-BK-05 AC1). States: inside the cancel window, after it, flagged, completed, cancelled, no-show, unresolved. No bay or technician on this page. #}
+{% extends "layouts/customer.njk" %}
+{% from "bookings/views/garage-contact.njk" import garageContact %}
+
+{% block title %}Booking details{% endblock %}
+
+{% block content %}
+<h1>Booking details</h1>
+
+{% if booking.status == 'REASSIGNMENT_REQUIRED' %}
+  {# US-BK-05 AC1 #}
+  <p role="status">The garage is rearranging this booking and will contact you.</p>
+{% elif booking.status == 'CUSTOMER_CANCELLED' %}
+  <p role="status">You cancelled this booking on {{ cancelledLabel }}.</p>
+{% elif booking.status == 'CANCELLED_ADMIN' %}
+  <p role="status">The garage cancelled this booking on {{ cancelledLabel }}.</p>
+{% elif booking.status == 'NO_SHOW' %}
+  <p role="status">This booking was marked as a no-show. The rest of the price will not be charged.</p>
+{% elif booking.status == 'UNRESOLVED' %}
+  <p role="status">The garage could not rearrange this booking in time, so it did not go ahead. Please contact the garage.</p>
+{% endif %}
+
+<dl>
+  <dt>Status</dt><dd>{{ booking.statusLabel }}</dd>
+  <dt>Vehicle</dt><dd>{{ booking.registration }}</dd>
+  <dt>Service</dt><dd>{{ booking.serviceName }} ({{ booking.durationMinutes }} minutes)</dd>
+  <dt>Date</dt><dd>{{ dateLabel }}</dd>
+  <dt>Time</dt><dd>{{ booking.startTime }}</dd>
+</dl>
+
+{% if booking.serviceRecord %}
+  {# US-BK-08 AC1 #}
+  <h2>Work done</h2>
+  <dl>
+    <dt>Completed</dt><dd>{{ completedLabel }}</dd>
+    {% if booking.serviceRecord.mileage is number %}<dt>Mileage</dt><dd>{{ booking.serviceRecord.mileage }}</dd>{% endif %}
+    <dt>Work notes</dt><dd class="multiline">{{ booking.serviceRecord.workNotes }}</dd>
+  </dl>
+{% endif %}
+
+<h2>Payment</h2>
+<dl>
+  <dt>Price</dt><dd>{{ booking.pricePence | pence }}</dd>
+  <dt>Paid</dt><dd>{{ booking.account.paidPence | pence }}</dd>
+  {% if booking.account.refundedPence %}<dt>Refunded</dt><dd>{{ booking.account.refundedPence | pence }}</dd>{% endif %}
+  {% if booking.account.refundPendingPence %}<dt>Refund pending</dt><dd>{{ booking.account.refundPendingPence | pence }}</dd>{% endif %}
+  <dt>Remaining</dt><dd>{{ booking.remainingPence | pence }}</dd>
+</dl>
+{% if booking.balanceStatus == 'OUTSTANDING' %}
+  {# BR-38, F/C-4.1: collected outside the system. #}
+  <p>We could not take the remaining {{ booking.remainingPence | pence }} from your card. Please contact the garage to pay it.</p>
+{% elif booking.cancel %}
+  <p>The remaining {{ booking.remainingPence | pence }} will be taken from the same card when the work is done.</p>
+{% endif %}
+
+<h2 id="invoices">Invoices and credit notes</h2>
+{% for document in documents %}
+  <details>
+    <summary>{{ 'Credit note' if document.documentType == 'CREDIT_NOTE' else 'Invoice' }} {{ document.number }}: {{ document.amountPence | pence }}</summary>
+    <dl>
+      <dt>Issued</dt><dd>{{ document.issuedLabel }}</dd>
+      <dt>For</dt><dd>{{ document.purpose }}</dd>
+      <dt>Name</dt><dd>{{ document.customerName }}</dd>
+      <dt>Billing address</dt><dd class="multiline">{{ document.billingAddress }}</dd>
+      <dt>Vehicle</dt><dd>{{ document.registration }}</dd>
+      <dt>Service</dt><dd>{{ document.serviceName }}</dd>
+      <dt>Amount</dt><dd>{{ document.amountPence | pence }}</dd>
+    </dl>
+  </details>
+{% else %}
+  <p>There are no invoices for this booking.</p>
+{% endfor %}
+
+{% if booking.cancel == 'open' %}
+  <h2>Cancel</h2>
+  <p>You can cancel online for a full deposit refund until {{ cancelUntilLabel }}.</p>
+  <form method="get" action="/bookings/{{ booking.id }}/cancel">
+    <button type="submit">Cancel booking</button>
+  </form>
+{% elif booking.cancel == 'closed' %}
+  {# US-BK-04 AC2, BR-25 #}
+  <h2>Need to cancel?</h2>
+  <p>The time for cancelling online ended on {{ cancelUntilLabel }}. Please contact the garage.</p>
+  {{ garageContact(booking.contact) }}
+{% else %}
+  <h2>Contact the garage</h2>
+  {{ garageContact(booking.contact) }}
+{% endif %}
+
+<p><a href="/bookings">My bookings</a></p>
+{% endblock %}

@@ -311,3 +311,74 @@ export async function usePasswordResetToken(tokenHash, db) {
   );
   return rows[0]?.userId;
 }
+
+// US-ACC-02, EC-45: an email-change link lasts as long as a verification link, 24 hours
+// (AD-13), by the database clock (BR-45). Like the reset-token functions, these check only
+// the link, never the account's role: accounts decides who may change their email.
+const EMAIL_CHANGE_LIFETIME = '24 hours';
+
+/** EC-45, NFR-SEC-12: cancel every email-change link still open for this user. */
+export async function cancelOpenEmailChangeTokens(userId, db = pool) {
+  await db.query(
+    `UPDATE email_token SET used_at = now()
+     WHERE user_id = $1 AND purpose = 'EMAIL_CHANGE' AND used_at IS NULL`,
+    [userId],
+  );
+}
+
+/** ERD §1: store an email-change link's hash with the new address it is waiting to confirm. */
+export async function insertEmailChangeToken(userId, tokenHash, pendingEmail, db) {
+  await db.query(
+    `INSERT INTO email_token (user_id, purpose, token_hash, expires_at, pending_email)
+     VALUES ($1, 'EMAIL_CHANGE', $2, now() + $3::interval, $4)`,
+    [userId, tokenHash, EMAIL_CHANGE_LIFETIME, pendingEmail],
+  );
+}
+
+/**
+ * US-ACC-02 AC1: use up the link. Returns { userId, newEmail }, or undefined if the link
+ * is unknown, used or expired. Only one of two simultaneous attempts can win.
+ */
+export async function useEmailChangeToken(tokenHash, db) {
+  const { rows } = await db.query(
+    `UPDATE email_token SET used_at = now()
+     WHERE token_hash = $1 AND purpose = 'EMAIL_CHANGE'
+       AND used_at IS NULL AND expires_at > now()
+     RETURNING user_id AS "userId", pending_email AS "newEmail"`,
+    [tokenHash],
+  );
+  return rows[0];
+}
+
+/** The account's sign-in email, locked until the caller's transaction ends. */
+export async function lockEmail(userId, db) {
+  const { rows } = await db.query('SELECT email FROM app_user WHERE id = $1 FOR UPDATE', [userId]);
+  return rows[0]?.email;
+}
+
+/** US-ACC-02 AC1: the new sign-in email. The unique constraint refuses a taken address. */
+export async function updateEmail(userId, email, db) {
+  await db.query('UPDATE app_user SET email = $2 WHERE id = $1', [userId, email]);
+}
+
+// ---------------------------------------------------------------------------
+// T-51.3, US-STF-04: a password reset sent by the tech admin.
+
+/**
+ * US-STF-04 AC1: the account's current password stops working. The emailed link sets a
+ * new one. A sign-in lockout is left alone until then (EC-34: the reset clears it).
+ */
+export async function clearPassword(userId, db) {
+  await db.query('UPDATE app_user SET password_hash = NULL WHERE id = $1', [userId]);
+}
+
+/** The role of the account a reset link belongs to, if the link is still usable. */
+export async function findPasswordResetTokenRole(tokenHash, db = pool) {
+  const { rows } = await db.query(
+    `SELECT u.role FROM email_token t JOIN app_user u ON u.id = t.user_id
+     WHERE t.token_hash = $1 AND t.purpose = 'PASSWORD_RESET'
+       AND t.used_at IS NULL AND t.expires_at > now()`,
+    [tokenHash],
+  );
+  return rows[0]?.role;
+}

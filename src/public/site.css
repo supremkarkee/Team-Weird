@@ -325,3 +325,8 @@ body {
 .job-details dd {
   margin: 0.25rem 0;
 }
+
+/* Text the customer or garage typed over several lines (W-16). */
+.multiline {
+  white-space: pre-line;
+}

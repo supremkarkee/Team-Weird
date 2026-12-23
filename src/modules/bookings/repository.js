@@ -563,6 +563,70 @@ export async function confirmHold(bookingId, db) {
 }
 
 // ---------------------------------------------------------------------------
+// T-53: the customer's own cancellation (US-BK-04, US-BK-05, F/C-2.1).
+
+// BR-23, CFG-12, BR-45: $3 is the window in minutes, from confirmed_at, by the database clock.
+const CANCEL_WINDOW_SQL = `b.confirmed_at + make_interval(mins => $3::int) AS cancel_until,
+            coalesce(now() <= b.confirmed_at + make_interval(mins => $3::int), false)
+              AS inside_window`;
+
+/**
+ * One of the customer's own bookings with what W-17 shows. `insideWindow` is BR-23 by the
+ * database clock (BR-45): no more than `windowMinutes` (CFG-12) since confirmed_at. `lock`
+ * takes the row lock, for the cancel transaction. Undefined if the booking is not this
+ * customer's. Bay and technician are never read (BR-09).
+ */
+export async function bookingForSelfCancel(
+  { bookingId, customerId, windowMinutes, timeZone },
+  db,
+  { lock = false } = {},
+) {
+  db ??= (await import('../../shared/db.js')).pool;
+  const { rows } = await db.query(
+    `SELECT b.id, b.status, b.service_name_snapshot, b.registration_snapshot, b.deposit_pence,
+            to_char(b.day, 'YYYY-MM-DD') AS day,
+            to_char(b.start_at AT TIME ZONE $4, 'HH24:MI') AS start_time,
+            ${CANCEL_WINDOW_SQL}
+     FROM booking b
+     WHERE b.id = $1 AND b.customer_id = $2
+     ${lock ? 'FOR UPDATE' : ''}`,
+    [bookingId, customerId, windowMinutes, timeZone],
+  );
+  const r = rows[0];
+  return (
+    r && {
+      id: r.id,
+      status: r.status,
+      serviceName: r.service_name_snapshot,
+      registration: r.registration_snapshot,
+      depositPence: r.deposit_pence,
+      day: r.day,
+      startTime: r.start_time,
+      cancelUntil: r.cancel_until,
+      insideWindow: r.inside_window,
+    }
+  );
+}
+
+/**
+ * TR-08, TR-09: CONFIRMED or REASSIGNMENT_REQUIRED to CUSTOMER_CANCELLED, guarded on the
+ * owner and the status the caller read. Ending the active status frees the bay and
+ * technician (BR-04). The reason and refund % are for admin cancellations only (ERD §4).
+ * @returns {Promise<boolean>} whether the row changed
+ */
+export async function cancelByCustomer(bookingId, customerId, fromStatus, db) {
+  const { rowCount } = await db.query(
+    `UPDATE booking
+     SET status = 'CUSTOMER_CANCELLED', cancelled_at = now(), cancelled_by = $2,
+         updated_at = now()
+     WHERE id = $1 AND customer_id = $2 AND status = $3
+       AND status IN ('CONFIRMED', 'REASSIGNMENT_REQUIRED')`,
+    [bookingId, customerId, fromStatus],
+  );
+  return rowCount === 1;
+}
+
+// ---------------------------------------------------------------------------
 // T-98: the garage admin's booking reads (US-GAD-01), behind bookings.find and .get.
 
 /**
@@ -637,4 +701,102 @@ export async function confirmLateHold(bookingId, { bayNumber, technicianId }, db
     [bookingId, bayNumber, technicianId],
   );
   return rowCount === 1;
+}
+
+// ---------------------------------------------------------------------------
+// T-54: My bookings (US-BK-07, W-15).
+
+/**
+ * US-BK-07 AC1: this customer's bookings matching every filter given (validated by the
+ * caller), latest date first. Each filter is a parameter (NFR-SEC-02); one that is not given
+ * matches everything, except that EXPIRED checkouts, which never became bookings, are listed
+ * only when asked for. `search` is plain text found in the service name or, ignoring spaces,
+ * the registration. Bay and technician are never read (BR-09).
+ * @returns {Promise<{ id: string, status: string, day: string, startTime: string,
+ *   serviceName: string, registration: string }[]>}
+ */
+export async function findCustomerBookings(customerId, filters, timeZone, db) {
+  db ??= (await import('../../shared/db.js')).pool;
+  const { rows } = await db.query(
+    `SELECT b.id, b.status, b.service_name_snapshot, b.registration_snapshot,
+            to_char(b.day, 'YYYY-MM-DD') AS day,
+            to_char(b.start_at AT TIME ZONE $2, 'HH24:MI') AS start_time
+     FROM booking b
+     WHERE b.customer_id = $1
+       AND (b.status = $3::text OR ($3::text IS NULL AND b.status <> 'EXPIRED'))
+       AND ($4::date IS NULL OR b.day >= $4::date)
+       AND ($5::date IS NULL OR b.day <= $5::date)
+       AND ($6::text IS NULL
+            OR strpos(lower(b.service_name_snapshot), lower($6::text)) > 0
+            OR strpos(upper(regexp_replace(b.registration_snapshot, '\\s', '', 'g')),
+                      upper(regexp_replace($6::text, '\\s', '', 'g'))) > 0)
+     ORDER BY b.start_at DESC, b.id`,
+    [
+      customerId,
+      timeZone,
+      filters.status ?? null,
+      filters.fromDay ?? null,
+      filters.toDay ?? null,
+      filters.search ?? null,
+    ],
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    status: r.status,
+    day: r.day,
+    startTime: r.start_time,
+    serviceName: r.service_name_snapshot,
+    registration: r.registration_snapshot,
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// T-55: the customer's booking detail (US-BK-08, W-16).
+
+/**
+ * One of the customer's own bookings with everything W-16 shows: the snapshots taken when it
+ * was booked (BR-30), the self-cancel window (BR-23) and, once completed, the service record.
+ * Undefined if the booking is not this customer's. The bay, the technician and the garage's
+ * cancellation reason are never read.
+ */
+export async function customerBookingDetail(
+  { bookingId, customerId, windowMinutes, timeZone },
+  db,
+) {
+  db ??= (await import('../../shared/db.js')).pool;
+  const { rows } = await db.query(
+    `SELECT b.id, b.status, b.balance_status, b.service_name_snapshot,
+            b.duration_minutes_snapshot, b.price_pence_snapshot, b.balance_pence,
+            b.registration_snapshot, b.cancelled_at, to_char(b.day, 'YYYY-MM-DD') AS day,
+            to_char(b.start_at AT TIME ZONE $4, 'HH24:MI') AS start_time,
+            ${CANCEL_WINDOW_SQL},
+            r.work_notes, r.mileage_at_service, r.completed_at
+     FROM booking b
+     LEFT JOIN service_record r ON r.booking_id = b.id
+     WHERE b.id = $1 AND b.customer_id = $2`,
+    [bookingId, customerId, windowMinutes, timeZone],
+  );
+  const r = rows[0];
+  return (
+    r && {
+      id: r.id,
+      status: r.status,
+      balanceStatus: r.balance_status,
+      serviceName: r.service_name_snapshot,
+      durationMinutes: r.duration_minutes_snapshot,
+      pricePence: r.price_pence_snapshot,
+      balancePence: r.balance_pence,
+      registration: r.registration_snapshot,
+      cancelledAt: r.cancelled_at,
+      day: r.day,
+      startTime: r.start_time,
+      cancelUntil: r.cancel_until,
+      insideWindow: r.inside_window,
+      serviceRecord: r.completed_at && {
+        workNotes: r.work_notes,
+        mileage: r.mileage_at_service,
+        completedAt: r.completed_at,
+      },
+    }
+  );
 }

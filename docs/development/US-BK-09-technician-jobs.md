@@ -2,7 +2,7 @@
 
 W-26 lists only the signed-in technician's assigned bookings, with date and status filters.
 The read-only part of W-27 shows one assigned job's vehicle and service information.
-The route mapping was confirmed with the task owner and recorded as EC-43 in the discovery log.
+The route mapping was confirmed with the task owner and recorded as EC-48 in the discovery log.
 
 ## Pages and behaviour
 
@@ -73,11 +73,11 @@ docker compose run --rm --no-deps app npm test
 git diff --check
 ```
 
-Verification from the contributor's Docker output: the full suite passes with 934 tests,
+Before syncing the newer main, the contributor's Docker output confirmed: the full suite passes with 934 tests,
 0 failures, 0 skipped and 0 TODOs, including all 28 technician-jobs tests. The changed JavaScript
 passes local syntax checks, and `git diff --check` is clean. The contributor also ran
-`npm run lint` successfully with no ESLint errors. Cross-pair review and green CI remain
-required before merging.
+`npm run lint` successfully with no ESLint errors. After resolving the main merge, the full
+suite and lint must be rerun. Cross-pair review and green CI remain required before merging.
 
 For a manual check, sign in on the staff portal as a technician, open **My jobs**, select a day
 with assigned bookings, change the status filter, and open one service link. Check fuel type

@@ -123,3 +123,26 @@ export async function archive(id, db = pool) {
     [id],
   );
 }
+
+/**
+ * T-50.3, US-ACC-03: lock every vehicle of the customer, archived or not, in ID order.
+ * FOR UPDATE waits for any booking being created for one of them (findByIdForShare), and
+ * a booking started afterwards waits for the deletion and then sees the vehicle archived.
+ */
+export async function lockAllByOwner(ownerId, db) {
+  await db.query('SELECT id FROM vehicle WHERE owner_id = $1 ORDER BY id FOR UPDATE', [ownerId]);
+}
+
+/**
+ * ERD §2 on account deletion: archive every vehicle of the customer and clear its VIN and
+ * registration (an already archived one too). Bookings and invoices keep their snapshot.
+ */
+export async function archiveAndClearByOwner(ownerId, db) {
+  await db.query(
+    `UPDATE vehicle
+     SET archived_at = COALESCE(archived_at, now()), registration_number = NULL, vin = NULL,
+         updated_at = now()
+     WHERE owner_id = $1`,
+    [ownerId],
+  );
+}

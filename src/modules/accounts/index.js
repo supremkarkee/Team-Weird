@@ -5,6 +5,11 @@
 // session (req.user.id), never from a request.
 import * as repo from './repository.js';
 
+// US-ACC-01 W-18 and US-ACC-02 W-19: app.js mounts this at /profile on the customer portal
+export { createProfileRouter } from './routes.js';
+// US-ACC-02: the emailed link, at /confirm-email on the customer portal (T-49.3)
+export { createConfirmEmailRouter } from './confirm-email-routes.js';
+
 /**
  * W-13: the customer's name and saved billing address, to pre-fill checkout and copy
  * onto invoices (ERD §5). billingAddress is null until one is saved.

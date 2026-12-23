@@ -125,3 +125,34 @@ export async function archiveVehicle(ownerId, vehicleId) {
     await repo.archive(vehicle.id, db);
   });
 }
+
+/**
+ * T-50.3, US-ACC-03: step 1 of deleting a customer account, inside the accounts module's
+ * deletion transaction and before bookings.customerBlockers. Locks every vehicle of the
+ * customer (FOR UPDATE), so no booking for them can be created or confirmed (T-43.2,
+ * lockForBooking) until the deletion commits or rolls back.
+ * @param {string} ownerId the customer, from the session
+ * @param {{ db: import('pg').PoolClient }} options the caller's transaction client
+ */
+export async function lockForOwnerDeletion(ownerId, { db } = {}) {
+  if (!db) throw new TypeError('lockForOwnerDeletion needs a transaction client (db)');
+  if (typeof ownerId !== 'string' || !UUID_PATTERN.test(ownerId)) {
+    throw new TypeError('ownerId must be a UUID');
+  }
+  await repo.lockAllByOwner(ownerId, db);
+}
+
+/**
+ * T-50.3, US-ACC-03 AC2, ERD §2: archive every vehicle of a deleted customer and clear its
+ * VIN and registration. Call it after lockForOwnerDeletion and the BR-41 check, in the
+ * same transaction. Past bookings and invoices keep their registration snapshot (AC3).
+ * @param {string} ownerId the customer, from the session
+ * @param {{ db: import('pg').PoolClient }} options the caller's transaction client
+ */
+export async function archiveForOwnerDeletion(ownerId, { db } = {}) {
+  if (!db) throw new TypeError('archiveForOwnerDeletion needs a transaction client (db)');
+  if (typeof ownerId !== 'string' || !UUID_PATTERN.test(ownerId)) {
+    throw new TypeError('ownerId must be a UUID');
+  }
+  await repo.archiveAndClearByOwner(ownerId, db);
+}

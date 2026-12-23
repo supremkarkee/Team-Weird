@@ -112,8 +112,29 @@ UPDATE and then calls `hasActiveBookingForVehicle`, so the two always wait for e
 and the result is consistent (`tests/vehicle-lock.test.js`). Lock order everywhere:
 checkout account, then vehicle, then day (earliest first), then bay (lowest first).
 
+T-53 adds the customer's own cancellation (US-BK-04, US-BK-05, W-17) in `self-cancel.js`:
+`getCancellation` and `cancelOwnBooking`, internal, with routes `GET` and
+`POST /bookings/:id/cancel` in `my-bookings-routes.js`, the customer router mounted at
+`/bookings`. One transaction takes the booking's row
+lock, checks the status and the CFG-12 window by the database clock (BR-23), sets
+CUSTOMER_CANCELLED (TR-08, TR-09) and starts the full deposit refund; the refund is sent
+after the commit (BR-18), so its failure never undoes the cancellation (BR-28). There is no
+day lock, because cancelling only frees a slot. After the window W-17 shows the garage's
+contact details (BR-25). `route-helpers.js` holds what the two customer routers share.
+
+T-54 adds My bookings (US-BK-07, W-15): `GET /bookings`, `my-bookings.js`. The customer comes
+from the session only; the filters (`myBookingsSchema`: status, dates, and a plain-text search
+of registration and service) are parameters. EXPIRED checkouts are listed only when that status
+is chosen. `STATUS_LABELS` holds the customer's wording for each status.
+
+T-55 adds one booking (US-BK-08, W-16): `GET /bookings/:id`, `booking-detail.js`. It shows the
+snapshots, the payments module's `bookingAccount`, the service record once T-57 writes one, and
+Cancel or the garage's contact details (BR-23, BR-25). It never reads the bay, the technician or
+the garage's cancellation reason. Checkouts (PENDING_PAYMENT, EXPIRED) redirect to W-13, and
+W-13/W-14 redirect here once a booking has moved on.
+
 US-BK-09 adds the technician's read-only job list (W-26) and job information view
-(the read-only portion of W-27): `GET /jobs` and `GET /jobs/:id`, confirmed in EC-43.
+(the read-only portion of W-27): `GET /jobs` and `GET /jobs/:id`, confirmed in EC-48.
 `technician-routes.js` is mounted by `app.js` behind STAFF and TECHNICIAN guards, after
 the pending sign-in-code guard. Like the existing checkout router, the app imports this
 router directly to keep `bookings/index.js` configuration-free. These reads stay internal;

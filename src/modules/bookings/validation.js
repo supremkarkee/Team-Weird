@@ -2,6 +2,8 @@
 // allowlist: any other parameter is dropped by validate() (NFR-SEC-02).
 import { z } from 'zod';
 
+import { optional } from '../../shared/validate.js';
+
 const uuid = (message) => z.string({ message }).uuid(message);
 
 /** W-11 can be reopened with the previous choices preselected; both are optional. */
@@ -30,8 +32,8 @@ export const holdSchema = z.object({
   time: z.string().regex(/^\d{2}:\d{2}$/, 'Choose a start time'),
 });
 
-/** W-13 and its Cancel: the hold's ID in the URL. */
-export const holdIdSchema = z.object({ id: uuid('Not found') });
+/** W-13, W-14 and W-17: the booking's ID in the URL. */
+export const bookingIdSchema = z.object({ id: uuid('Not found') });
 
 /** US-BK-03, BR-48: W-13's Pay form. Only the billing address; the amount is the server's. */
 export const paySchema = z.object({
@@ -102,6 +104,27 @@ export const bookingFiltersSchema = z
     { message: 'Search with the filters given' },
   )
   .strict('Search only by date, status, technician, bay or registration')
+  .refine((f) => !f.fromDay || !f.toDay || f.fromDay <= f.toDay, {
+    message: 'The first date must be on or before the last',
+    path: ['toDay'],
+  });
+
+/**
+ * T-54, US-BK-07 AC1 (W-15): the filters of My bookings, each optional; an empty box means no
+ * filter. The customer is never one of them: it comes from the session (SEC1).
+ */
+export const myBookingsSchema = z
+  .object({
+    status: optional(z.enum(BOOKING_STATUSES, { message: 'Choose a status from the list' })),
+    fromDay: optional(calendarDay('Enter a valid first date')),
+    toDay: optional(calendarDay('Enter a valid last date')),
+    search: optional(
+      z
+        .string({ message: 'Enter a registration or service' })
+        .trim()
+        .max(100, 'Search with 100 characters or fewer'),
+    ),
+  })
   .refine((f) => !f.fromDay || !f.toDay || f.fromDay <= f.toDay, {
     message: 'The first date must be on or before the last',
     path: ['toDay'],
