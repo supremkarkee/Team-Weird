@@ -62,7 +62,7 @@
           <td>{{ booking.registration }}</td>
           <td>{{ booking.serviceName }}</td>
           <td>{{ booking.statusLabel }}</td>
-          <td>{% if booking.link %}<a href="{{ booking.link.href }}">{{ booking.link.text }}<span class="visually-hidden">: {{ booking.serviceName }}, {{ booking.dateLabel }}</span></a>{% endif %}</td>
+          <td><a href="{{ booking.link.href }}">{{ booking.link.text }}<span class="visually-hidden">: {{ booking.serviceName }}, {{ booking.dateLabel }}</span></a></td>
         </tr>
       {% endfor %}
     </tbody>
