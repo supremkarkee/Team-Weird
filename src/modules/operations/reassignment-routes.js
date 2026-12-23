@@ -168,6 +168,7 @@ async function renderSubmissionError(req, res, error, action, db) {
   return res.status(status).render(VIEW, {
     booking: current.booking,
     availableTechnicians: current.availableTechnicians,
+    currentTechnicianName: current.currentTechnicianName,
     alternative,
     values,
     errors,
@@ -196,6 +197,19 @@ export function createReassignmentRouter({ db } = {}) {
     res.set('Cache-Control', 'private, no-store');
 
     // BR-45: present appointment times in Europe/London.
+    // Display ISO calendar dates using UK conventions.
+    res.locals.formatGarageDate = (day) =>
+      new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'UTC',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }).format(new Date(day + 'T00:00:00Z'));
+
+    // Calculate duration from the trusted booking timestamps.
+    res.locals.bookingDurationMinutes = (startAt, endAt) =>
+      (new Date(endAt).getTime() - new Date(startAt).getTime()) / 60000;
+
     res.locals.formatGarageTime = (instant) =>
       new Intl.DateTimeFormat('en-GB', {
         timeZone: 'Europe/London',
@@ -238,6 +252,7 @@ export function createReassignmentRouter({ db } = {}) {
         return res.status(400).render(VIEW, {
           booking: current.booking,
           availableTechnicians: current.availableTechnicians,
+          currentTechnicianName: current.currentTechnicianName,
           alternative: null,
           values,
           errors: error.fields,
@@ -251,6 +266,7 @@ export function createReassignmentRouter({ db } = {}) {
     return res.render(VIEW, {
       booking: current.booking,
       availableTechnicians: current.availableTechnicians,
+      currentTechnicianName: current.currentTechnicianName,
       alternative,
       values,
       errors: {},

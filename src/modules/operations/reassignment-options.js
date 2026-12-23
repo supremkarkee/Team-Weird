@@ -55,6 +55,11 @@ export async function getReassignmentOptions(bookingId, actor, { db } = {}) {
     endAt,
   });
 
+  // W-32: resolve the current technician independently of availability.
+  const currentTechnicianName =
+    technicians.find((technician) => technician.id === booking.technicianId)?.fullName ??
+    'Technician no longer active';
+
   // Restrict returned booking information to operational needs.
   return {
     booking: {
@@ -68,5 +73,6 @@ export async function getReassignmentOptions(bookingId, actor, { db } = {}) {
       status: booking.status,
     },
     availableTechnicians,
+    currentTechnicianName,
   };
 }

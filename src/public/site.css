@@ -553,3 +553,47 @@ body {
     width: 100%;
   }
 }
+
+/* T-58.3: W-32 booking summary refinements. */
+
+.reassignment-page .booking-summary-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.reassignment-page .booking-summary-grid > div {
+  padding: 1rem;
+}
+
+.reassignment-page .booking-summary-grid dt {
+  margin-bottom: 0.35rem;
+}
+
+.reassignment-page .booking-summary-grid dd {
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.reassignment-page .appointment-fields .reassignment-field {
+  display: flex;
+  flex-direction: column;
+}
+
+.reassignment-page .appointment-fields input {
+  margin-top: auto;
+}
+
+.reassignment-page .reassignment-navigation a {
+  font-weight: 600;
+}
+
+@media (max-width: 65rem) {
+  .reassignment-page .booking-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 36rem) {
+  .reassignment-page .booking-summary-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

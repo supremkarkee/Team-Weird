@@ -12,7 +12,7 @@
 
   <nav class="reassignment-navigation" aria-label="Booking navigation">
     <a href="/">Garage admin dashboard</a>
-    <a href="/schedule">Day schedule</a>
+    <a href="/schedule{% if booking %}?day={{ booking.day }}{% endif %}">Day schedule</a>
   </nav>
 
   <header class="reassignment-header">
@@ -84,7 +84,7 @@
           <dt>Appointment date</dt>
           <dd>
             <time datetime="{{ booking.day }}">
-              {{ booking.day }}
+              {{ formatGarageDate(booking.day) }}
             </time>
           </dd>
         </div>
@@ -101,6 +101,16 @@
             </time>
             (London time)
           </dd>
+        </div>
+
+        <div>
+          <dt>Current technician</dt>
+          <dd>{{ currentTechnicianName }}</dd>
+        </div>
+
+        <div>
+          <dt>Service duration</dt>
+          <dd>{{ bookingDurationMinutes(booking.startAt, booking.endAt) }} minutes</dd>
         </div>
 
         <div>
@@ -348,7 +358,7 @@
 
               <div>
                 <dt>Date</dt>
-                <dd>{{ alternative.appointment.day }}</dd>
+                <dd>{{ formatGarageDate(alternative.appointment.day) }}</dd>
               </div>
 
               <div>
