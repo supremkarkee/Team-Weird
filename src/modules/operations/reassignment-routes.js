@@ -194,6 +194,15 @@ export function createReassignmentRouter({ db } = {}) {
 
   router.use((_req, res, next) => {
     res.set('Cache-Control', 'private, no-store');
+
+    // BR-45: present appointment times in Europe/London.
+    res.locals.formatGarageTime = (instant) =>
+      new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Europe/London',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      }).format(new Date(instant));
     next();
   });
 
