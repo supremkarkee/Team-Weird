@@ -112,6 +112,16 @@ UPDATE and then calls `hasActiveBookingForVehicle`, so the two always wait for e
 and the result is consistent (`tests/vehicle-lock.test.js`). Lock order everywhere:
 checkout account, then vehicle, then day (earliest first), then bay (lowest first).
 
+T-53 adds the customer's own cancellation (US-BK-04, US-BK-05, W-17) in `self-cancel.js`:
+`getCancellation` and `cancelOwnBooking`, internal, with routes `GET` and
+`POST /bookings/:id/cancel` in `my-bookings-routes.js`, the customer router mounted at
+`/bookings` (T-54 and T-55 add W-15 and W-16 to it). One transaction takes the booking's row
+lock, checks the status and the CFG-12 window by the database clock (BR-23), sets
+CUSTOMER_CANCELLED (TR-08, TR-09) and starts the full deposit refund; the refund is sent
+after the commit (BR-18), so its failure never undoes the cancellation (BR-28). There is no
+day lock, because cancelling only frees a slot. After the window W-17 shows the garage's
+contact details (BR-25). `route-helpers.js` holds what the two customer routers share.
+
 ## Rules and testing
 
 Availability responses contain only permitted dates/times. Booking validation, allocation and

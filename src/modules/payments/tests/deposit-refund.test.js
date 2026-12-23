@@ -274,3 +274,41 @@ describe('T-41 / F/C-2.1, F/C-2.2 steps 2 and 3: the gateway refund', () => {
     );
   });
 });
+
+describe('T-53 / W-17: depositRefundState', () => {
+  test('no refund yet: NONE', async () => {
+    assert.deepEqual(await payments.depositRefundState(bookingId), {
+      status: 'NONE',
+      amountPence: null,
+      creditNoteNumber: null,
+    });
+  });
+
+  test('PENDING once started, then SUCCEEDED with its credit note', async () => {
+    const { transactionId } = await startRefund();
+    assert.deepEqual(await payments.depositRefundState(bookingId), {
+      status: 'PENDING',
+      amountPence: 601,
+      creditNoteNumber: null,
+    });
+    const { creditNoteNumber } = await payments.sendDepositRefund(
+      { transactionId, actor: CUSTOMER },
+      { deps: deps(fakeGateway()) },
+    );
+    assert.match(creditNoteNumber, /^CN-/);
+    assert.deepEqual(await payments.depositRefundState(bookingId), {
+      status: 'SUCCEEDED',
+      amountPence: 601,
+      creditNoteNumber,
+    });
+  });
+
+  test('FAILED when the gateway refuses it (BR-28)', async () => {
+    const { transactionId } = await startRefund();
+    await payments.sendDepositRefund(
+      { transactionId, actor: CUSTOMER },
+      { deps: deps(fakeGateway('declined')) },
+    );
+    assert.equal((await payments.depositRefundState(bookingId)).status, 'FAILED');
+  });
+});

@@ -30,8 +30,8 @@ export const holdSchema = z.object({
   time: z.string().regex(/^\d{2}:\d{2}$/, 'Choose a start time'),
 });
 
-/** W-13 and its Cancel: the hold's ID in the URL. */
-export const holdIdSchema = z.object({ id: uuid('Not found') });
+/** W-13, W-14 and W-17: the booking's ID in the URL. */
+export const bookingIdSchema = z.object({ id: uuid('Not found') });
 
 /** US-BK-03, BR-48: W-13's Pay form. Only the billing address; the amount is the server's. */
 export const paySchema = z.object({
