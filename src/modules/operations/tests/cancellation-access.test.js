@@ -786,3 +786,89 @@ test('T-59.3: refreshing cancellation feedback creates no additional audit event
   assert.deepEqual(after, before);
   assert.equal(after.audit.length, 1);
 });
+
+async function openCancellationSchedule(selectedDay = day) {
+  const agent = await signedIn(admin);
+
+  return agent.get('/schedule').query({ day: selectedDay }).set('Host', staffHost).expect(200);
+}
+
+for (const status of ['CONFIRMED', 'REASSIGNMENT_REQUIRED']) {
+  test('T-59.3: schedule provides cancellation navigation for ' + status, async () => {
+    const id = await addBooking({ status });
+
+    const response = await openCancellationSchedule();
+
+    assert.ok(response.text.includes(cancellationUrl(id)));
+
+    assert.match(response.text, /Cancel booking/);
+  });
+}
+
+test('T-59.3: cancelled booking loses its cancellation link', async () => {
+  const id = await addBooking();
+
+  const { schedule } = await followCancellationRedirect(id);
+
+  assert.ok(!schedule.text.includes(cancellationUrl(id)));
+
+  assert.match(schedule.text, /Basic Service/);
+});
+
+test('T-59.3: multi-hour bookings display one cancellation link', async () => {
+  const id = await addBooking({
+    hours: 2,
+    service: 'Comprehensive Service',
+  });
+
+  const response = await openCancellationSchedule();
+
+  assert.equal(response.text.split(cancellationUrl(id)).length - 1, 1);
+});
+
+test('T-59.3: schedule cancellation link has a descriptive accessible label', async () => {
+  await addBooking();
+
+  const response = await openCancellationSchedule();
+
+  assert.match(response.text, /Cancel Basic Service in Bay 1 at 09:00/);
+});
+
+test('T-59.3: schedule escapes cancellation service labels', async () => {
+  await addBooking({
+    service: '<strong>Test Service</strong>',
+  });
+
+  const response = await openCancellationSchedule();
+
+  assert.ok(!response.text.includes('<strong>Test Service</strong>'));
+
+  assert.ok(response.text.includes('&lt;strong&gt;'));
+});
+
+test('T-59.3: administrator navigates from schedule to cancellation page', async () => {
+  const id = await addBooking();
+
+  const agent = await signedIn(admin);
+
+  const schedule = await agent.get('/schedule').query({ day }).set('Host', staffHost).expect(200);
+
+  assert.ok(schedule.text.includes(cancellationUrl(id)));
+
+  const page = await agent.get(cancellationUrl(id)).set('Host', staffHost).expect(200);
+
+  assert.match(page.text, /Cancellation details/);
+  assert.match(page.text, /Basic Service/);
+});
+
+test('T-59.3: opening schedule navigation preserves booking records', async () => {
+  const id = await addBooking();
+
+  const before = await cancellationSnapshot(id);
+
+  await openCancellationSchedule();
+
+  const after = await cancellationSnapshot(id);
+
+  assert.deepEqual(after, before);
+});
