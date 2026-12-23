@@ -687,3 +687,102 @@ test('T-59.3: repeated cancellation cannot create additional financial or audit 
   assert.deepEqual(after, before);
   assert.equal(after.audit.length, 1);
 });
+
+async function followCancellationRedirect(id) {
+  const { agent, response } = await performSuccessfulCancellation(id);
+
+  const location = response.headers.location;
+
+  assert.equal(location, '/schedule?day=' + day);
+
+  const schedule = await agent.get(location).set('Host', staffHost).expect(200);
+
+  return { agent, schedule, location };
+}
+
+test('T-59.3: cancellation success notification appears after redirect', async () => {
+  const id = await addBooking();
+
+  const { schedule } = await followCancellationRedirect(id);
+
+  assert.match(schedule.text, /The booking has been cancelled successfully\./);
+
+  assert.match(schedule.text, /schedule-flash-success/);
+  assert.match(schedule.text, /role="status"/);
+});
+
+test('T-59.3: cancellation notification disappears after refresh', async () => {
+  const id = await addBooking();
+
+  const { agent, schedule, location } = await followCancellationRedirect(id);
+
+  assert.match(schedule.text, /The booking has been cancelled successfully\./);
+
+  const refreshed = await agent.get(location).set('Host', staffHost).expect(200);
+
+  assert.doesNotMatch(refreshed.text, /The booking has been cancelled successfully\./);
+});
+
+test('T-59.3: cancellation feedback remains isolated to the initiating session', async () => {
+  const id = await addBooking();
+
+  const { agent, response } = await performSuccessfulCancellation(id);
+
+  const anotherSession = await signedIn(admin);
+
+  const unrelated = await anotherSession
+    .get(response.headers.location)
+    .set('Host', staffHost)
+    .expect(200);
+
+  assert.doesNotMatch(unrelated.text, /The booking has been cancelled successfully\./);
+
+  const original = await agent.get(response.headers.location).set('Host', staffHost).expect(200);
+
+  assert.match(original.text, /The booking has been cancelled successfully\./);
+});
+
+test('T-59.3: cancellation feedback prevents private response caching', async () => {
+  const id = await addBooking();
+
+  const { schedule } = await followCancellationRedirect(id);
+
+  assert.match(schedule.headers['cache-control'], /private/);
+
+  assert.match(schedule.headers['cache-control'], /no-store/);
+});
+
+test('T-59.3: rejected cancellation does not display success feedback', async () => {
+  const id = await addBooking();
+  const { agent, csrf } = await prepareCancellation(id);
+
+  await submitCancellation(agent, id, {
+    _csrf: csrf,
+    reason: '',
+    refundPercent: '101',
+  }).expect(400);
+
+  const schedule = await agent.get('/schedule').query({ day }).set('Host', staffHost).expect(200);
+
+  assert.doesNotMatch(schedule.text, /The booking has been cancelled successfully\./);
+
+  const snapshot = await cancellationSnapshot(id);
+
+  assert.equal(snapshot.booking[0].status, 'CONFIRMED');
+  assert.equal(snapshot.audit.length, 0);
+});
+
+test('T-59.3: refreshing cancellation feedback creates no additional audit events', async () => {
+  const id = await addBooking();
+
+  const { agent, location } = await followCancellationRedirect(id);
+
+  const before = await cancellationSnapshot(id);
+
+  await agent.get(location).set('Host', staffHost).expect(200);
+
+  const after = await cancellationSnapshot(id);
+
+  assert.deepEqual(after, before);
+  assert.equal(after.audit.length, 1);
+});
