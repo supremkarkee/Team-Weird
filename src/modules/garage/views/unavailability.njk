@@ -1,0 +1,42 @@
+{# W-35 • US-BK-11 #}
+{% extends "layouts/staff.njk" %}
+{% from "partials/form.njk" import selectField %}
+{% from "partials/errors.njk" import errorSummary %}
+{% from "partials/flash.njk" import flashMessage %}
+{% block title %}Technician unavailability{% endblock %}
+{% block content %}
+  <h1>Technician unavailability</h1>
+  {% for item in messages %}
+    {{ flashMessage(item.message, 'alert' if item.type == 'warning' else 'status') }}
+  {% endfor %}
+  {{ errorSummary(errors) }}
+  <form method="post" action="/settings/unavailability" novalidate>
+    <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+    {% set error = errors.technicianId | default('') %}
+    <div class="form-field">
+      <label for="field-technicianId">Technician</label>
+      <select id="field-technicianId" name="technicianId" required
+        {% if error %}aria-invalid="true" aria-describedby="field-technicianId-error"{% endif %}>
+        <option value="">Choose a technician</option>
+        {% for technician in technicians %}
+          <option value="{{ technician.id }}" {% if values.technicianId == technician.id %}selected{% endif %}>{{ technician.fullName }}</option>
+        {% endfor %}
+      </select>
+      {% if error %}<p id="field-technicianId-error" class="field-error">{{ error }}</p>{% endif %}
+    </div>
+    {% for name, label in {startAt: 'Start', endAt: 'End'} %}
+      {% set error = errors[name] | default('') %}
+      <div class="form-field">
+        <label for="field-{{ name }}">{{ label }}</label>
+        <p id="field-{{ name }}-hint" class="hint">Date and time, in London time</p>
+        <input type="datetime-local" id="field-{{ name }}" name="{{ name }}" value="{{ values[name] }}" required
+          aria-describedby="field-{{ name }}-hint{% if error %} field-{{ name }}-error{% endif %}"
+          {% if error %}aria-invalid="true"{% endif %}>
+        {% if error %}<p id="field-{{ name }}-error" class="field-error">{{ error }}</p>{% endif %}
+      </div>
+    {% endfor %}
+    {{ selectField('category', 'Category', categories, values, errors) }}
+    <button type="submit" data-disable-on-submit>Save unavailability</button>
+  </form>
+  <a href="/settings">Back to garage settings</a>
+{% endblock %}

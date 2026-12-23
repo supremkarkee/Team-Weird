@@ -7,6 +7,9 @@ import { z } from 'zod';
 import { ConflictError, ValidationError, NotFoundError } from '../../shared/errors.js';
 
 import { consumeFlash, setFlash } from '../../shared/flash.js';
+import { validate } from '../../shared/validate.js';
+import { categories, unavailabilitySchema } from './unavailability-validation.js';
+import { saveUnavailability, techniciansForForm } from './unavailability-service.js';
 
 import { getSettings, listClosedDays } from './service.js';
 
@@ -27,6 +30,50 @@ import {
 export const router = Router();
 
 // app.js applies the staff portal, GARAGE_ADMIN and CSRF guards.
+
+async function renderUnavailability(req, res, errors = {}) {
+  const technicians = await techniciansForForm(req.user);
+  return res.render('garage/views/unavailability.njk', {
+    technicians,
+    categories,
+    errors,
+    values: req.body ?? {},
+    messages: consumeFlash(req),
+  });
+}
+
+router.get('/unavailability', (req, res) => renderUnavailability(req, res));
+
+router.post('/unavailability', async (req, res) => {
+  try {
+    const input = validate(unavailabilitySchema, req.body ?? {});
+    const result = await saveUnavailability(input, req.user, { requestId: req.id });
+    if (!result.unverified) {
+      setFlash(
+        req,
+        'success',
+        `Unavailability saved. Bookings moved: ${result.moved}. Flagged for reassignment: ${result.flagged}.`,
+      );
+    } else {
+      // Only the server-generated correlation ID and the error's class and code; no
+      // message, form or booking data.
+      console.error({
+        event: 'garage.reassignment_unverified',
+        requestId: req.id,
+        ...result.cause,
+      });
+      setFlash(
+        req,
+        'warning',
+        'Unavailability saved. Booking reassignment could not be verified. Some bookings may already have changed. Review the schedule before taking further action.',
+      );
+    }
+    return res.redirect(303, '/settings/unavailability');
+  } catch (error) {
+    if (!(error instanceof ValidationError)) throw error;
+    return renderUnavailability(req, res.status(400), error.fields);
+  }
+});
 
 // Only recognised settings operations may be submitted.
 const actionSchema = z
