@@ -1,0 +1,32 @@
+{# W-40 Create staff account (US-STF-01). The tech admin never sees or sets a password:
+   the new staff member sets it from the activation email (US-AUTH-04). #}
+{% extends "layouts/staff.njk" %}
+{% from "partials/form.njk" import textField %}
+{% from "partials/errors.njk" import errorSummary %}
+{% block title %}Create staff account{% endblock %}
+{% block content %}
+  <h1>Create staff account</h1>
+  {{ errorSummary(errors) }}
+  <form method="post" action="/staff-accounts" novalidate>
+    <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+    {{ textField('fullName', 'Full name', values, errors) }}
+    {{ textField('email', 'Work email', values, errors) }}
+
+    {% set roleError = errors.role | default('') %}
+    <div class="form-field">
+      <label for="field-role">Role</label>
+      <select id="field-role" name="role"
+        {% if roleError %}aria-invalid="true" aria-describedby="field-role-error"{% endif %}>
+        <option value="">Choose a role</option>
+        {% for role in roles %}
+          <option value="{{ role }}" {% if values.role == role %}selected{% endif %}>{{ roleLabels[role] }}</option>
+        {% endfor %}
+      </select>
+      {% if roleError %}<p id="field-role-error" class="field-error">{{ roleError }}</p>{% endif %}
+    </div>
+
+    <p class="hint">We email them a link to set their own password. It works once, for 72 hours.</p>
+    <button type="submit" data-disable-on-submit>Create account</button>
+  </form>
+  <p><a href="/staff-accounts">Back to staff accounts</a></p>
+{% endblock %}
