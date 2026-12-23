@@ -16,3 +16,9 @@ export { createStaffSignInRouter, holdForSignInCode } from './staff-sign-in-rout
 export { createActivationRouter } from './activation-routes.js';
 // T-51.3 (Staff account) calls this after the tech admin creates an account
 export { sendStaffActivation } from './activation-service.js';
+// T-50.3 (US-ACC-03): the accounts module calls these when a customer deletes their account
+export {
+  checkCurrentPassword,
+  lockUserForDeletion,
+  anonymiseCustomerUser,
+} from './account-deletion.js';

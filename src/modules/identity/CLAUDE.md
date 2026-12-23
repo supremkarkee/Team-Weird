@@ -127,3 +127,16 @@ Implemented on T-51.3 (tech admin password reset, US-STF-04, EC-43):
 - `resetPassword` now takes the portal, and each portal accepts only its own accounts' links:
   a customer link opened on the staff portal (or the other way round) is an invalid link. A
   successful reset still clears the lockout (EC-34) and logs PASSWORD_CHANGED for the portal.
+
+Implemented on T-50.3 (delete account, US-ACC-03, EC-46), in `account-deletion.js` and
+exported for the accounts module:
+
+- `checkCurrentPassword(userId, password, { securityLog, request, portal })` returns whether
+  the password is right; a wrong one is logged as REAUTH_FAILED and does not count toward the
+  lockout (as EC-40). T-49.3 (change email) can use it too.
+- `lockUserForDeletion(userId, { db })` locks the USER row and returns `{ role, status }`.
+- `anonymiseCustomerUser(userId, { db })`, in the caller's transaction: the email becomes
+  `deleted-<id>@deleted.invalid` (still unique; the real address can register again), the
+  password hash is removed, status DELETED, verification and lockout cleared, every open email
+  link cancelled and any pending new email forgotten, and every session ended. Only an ACTIVE
+  customer is changed; it returns false otherwise.
