@@ -872,3 +872,109 @@ test('T-59.3: opening schedule navigation preserves booking records', async () =
 
   assert.deepEqual(after, before);
 });
+
+test('T-59.3: cancellation interface displays UK dates', async () => {
+  const id = await addBooking();
+  const response = await openPage(id);
+
+  assert.equal(response.status, 200);
+  assert.match(response.text, /5 January 2099/);
+  assert.match(response.text, /datetime="2099-01-05"/);
+});
+
+test('T-59.3: cancellation interface displays London appointment times', async () => {
+  const id = await addBooking();
+  const response = await openPage(id);
+
+  assert.match(response.text, /09:00/);
+  assert.match(response.text, /10:00/);
+  assert.match(response.text, /London time/);
+});
+
+test('T-59.3: cancellation interface displays service duration and bay', async () => {
+  const id = await addBooking({ hours: 2 });
+  const response = await openPage(id);
+
+  assert.match(response.text, /120 minutes/);
+  assert.match(response.text, /Bay 1/);
+});
+
+test('T-59.3: cancellation reason has an associated label and character limit', async () => {
+  const id = await addBooking();
+  const response = await openPage(id);
+
+  assert.match(response.text, /for="field-reason"/);
+  assert.match(response.text, /id="field-reason"/);
+  assert.match(response.text, /maxlength="500"/);
+  assert.match(response.text, /aria-describedby="reason-hint"/);
+});
+
+test('T-59.3: refund input exposes accessible percentage restrictions', async () => {
+  const id = await addBooking();
+  const response = await openPage(id);
+
+  assert.match(response.text, /for="field-refundPercent"/);
+  assert.match(response.text, /id="field-refundPercent"/);
+  assert.match(response.text, /min="0"/);
+  assert.match(response.text, /max="100"/);
+  assert.match(response.text, /step="1"/);
+  assert.match(response.text, /aria-describedby="refund-hint"/);
+});
+
+test('T-59.3: destructive cancellation control references its warning', async () => {
+  const id = await addBooking();
+  const response = await openPage(id);
+
+  assert.match(response.text, /Confirm cancellation/);
+  assert.match(response.text, /id="cancellation-warning"/);
+
+  assert.match(response.text, /aria-describedby="cancellation-warning"/);
+});
+
+test('T-59.3: cancellation page provides deposit refund guidance', async () => {
+  const id = await addBooking();
+  const response = await openPage(id);
+
+  assert.match(response.text, /No refund/);
+  assert.match(response.text, /Partial refund/);
+  assert.match(response.text, /Full refund/);
+  assert.match(response.text, /Payment processing/);
+  assert.match(response.text, /Audit record/);
+});
+
+test('T-59.3: return navigation preserves the selected schedule date', async () => {
+  const id = await addBooking();
+  const response = await openPage(id);
+
+  assert.ok(response.text.includes('/schedule?day=' + day));
+
+  assert.match(response.text, /Keep booking and return to schedule/);
+});
+
+test('T-59.3: cancellation interface escapes service names', async () => {
+  const id = await addBooking({
+    service: '<strong>Untrusted Service</strong>',
+  });
+
+  const response = await openPage(id);
+
+  assert.ok(!response.text.includes('<strong>Untrusted Service</strong>'));
+
+  assert.ok(response.text.includes('&lt;strong&gt;'));
+});
+
+test('T-59.3: validation feedback escapes retained administrator input', async () => {
+  const id = await addBooking();
+
+  const { agent, csrf } = await prepareCancellation(id);
+
+  const response = await submitCancellation(agent, id, {
+    _csrf: csrf,
+    reason: '<em>Workshop closure</em>',
+    refundPercent: '101',
+  }).expect(400);
+
+  assert.ok(!response.text.includes('<em>Workshop closure</em>'));
+
+  assert.ok(response.text.includes('&lt;em&gt;'));
+});
