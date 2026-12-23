@@ -10,7 +10,7 @@ This file is the contract the app's gateway client (T-21) codes against.
 | -------------------------------- | --------------- | ---------------------------------------------------- |
 | `GATEWAY_SECRET`                 | gateway and app | 32+ random characters, never committed               |
 | `GATEWAY_URL`                    | app             | `http://gateway:4000` (inside Docker)                |
-| `GATEWAY_PUBLIC_URL`             | gateway         | `http://pay.localhost:4000` (what the browser opens) |
+| `GATEWAY_PUBLIC_URL`             | gateway and app | `http://pay.localhost:4000` (what the browser opens) |
 | `APP_BASE_URL`, `STAFF_BASE_URL` | gateway         | the only places the browser may be sent back to      |
 | `GATEWAY_SLOW_MS`                | gateway         | how late a slow test card replies; default `15000`   |
 
