@@ -552,7 +552,20 @@ test('T-58.3: reassignment detects a newly occupied technician', async () => {
   const before = await bookingSnapshot(id);
   const auditBefore = await auditCount();
 
-  await submitForm(agent, reassignmentUrl(id), validReassignment(csrf)).expect(409);
+  const response = await submitForm(agent, reassignmentUrl(id), validReassignment(csrf)).expect(
+    409,
+  );
+
+  assert.match(
+    response.text,
+    /The selected technician is no longer available\. Choose another technician\./,
+  );
+
+  assert.match(response.text, /role="alert"/);
+
+  assert.match(response.text, /id="reassign-technician-error"/);
+
+  assert.match(response.text, /aria-describedby="reassign-technician-error"/);
 
   assert.deepEqual(await bookingSnapshot(id), before);
   assert.equal(await auditCount(), auditBefore);
