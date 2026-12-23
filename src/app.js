@@ -221,8 +221,8 @@ export function createApp({
     createBookingRouter({ securityLog, paymentDeps }),
   );
 
-  // US-BK-04, US-BK-05: a customer cancels their own booking (W-17), customer portal only;
-  // the router itself requires CUSTOMER.
+  // US-BK-07, US-BK-04, US-BK-05: a customer's own bookings (W-15) and cancelling one (W-17),
+  // customer portal only; the router itself requires CUSTOMER.
   app.use(
     '/bookings',
     requirePortal('APP'),
