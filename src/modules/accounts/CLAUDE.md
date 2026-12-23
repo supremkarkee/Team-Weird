@@ -32,8 +32,8 @@ Implemented on T-48.3 (US-ACC-01, W-18):
   E.164) and billing address (optional, 1 to 300; empty is saved as NULL, EC-44). Each rule
   is a copy of identity's or bookings' and names its source. No audit event: ERD §7
   does not list profile changes.
-- W-18 links to Change password (T-36.2) and, next to the email, to Change email (W-19,
-  T-49.3). Delete account (W-21) is added by T-50.3.
+- W-18 links to Change password (T-36.2), to Change email next to the email (W-19,
+  T-49.3) and to Delete my account (W-21, T-50.3).
 
 ## Rules and testing
 
@@ -59,3 +59,25 @@ Implemented on T-49.3 (US-ACC-02, W-19, EC-45):
 - `email-change-service.js` owns the flow and its emails; USER.email, EMAIL_TOKEN and the
   password check are identity's, used through identity's `index.js`.
 
+Implemented on T-50.3 (US-ACC-03, W-21, BR-41, EC-46):
+
+- `delete-routes.js`: `createDeleteAccountRouter({ securityLog })`, mounted by app.js at
+  `/profile/delete` (before `/profile`) behind `requirePortal('APP')` and
+  `promptCustomerSignIn`; the router requires CUSTOMER. `accountDeletedPage` is
+  `/account-deleted`. app.js imports this file directly, not through `index.js`, so bookings
+  (which imports the accounts index for billing) does not also load identity, vehicles and
+  payments.
+- W-21 shows what is deleted and kept. If BR-41 blocks deletion (an active booking, including
+  a live checkout hold, or a balance owed) it says why and shows no form.
+- `delete-service.js` `deleteAccount(customerId, password, deps)`: the password is checked
+  first, outside the transaction (identity `checkCurrentPassword`, REAUTH_FAILED if wrong).
+  Then one transaction, in this lock order: `vehicles.lockForOwnerDeletion` (so no booking
+  for the customer's vehicles can be created or confirmed meanwhile, T-43.2), identity
+  `lockUserForDeletion`, the profile row, `bookings.customerBlockers` (BR-41), then
+  `payments.purgeTokensForCustomer`, `vehicles.archiveForOwnerDeletion`, the profile
+  overwrite, identity `anonymiseCustomerUser` (email placeholder, no password, DELETED, open
+  email links cancelled, every session ended) and a SESSION_REVOKED security event. Any
+  failure rolls everything back.
+- Profile after deletion: name "Deleted customer", phone empty, billing address NULL,
+  `anonymised_at` set. Bookings, transactions and invoices stay (AC3). No audit event: ERD §7
+  has no action for it.

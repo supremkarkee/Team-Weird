@@ -55,3 +55,27 @@ export async function updateProfile(
   );
   return rowCount === 1;
 }
+
+/** T-50.3: lock the customer's profile row for the deletion transaction. */
+export async function lockProfile(customerId, db) {
+  const { rows } = await db.query(
+    'SELECT anonymised_at FROM customer_profile WHERE user_id = $1 FOR UPDATE',
+    [customerId],
+  );
+  return rows[0] && { anonymisedAt: rows[0].anonymised_at };
+}
+
+/**
+ * US-ACC-03 AC2, ERD §2: overwrite the profile. The name becomes "Deleted customer" (the
+ * column needs 2 to 100 characters), the phone number is emptied and the billing address
+ * removed. Invoices keep their own copy (ERD §5, AC3).
+ */
+export async function anonymiseProfile(customerId, db) {
+  await db.query(
+    `UPDATE customer_profile
+     SET full_name = 'Deleted customer', phone_number = '', billing_address = NULL,
+         anonymised_at = now(), updated_at = now()
+     WHERE user_id = $1`,
+    [customerId],
+  );
+}

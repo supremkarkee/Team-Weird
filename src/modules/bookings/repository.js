@@ -699,3 +699,50 @@ export async function confirmLateHold(bookingId, { bayNumber, technicianId }, db
   );
   return rowCount === 1;
 }
+
+// ---------------------------------------------------------------------------
+// T-54: My bookings (US-BK-07, W-15).
+
+/**
+ * US-BK-07 AC1: this customer's bookings matching every filter given (validated by the
+ * caller), latest date first. Each filter is a parameter (NFR-SEC-02); one that is not given
+ * matches everything, except that EXPIRED checkouts, which never became bookings, are listed
+ * only when asked for. `search` is plain text found in the service name or, ignoring spaces,
+ * the registration. Bay and technician are never read (BR-09).
+ * @returns {Promise<{ id: string, status: string, day: string, startTime: string,
+ *   serviceName: string, registration: string }[]>}
+ */
+export async function findCustomerBookings(customerId, filters, timeZone, db) {
+  db ??= (await import('../../shared/db.js')).pool;
+  const { rows } = await db.query(
+    `SELECT b.id, b.status, b.service_name_snapshot, b.registration_snapshot,
+            to_char(b.day, 'YYYY-MM-DD') AS day,
+            to_char(b.start_at AT TIME ZONE $2, 'HH24:MI') AS start_time
+     FROM booking b
+     WHERE b.customer_id = $1
+       AND (b.status = $3::text OR ($3::text IS NULL AND b.status <> 'EXPIRED'))
+       AND ($4::date IS NULL OR b.day >= $4::date)
+       AND ($5::date IS NULL OR b.day <= $5::date)
+       AND ($6::text IS NULL
+            OR strpos(lower(b.service_name_snapshot), lower($6::text)) > 0
+            OR strpos(upper(regexp_replace(b.registration_snapshot, '\\s', '', 'g')),
+                      upper(regexp_replace($6::text, '\\s', '', 'g'))) > 0)
+     ORDER BY b.start_at DESC, b.id`,
+    [
+      customerId,
+      timeZone,
+      filters.status ?? null,
+      filters.fromDay ?? null,
+      filters.toDay ?? null,
+      filters.search ?? null,
+    ],
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    status: r.status,
+    day: r.day,
+    startTime: r.start_time,
+    serviceName: r.service_name_snapshot,
+    registration: r.registration_snapshot,
+  }));
+}

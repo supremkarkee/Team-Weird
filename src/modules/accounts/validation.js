@@ -54,3 +54,8 @@ const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 export function isToken(value) {
   return typeof value === 'string' && TOKEN.test(value);
 }
+
+// US-ACC-03, W-21: only the password. It is never trimmed (it must match exactly).
+export const deleteAccountSchema = z.object({
+  password: z.string({ message: 'Enter your password' }).min(1, 'Enter your password'),
+});

@@ -363,8 +363,9 @@ describe('US-AUTH-08 reset a forgotten password', () => {
     assert.equal((await setPassword(token)).status, 302); // the link was not used up
   });
 
-  test('NFR-SEC-01 [Sec]: password reset is only on the customer portal', async () => {
+  test('NFR-SEC-01 [Sec]: forgot password is only on the customer portal', async () => {
     await request(app).get('/forgot-password').set('Host', 'staff.localhost').expect(404);
-    await request(app).get('/reset-password').set('Host', 'staff.localhost').expect(404);
+    // T-51.3: W-06 is now on the staff portal too, for links the tech admin sends; it
+    // accepts only staff accounts' links (see staff/tests/staff-accounts.test.js)
   });
 });

@@ -359,4 +359,25 @@ export async function lockEmail(userId, db) {
 /** US-ACC-02 AC1: the new sign-in email. The unique constraint refuses a taken address. */
 export async function updateEmail(userId, email, db) {
   await db.query('UPDATE app_user SET email = $2 WHERE id = $1', [userId, email]);
+
+// ---------------------------------------------------------------------------
+// T-51.3, US-STF-04: a password reset sent by the tech admin.
+
+/**
+ * US-STF-04 AC1: the account's current password stops working. The emailed link sets a
+ * new one. A sign-in lockout is left alone until then (EC-34: the reset clears it).
+ */
+export async function clearPassword(userId, db) {
+  await db.query('UPDATE app_user SET password_hash = NULL WHERE id = $1', [userId]);
+}
+
+/** The role of the account a reset link belongs to, if the link is still usable. */
+export async function findPasswordResetTokenRole(tokenHash, db = pool) {
+  const { rows } = await db.query(
+    `SELECT u.role FROM email_token t JOIN app_user u ON u.id = t.user_id
+     WHERE t.token_hash = $1 AND t.purpose = 'PASSWORD_RESET'
+       AND t.used_at IS NULL AND t.expires_at > now()`,
+    [tokenHash],
+  );
+  return rows[0]?.role;
 }

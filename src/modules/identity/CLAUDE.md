@@ -127,3 +127,28 @@ Implemented on T-49.3 (email change, US-ACC-02; the flow and pages are in accoun
 - `endOldCredentials` now also cancels open EMAIL_CHANGE links (EC-45, MS-APP-15), so a
   password change or reset cancels a pending email change.
 
+Implemented on T-51.3 (tech admin password reset, US-STF-04, EC-43):
+
+- `prepareAdminPasswordReset(userId, { db })` (exported) runs inside the caller's
+  transaction: it removes the current password (`password_hash` set to NULL, so it stops
+  working at once), calls `endOldCredentials`, and makes a new 30-minute reset link with the
+  T-35 token functions (a new link cancels older ones). It returns `{ deliver({ sendMail }) }`;
+  call `deliver` after the commit. It returns `{ sent }` and never logs the address or link.
+  Customers get the link on the customer portal, staff on the staff portal. The caller (staff)
+  checks who may be reset and writes the logs.
+- `createStaffPasswordResetRouter({ securityLog })` (exported) serves W-06 `/reset-password` on
+  the staff portal. There is still no staff `/forgot-password`: staff ask the tech admin.
+- `resetPassword` now takes the portal, and each portal accepts only its own accounts' links:
+  a customer link opened on the staff portal (or the other way round) is an invalid link. A
+  successful reset still clears the lockout (EC-34) and logs PASSWORD_CHANGED for the portal.
+
+Implemented on T-50.3 (delete account, US-ACC-03, EC-46), in `account-deletion.js` and
+exported for the accounts module:
+
+- Deletion uses `checkCurrentPassword` from `email-change.js` (T-49.3) for the password check.
+- `lockUserForDeletion(userId, { db })` locks the USER row and returns `{ role, status }`.
+- `anonymiseCustomerUser(userId, { db })`, in the caller's transaction: the email becomes
+  `deleted-<id>@deleted.invalid` (still unique; the real address can register again), the
+  password hash is removed, status DELETED, verification and lockout cleared, every open email
+  link cancelled and any pending new email forgotten, and every session ended. Only an ACTIVE
+  customer is changed; it returns false otherwise.

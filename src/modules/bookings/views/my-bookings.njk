@@ -1,0 +1,75 @@
+{# W-15 My bookings (US-BK-07). States: list, no bookings, no results, invalid filter. #}
+{% extends "layouts/customer.njk" %}
+{% from "partials/form.njk" import textField %}
+{% from "partials/errors.njk" import errorSummary %}
+
+{% block title %}My bookings{% endblock %}
+
+{% block content %}
+{# textField is text only, so dates have their own field with the same layout. #}
+{% macro dateField(name, label, values, errors) %}
+  <div class="form-field">
+    <label for="field-{{ name }}">{{ label }}</label>
+    <input type="date" id="field-{{ name }}" name="{{ name }}" value="{{ values[name] | default('') }}"
+      {% if errors[name] %}aria-invalid="true" aria-describedby="field-{{ name }}-error"{% endif %}>
+    {% if errors[name] %}<p id="field-{{ name }}-error" class="field-error">{{ errors[name] }}</p>{% endif %}
+  </div>
+{% endmacro %}
+
+<h1>My bookings</h1>
+{{ errorSummary(errors) }}
+
+<p><a href="/book">Book a service</a></p>
+
+<form method="get" action="/bookings">
+  {{ textField('search', 'Registration or service', values, errors) }}
+  <div class="form-field">
+    <label for="field-status">Status</label>
+    <select id="field-status" name="status"
+      {% if errors.status %}aria-invalid="true" aria-describedby="field-status-error"{% endif %}>
+      <option value="">All bookings</option>
+      {% for value, label in statuses %}
+        <option value="{{ value }}" {% if values.status == value %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    {% if errors.status %}<p id="field-status-error" class="field-error">{{ errors.status }}</p>{% endif %}
+  </div>
+  {{ dateField('fromDay', 'From', values, errors) }}
+  {{ dateField('toDay', 'To', values, errors) }}
+  <button type="submit">Show bookings</button>
+  <a href="/bookings">Clear filters</a>
+</form>
+
+{% if bookings and bookings | length %}
+  {# Not the dataTable partial: each row needs a link, which it cannot hold. BR-09: no bay or technician. #}
+  <table>
+    <caption>Your bookings, latest date first</caption>
+    <thead>
+      <tr>
+        <th scope="col">Date</th>
+        <th scope="col">Time</th>
+        <th scope="col">Vehicle</th>
+        <th scope="col">Service</th>
+        <th scope="col">Status</th>
+        <th scope="col"><span class="visually-hidden">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for booking in bookings %}
+        <tr>
+          <td>{{ booking.dateLabel }}</td>
+          <td>{{ booking.startTime }}</td>
+          <td>{{ booking.registration }}</td>
+          <td>{{ booking.serviceName }}</td>
+          <td>{{ booking.statusLabel }}</td>
+          <td>{% if booking.link %}<a href="{{ booking.link.href }}">{{ booking.link.text }}<span class="visually-hidden">: {{ booking.serviceName }}, {{ booking.dateLabel }}</span></a>{% endif %}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% elif bookings and filtered %}
+  <p role="status">No bookings match your search.</p>
+{% elif bookings %}
+  <p>You have no bookings yet.</p>
+{% endif %}
+{% endblock %}
