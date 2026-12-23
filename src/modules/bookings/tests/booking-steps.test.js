@@ -236,7 +236,9 @@ describe('T-25 / W-12: Book, step 2', () => {
     const { weekdays } = await windowDates();
     await book(weekdays[0], '10:00');
     const me = await signedIn();
-    const html = (await me.get(step2(`&day=${weekdays[0]}`)).expect(200)).text;
+    const page = (await me.get(step2(`&day=${weekdays[0]}`)).expect(200)).text;
+    // The CSRF token is random hex, so it can contain the bay's digits.
+    const html = page.replace(/(name="_csrf" value=")[^"]+/g, '$1');
     assert.equal(html.includes(String(BAY)), false, 'bay number');
     assert.equal(html.includes(TECHNICIAN), false, 'technician ID');
     assert.doesNotMatch(html, /Test Tech|bay/i);
