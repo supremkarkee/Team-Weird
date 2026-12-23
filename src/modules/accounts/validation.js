@@ -2,7 +2,7 @@
 // (an ID, an email, a role, _csrf...) is dropped by validate() (US-ACC-01 AC3, NFR-SEC-02).
 // Each rule is a copy of an existing one, kept exactly the same; change both together.
 import { z } from 'zod';
-import { optional, toUkE164 } from '../../shared/validate.js';
+import { EMAIL_PATTERN, optional, toUkE164 } from '../../shared/validate.js';
 
 export const profileSchema = z.object({
   // Copied from identity/validation.js (registrationSchema.fullName): 2 to 100, trimmed
@@ -26,3 +26,31 @@ export const profileSchema = z.object({
       .max(300, 'Your billing address must be 300 characters or fewer'),
   ),
 });
+
+// US-ACC-02, W-19: the new email and the current password, nothing else.
+export const emailChangeSchema = z.object({
+  // Copied from identity/validation.js (email): trimmed and lower-cased, like sign-up (EC-45)
+  newEmail: z
+    .string({ message: 'Enter your email address' })
+    .trim()
+    .toLowerCase()
+    .pipe(
+      z
+        .string()
+        .max(254, 'Enter a valid email address')
+        .regex(EMAIL_PATTERN, 'Enter a valid email address'),
+    ),
+  // Copied from identity/validation.js (signInSchema.password): checked, never trimmed
+  currentPassword: z
+    .string({ message: 'Enter your current password' })
+    .min(1, 'Enter your current password')
+    .max(1024, 'Enter your current password'),
+});
+
+// Copied from identity/validation.js (isToken): 32 random bytes as base64url
+const TOKEN = /^[A-Za-z0-9_-]{43}$/;
+
+/** True if the value is shaped like a link token from our emails. */
+export function isToken(value) {
+  return typeof value === 'string' && TOKEN.test(value);
+}
