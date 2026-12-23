@@ -494,3 +494,196 @@ test('T-59.3: displays both validation errors together', async () => {
 
   assert.deepEqual(await cancellationSnapshot(id), before);
 });
+
+async function performSuccessfulCancellation(id, overrides = {}) {
+  const { agent, csrf } = await prepareCancellation(id);
+
+  const response = await submitCancellation(agent, id, {
+    ...validCancellation(csrf),
+    ...overrides,
+  });
+
+  assert.equal(response.status, 303);
+
+  return { agent, csrf, response };
+}
+
+test('T-59.3: successful cancellation returns HTTP 303', async () => {
+  const id = await addBooking();
+
+  const { response } = await performSuccessfulCancellation(id);
+
+  assert.equal(response.status, 303);
+});
+
+test('T-59.3: successful cancellation redirects to the original schedule date', async () => {
+  const id = await addBooking();
+
+  const { response } = await performSuccessfulCancellation(id);
+
+  assert.equal(response.headers.location, '/schedule?day=' + day);
+});
+
+test('T-59.3: HTTP cancellation persists the administrator cancellation state', async () => {
+  const id = await addBooking();
+
+  await performSuccessfulCancellation(id);
+
+  const snapshot = await cancellationSnapshot(id);
+
+  assert.equal(snapshot.booking[0].status, 'CANCELLED_ADMIN');
+});
+
+test('T-59.3: HTTP cancellation records the authenticated administrator', async () => {
+  const id = await addBooking();
+
+  await performSuccessfulCancellation(id);
+
+  const snapshot = await cancellationSnapshot(id);
+
+  assert.equal(snapshot.booking[0].cancelled_by, admin.id);
+
+  assert.ok(snapshot.booking[0].cancelled_at);
+});
+
+test('T-59.3: HTTP cancellation trims and stores the administrator reason', async () => {
+  const id = await addBooking();
+
+  await performSuccessfulCancellation(id, {
+    reason: '  Essential equipment maintenance  ',
+  });
+
+  const snapshot = await cancellationSnapshot(id);
+
+  assert.equal(snapshot.booking[0].cancellation_reason, 'Essential equipment maintenance');
+});
+
+test('T-59.3: HTTP cancellation stores zero refund correctly', async () => {
+  const id = await addBooking();
+
+  await performSuccessfulCancellation(id);
+
+  const snapshot = await cancellationSnapshot(id);
+
+  assert.equal(snapshot.booking[0].cancellation_refund_percent, 0);
+
+  assert.equal(snapshot.payments.length, 0);
+});
+
+test('T-59.3: successful HTTP cancellation creates one audit event', async () => {
+  const id = await addBooking();
+
+  await performSuccessfulCancellation(id);
+
+  const snapshot = await cancellationSnapshot(id);
+
+  assert.equal(snapshot.audit.length, 1);
+
+  assert.equal(snapshot.audit[0].action, 'BOOKING_CANCELLED_BY_ADMIN');
+
+  assert.equal(snapshot.audit[0].from_state, 'CONFIRMED');
+
+  assert.equal(snapshot.audit[0].to_state, 'CANCELLED_ADMIN');
+
+  assert.equal(snapshot.audit[0].reason, 'Workshop equipment maintenance');
+});
+
+test('T-59.3: HTTP cancellation supports reassignment-required bookings', async () => {
+  const id = await addBooking({
+    status: 'REASSIGNMENT_REQUIRED',
+  });
+
+  await performSuccessfulCancellation(id);
+
+  const snapshot = await cancellationSnapshot(id);
+
+  assert.equal(snapshot.booking[0].status, 'CANCELLED_ADMIN');
+
+  assert.equal(snapshot.audit[0].from_state, 'REASSIGNMENT_REQUIRED');
+});
+
+test('T-59.3: HTTP cancellation permits an eligible historical appointment', async () => {
+  const id = await addBooking({
+    selectedDay: '2020-01-06',
+  });
+
+  const { response } = await performSuccessfulCancellation(id);
+
+  assert.equal(response.headers.location, '/schedule?day=2020-01-06');
+
+  const snapshot = await cancellationSnapshot(id);
+
+  assert.equal(snapshot.booking[0].status, 'CANCELLED_ADMIN');
+});
+
+test('T-59.3: HTTP cancellation ignores forged administrator and financial fields', async () => {
+  const id = await addBooking();
+
+  await performSuccessfulCancellation(id, {
+    administratorId: randomUUID(),
+    cancelledBy: randomUUID(),
+    depositPence: '999999',
+    refundPence: '999999',
+    pricePence: '999999',
+    bookingStatus: 'COMPLETED',
+  });
+
+  const snapshot = await cancellationSnapshot(id);
+  const booking = snapshot.booking[0];
+
+  assert.equal(booking.cancelled_by, admin.id);
+  assert.equal(booking.status, 'CANCELLED_ADMIN');
+  assert.equal(Number(booking.deposit_pence), 600);
+  assert.equal(Number(booking.price_pence_snapshot), 6000);
+  assert.equal(booking.cancellation_refund_percent, 0);
+  assert.equal(snapshot.payments.length, 0);
+});
+
+test('T-59.3: HTTP cancellation preserves service and appointment snapshots', async () => {
+  const id = await addBooking();
+
+  const before = await cancellationSnapshot(id);
+
+  await performSuccessfulCancellation(id);
+
+  const after = await cancellationSnapshot(id);
+
+  for (const field of [
+    'service_name_snapshot',
+    'duration_minutes_snapshot',
+    'price_pence_snapshot',
+    'deposit_pence',
+    'day',
+    'start_at',
+    'end_at',
+  ]) {
+    assert.deepEqual(after.booking[0][field], before.booking[0][field]);
+  }
+});
+
+test('T-59.3: cancelled bookings cannot reopen the cancellation form', async () => {
+  const id = await addBooking();
+
+  await performSuccessfulCancellation(id);
+
+  const response = await openPage(id);
+
+  assert.equal(response.status, 409);
+});
+
+test('T-59.3: repeated cancellation cannot create additional financial or audit records', async () => {
+  const id = await addBooking();
+
+  const { agent, csrf } = await performSuccessfulCancellation(id);
+
+  const before = await cancellationSnapshot(id);
+
+  const response = await submitCancellation(agent, id, validCancellation(csrf));
+
+  assert.ok([403, 409].includes(response.status));
+
+  const after = await cancellationSnapshot(id);
+
+  assert.deepEqual(after, before);
+  assert.equal(after.audit.length, 1);
+});
