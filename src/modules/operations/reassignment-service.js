@@ -1,10 +1,14 @@
-// T-58.3, US-BK-12, W-32, #96
-// Administrator authorisation and booking eligibility checks.
+// T-58.3, US-BK-12, BR-35, BR-44, BR-47, W-32, #96
+// Administrator authorisation, booking eligibility and reassignment.
 
 import { z } from 'zod';
 
 import { ConflictError, ForbiddenError } from '../../shared/errors.js';
+import { validate } from '../../shared/validate.js';
+
 import * as bookings from '../bookings/index.js';
+
+import { bookingIdSchema, reassignmentSchema } from './reassignment-validation.js';
 
 const administratorSchema = z.object({
   id: z.uuid(),
@@ -47,4 +51,37 @@ export async function getEligibleBooking(bookingId, actor, { db } = {}) {
   }
 
   return booking;
+}
+
+/**
+ * Reassign an existing booking to a selected technician.
+ *
+ * Operations validates the submitted input and trusted actor.
+ * Bookings owns transaction locking, availability verification,
+ * booking transitions and audit recording.
+ *
+ * @param {string} bookingId Booking UUID from the route.
+ * @param {object} input Submitted reassignment form.
+ * @param {{id: string, role: string}} actor Trusted session identity.
+ * @returns {Promise<void>} Resolves after a successful reassignment.
+ */
+export async function reassignBooking(bookingId, input, actor) {
+  // Check permissions before processing submitted identifiers.
+  requireGarageAdministrator(actor);
+
+  const reference = validate(bookingIdSchema, { bookingId });
+
+  // Allow only the technician identifier and administrator reason.
+  const validated = validate(reassignmentSchema, input ?? {});
+
+  // Use the public Bookings interface for the guarded write.
+  // Availability and eligibility are rechecked inside its transaction.
+  await bookings.reassign(
+    reference.bookingId.toLowerCase(),
+    {
+      technicianId: validated.technicianId.toLowerCase(),
+      reason: validated.reason,
+    },
+    actor,
+  );
 }
