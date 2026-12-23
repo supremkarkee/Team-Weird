@@ -112,3 +112,18 @@ Implemented on T-37.2 (rate limits, NFR-SEC-05, AD-10, EC-39):
   wrong codes count toward the AD-02 lockout.
 - The per-IP limiter always comes first. `createRegistrationRouter` now needs `securityLog`.
 - Limiter counts live in each app instance, so route tests create a new app in `beforeEach`.
+
+Implemented on T-51.3 (tech admin password reset, US-STF-04, EC-43):
+
+- `prepareAdminPasswordReset(userId, { db })` (exported) runs inside the caller's
+  transaction: it removes the current password (`password_hash` set to NULL, so it stops
+  working at once), calls `endOldCredentials`, and makes a new 30-minute reset link with the
+  T-35 token functions (a new link cancels older ones). It returns `{ deliver({ sendMail }) }`;
+  call `deliver` after the commit. It returns `{ sent }` and never logs the address or link.
+  Customers get the link on the customer portal, staff on the staff portal. The caller (staff)
+  checks who may be reset and writes the logs.
+- `createStaffPasswordResetRouter({ securityLog })` (exported) serves W-06 `/reset-password` on
+  the staff portal. There is still no staff `/forgot-password`: staff ask the tech admin.
+- `resetPassword` now takes the portal, and each portal accepts only its own accounts' links:
+  a customer link opened on the staff portal (or the other way round) is an invalid link. A
+  successful reset still clears the lockout (EC-34) and logs PASSWORD_CHANGED for the portal.
