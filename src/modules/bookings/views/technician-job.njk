@@ -1,0 +1,24 @@
+{# W-27 read-only job information — US-BK-09. US-BK-10 owns completion. #}
+{% extends "layouts/staff.njk" %}
+{% from "bookings/views/job-safety.njk" import fuelInformation %}
+
+{% block title %}Job details{% endblock %}
+{% block content %}
+<div class="technician-jobs">
+  <h1>Job details</h1>
+  <h2>{{ job.serviceName }}</h2>
+  {{ fuelInformation(job) }}
+  <dl class="job-details">
+    <dt>Date</dt><dd><time datetime="{{ job.day }}">{{ job.day }}</time></dd>
+    <dt>Time</dt><dd>{{ job.startLabel }}–{{ job.endLabel }} ({{ timeZone }})</dd>
+    <dt>Bay</dt><dd>{{ job.bayNumber }}</dd>
+    <dt>Registration</dt><dd>{% if job.registration %}{{ job.registration }}{% elif job.adminNote %}See admin note{% else %}Unavailable{% endif %}</dd>
+    <dt>Status</dt><dd class="job-status">{{ job.statusLabel }}</dd>
+    {% if job.vehicle %}
+      <dt>Vehicle</dt><dd>{{ job.vehicle.make }} {{ job.vehicle.model }} ({{ job.vehicle.manufactureYear }})</dd>
+      {% if job.vehicle.transmission %}<dt>Transmission</dt><dd>{{ job.vehicle.transmission }}</dd>{% endif %}
+    {% endif %}
+  </dl>
+  <p><a href="/jobs?day={{ job.day }}">Back to my jobs</a></p>
+</div>
+{% endblock %}

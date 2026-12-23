@@ -38,6 +38,7 @@ import { sendMail as defaultSendMail } from './shared/mail.js';
 // Imported from routes.js, not index.js, so importing bookings' public interface stays
 // free of configuration and database setup for other modules (see bookings/index.js).
 import { createBookingRouter } from './modules/bookings/routes.js';
+import { createTechnicianJobsRouter } from './modules/bookings/technician-routes.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -147,7 +148,11 @@ export function createApp({
     res.locals.portal = req.portal;
     res.locals.signedIn = Boolean(req.user); // layouts show Sign out only when signed in
     res.locals.staffNavigation =
-      req.user?.role === 'GARAGE_ADMIN' ? [{ href: '/schedule', label: 'Day schedule' }] : [];
+      req.user?.role === 'GARAGE_ADMIN'
+        ? [{ href: '/schedule', label: 'Day schedule' }]
+        : req.user?.role === 'TECHNICIAN'
+          ? [{ href: '/jobs', label: 'My jobs' }]
+          : [];
     next();
   });
 
@@ -234,6 +239,14 @@ export function createApp({
     requirePortal('STAFF'),
     requireRole('GARAGE_ADMIN'),
     createDayScheduleRouter({ db }),
+  );
+
+  // US-BK-09: only fully signed-in technicians on the staff portal can read assigned jobs.
+  app.use(
+    '/jobs',
+    requirePortal('STAFF'),
+    requireRole('TECHNICIAN'),
+    createTechnicianJobsRouter({ db }),
   );
 
   // 9. Not found, then errors (always last)

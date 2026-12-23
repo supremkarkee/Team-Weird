@@ -53,7 +53,7 @@ export const paymentReturnSchema = z.object({
   sig: z.string().regex(/^[0-9a-f]{64}$/),
 });
 
-const BOOKING_STATUSES = [
+export const BOOKING_STATUSES = [
   'PENDING_PAYMENT',
   'CONFIRMED',
   'REASSIGNMENT_REQUIRED',
