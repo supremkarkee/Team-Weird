@@ -191,6 +191,24 @@ export async function insertPendingDepositRefund(
   return { transaction: toTransaction(rows[0]), created: false };
 }
 
+/**
+ * W-17: the booking's deposit refund and its credit note number, if any. Once a refund made
+ * outside the system replaces a FAILED one (F/C-8), the one that SUCCEEDED is the answer.
+ */
+export async function findDepositRefund(bookingId, db) {
+  const { rows } = await db.query(
+    `SELECT ${TRANSACTION_COLUMNS}, i.invoice_number
+     FROM payment_transaction t
+     LEFT JOIN invoice i ON i.transaction_id = t.id
+     WHERE t.booking_id = $1 AND t.type = 'DEPOSIT_REFUND'
+     ORDER BY (t.status = 'SUCCEEDED') DESC, t.created_at DESC
+     LIMIT 1`,
+    [bookingId],
+  );
+  const r = rows[0];
+  return r && { ...toTransaction(r), creditNoteNumber: r.invoice_number };
+}
+
 /** One transaction by ID, with the charge reference of the transaction it refunds. */
 export async function findTransaction(transactionId, db) {
   const { rows } = await db.query(

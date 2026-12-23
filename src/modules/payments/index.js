@@ -79,6 +79,18 @@ export async function sendDepositRefund(input, options) {
   return (await service()).sendDepositRefund(input, options);
 }
 
+/**
+ * W-17 (T-53): the booking's deposit refund status (NONE, PENDING, SUCCEEDED or FAILED), its
+ * amount, and its credit note number, if issued. The caller checks who may see the booking.
+ * @param {string} bookingId
+ * @param {{ db?: Pick<import('pg').PoolClient, 'query'> }} [options]
+ * @returns {Promise<{ status: string, amountPence: number | null,
+ *   creditNoteNumber: string | null }>}
+ */
+export async function depositRefundState(bookingId, options) {
+  return (await service()).depositRefundState(bookingId, options);
+}
+
 const listings = () => import('./listings.js');
 
 /**
