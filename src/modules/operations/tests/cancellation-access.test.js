@@ -284,3 +284,213 @@ test('T-59.3: opening cancellation does not modify booking records', async () =>
 
   assert.deepEqual(updated.rows, original.rows);
 });
+
+async function prepareCancellation(id) {
+  const agent = await signedIn(admin);
+
+  const response = await agent.get(cancellationUrl(id)).set('Host', staffHost).expect(200);
+
+  const form = response.text.match(/<form\b[^>]*class="cancellation-form"[^>]*>[\s\S]*?<\/form>/i);
+
+  assert.ok(form, 'Cancellation form missing');
+
+  const input = form[0].match(/<input\b(?=[^>]*name="_csrf")[^>]*>/i);
+
+  assert.ok(input, 'CSRF input missing');
+
+  const token = input[0].match(/value="([^"]+)"/i);
+
+  assert.ok(token, 'CSRF token missing');
+
+  return {
+    agent,
+    csrf: token[1],
+  };
+}
+
+function submitCancellation(agent, id, fields) {
+  return agent.post(cancellationUrl(id)).set('Host', staffHost).type('form').send(fields);
+}
+
+async function cancellationSnapshot(id) {
+  const booking = await pool.query('SELECT * FROM booking WHERE id = $1', [id]);
+
+  const payments = await pool.query(
+    'SELECT * FROM payment_transaction WHERE booking_id = $1 ORDER BY id',
+    [id],
+  );
+
+  const audit = await pool.query(
+    `
+      SELECT action, from_state, to_state, reason
+      FROM audit_event
+      WHERE entity_id = $1
+        AND action = 'BOOKING_CANCELLED_BY_ADMIN'
+      ORDER BY occurred_at
+    `,
+    [id],
+  );
+
+  return {
+    booking: booking.rows,
+    payments: payments.rows,
+    audit: audit.rows,
+  };
+}
+
+function validCancellation(csrf) {
+  return {
+    _csrf: csrf,
+    reason: 'Workshop equipment maintenance',
+    refundPercent: '0',
+  };
+}
+
+test('T-59.3: cancellation form contains a non-empty CSRF token', async () => {
+  const id = await addBooking();
+  const { csrf } = await prepareCancellation(id);
+
+  assert.equal(typeof csrf, 'string');
+  assert.ok(csrf.length > 0);
+});
+
+test('T-59.3: rejects missing cancellation CSRF tokens', async () => {
+  const id = await addBooking();
+  const { agent } = await prepareCancellation(id);
+
+  const before = await cancellationSnapshot(id);
+
+  const fields = validCancellation('unused');
+  delete fields._csrf;
+
+  await submitCancellation(agent, id, fields).expect(403);
+
+  assert.deepEqual(await cancellationSnapshot(id), before);
+});
+
+test('T-59.3: rejects invalid cancellation CSRF tokens', async () => {
+  const id = await addBooking();
+  const { agent } = await prepareCancellation(id);
+
+  const before = await cancellationSnapshot(id);
+
+  await submitCancellation(agent, id, validCancellation('invalid-token')).expect(403);
+
+  assert.deepEqual(await cancellationSnapshot(id), before);
+});
+
+test('T-59.3: rejects cancellation tokens from another session', async () => {
+  const id = await addBooking();
+
+  const first = await prepareCancellation(id);
+  const second = await prepareCancellation(id);
+
+  assert.notEqual(first.csrf, second.csrf);
+
+  const before = await cancellationSnapshot(id);
+
+  await submitCancellation(first.agent, id, validCancellation(second.csrf)).expect(403);
+
+  assert.deepEqual(await cancellationSnapshot(id), before);
+});
+
+for (const [label, reason] of [
+  ['empty cancellation reason', ''],
+  ['whitespace cancellation reason', '   '],
+  ['excessive cancellation reason', 'a'.repeat(501)],
+]) {
+  test('T-59.3: HTTP rejects ' + label, async () => {
+    const id = await addBooking();
+    const { agent, csrf } = await prepareCancellation(id);
+
+    const before = await cancellationSnapshot(id);
+
+    const response = await submitCancellation(agent, id, {
+      ...validCancellation(csrf),
+      reason,
+    }).expect(400);
+
+    assert.match(response.text, /role="alert"/);
+    assert.match(response.text, /id="reason-error"/);
+    assert.match(response.text, /aria-invalid="true"/);
+
+    assert.deepEqual(await cancellationSnapshot(id), before);
+  });
+}
+
+for (const [label, refundPercent] of [
+  ['negative refund percentage', '-1'],
+  ['refund above 100 percent', '101'],
+  ['decimal refund percentage', '50.5'],
+  ['scientific notation refund', '1e2'],
+  ['non-numeric refund', 'abc'],
+  ['empty refund percentage', ''],
+  ['percentage symbol', '50%'],
+]) {
+  test('T-59.3: HTTP rejects ' + label, async () => {
+    const id = await addBooking();
+    const { agent, csrf } = await prepareCancellation(id);
+
+    const before = await cancellationSnapshot(id);
+
+    const response = await submitCancellation(agent, id, {
+      ...validCancellation(csrf),
+      refundPercent,
+    }).expect(400);
+
+    assert.match(response.text, /role="alert"/);
+    assert.match(response.text, /id="refund-error"/);
+    assert.match(response.text, /aria-invalid="true"/);
+    assert.match(response.text, /Workshop equipment maintenance/);
+
+    assert.deepEqual(await cancellationSnapshot(id), before);
+  });
+}
+
+test('T-59.3: rejects a missing refund percentage', async () => {
+  const id = await addBooking();
+  const { agent, csrf } = await prepareCancellation(id);
+
+  const before = await cancellationSnapshot(id);
+
+  await submitCancellation(agent, id, {
+    _csrf: csrf,
+    reason: 'Workshop closure',
+  }).expect(400);
+
+  assert.deepEqual(await cancellationSnapshot(id), before);
+});
+
+test('T-59.3: rejects a missing cancellation reason', async () => {
+  const id = await addBooking();
+  const { agent, csrf } = await prepareCancellation(id);
+
+  const before = await cancellationSnapshot(id);
+
+  await submitCancellation(agent, id, {
+    _csrf: csrf,
+    refundPercent: '50',
+  }).expect(400);
+
+  assert.deepEqual(await cancellationSnapshot(id), before);
+});
+
+test('T-59.3: displays both validation errors together', async () => {
+  const id = await addBooking();
+  const { agent, csrf } = await prepareCancellation(id);
+
+  const before = await cancellationSnapshot(id);
+
+  const response = await submitCancellation(agent, id, {
+    _csrf: csrf,
+    reason: '',
+    refundPercent: '101',
+  }).expect(400);
+
+  assert.match(response.text, /id="reason-error"/);
+  assert.match(response.text, /id="refund-error"/);
+  assert.match(response.text, /href="#field-reason"/);
+  assert.match(response.text, /href="#field-refundPercent"/);
+
+  assert.deepEqual(await cancellationSnapshot(id), before);
+});
