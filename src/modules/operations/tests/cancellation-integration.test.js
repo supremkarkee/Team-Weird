@@ -1217,3 +1217,128 @@ describe('T-59.3 refund failure recovery', () => {
     });
   }
 });
+
+describe('T-59.3 concurrent cancellation integrity', () => {
+  test('simultaneous cancellation requests produce one committed cancellation', async () => {
+    const id = await createInvoicedBooking();
+    const gateway = createRefundGateway();
+
+    const results = await Promise.allSettled([
+      cancelWithRefund(id, '50', gateway),
+      cancelWithRefund(id, '100', gateway),
+    ]);
+
+    const successful = results.filter((result) => result.status === 'fulfilled');
+
+    const rejected = results.filter((result) => result.status === 'rejected');
+
+    assert.equal(successful.length, 1);
+    assert.equal(rejected.length, 1);
+
+    assert.ok(rejected[0].reason instanceof ConflictError);
+
+    const booking = await readBooking(id);
+    const refunds = await readRefunds(id);
+    const notes = await readCreditNotes(id);
+    const audit = await readCancellationAudit(id);
+
+    assert.equal(booking.status, 'CANCELLED_ADMIN');
+
+    assert.equal(gateway.calls.length, 1);
+    assert.equal(refunds.length, 1);
+    assert.equal(notes.length, 1);
+    assert.equal(audit.length, 1);
+
+    const expectedPercent = results[0].status === 'fulfilled' ? 50 : 100;
+
+    const expectedAmount = expectedPercent === 50 ? 300 : 600;
+
+    assert.equal(booking.cancellation_refund_percent, expectedPercent);
+
+    assert.equal(Number(refunds[0].amount_pence), expectedAmount);
+
+    assert.equal(Number(notes[0].amount_pence), expectedAmount);
+
+    assert.equal(gateway.calls[0].amountPence, expectedAmount);
+
+    assert.equal(refunds[0].status, 'SUCCEEDED');
+  });
+
+  test('rejects cancellation inside an existing transaction without changing financial records', async () => {
+    const id = await createInvoicedBooking();
+    const gateway = createRefundGateway();
+
+    const { withTransaction } = await import('../../../shared/db.js');
+
+    const original = await readBooking(id);
+    const originalPayments = await readPayments(id);
+
+    await assert.rejects(
+      withTransaction(() => cancelWithRefund(id, '50', gateway)),
+      /owns its transactions/,
+    );
+
+    const updated = await readBooking(id);
+    const payments = await readPayments(id);
+    const audit = await readCancellationAudit(id);
+    const refunds = await readRefunds(id);
+    const notes = await readCreditNotes(id);
+
+    assert.equal(updated.status, 'CONFIRMED');
+
+    assert.deepEqual(updated, original);
+    assert.deepEqual(payments, originalPayments);
+
+    assert.equal(audit.length, 0);
+    assert.equal(refunds.length, 0);
+    assert.equal(notes.length, 0);
+    assert.equal(gateway.calls.length, 0);
+  });
+
+  test('cancellation is committed before the refund gateway is called', async () => {
+    const id = await createInvoicedBooking();
+
+    const observations = [];
+
+    const gateway = {
+      async refund(input) {
+        const booking = await readBooking(id);
+        const audit = await readCancellationAudit(id);
+        const refunds = await readRefunds(id);
+
+        observations.push({
+          insideTransaction: isInTransaction(),
+          bookingStatus: booking.status,
+          auditCount: audit.length,
+          refundCount: refunds.length,
+          refundStatus: refunds[0]?.status,
+        });
+
+        return {
+          ...input,
+          status: 'SUCCEEDED',
+          refundRef: 'rf_' + id.slice(0, 8),
+        };
+      },
+    };
+
+    await cancelWithRefund(id, '50', gateway);
+
+    assert.equal(observations.length, 1);
+
+    assert.deepEqual(observations[0], {
+      insideTransaction: false,
+      bookingStatus: 'CANCELLED_ADMIN',
+      auditCount: 1,
+      refundCount: 1,
+      refundStatus: 'PENDING',
+    });
+
+    const refunds = await readRefunds(id);
+    const notes = await readCreditNotes(id);
+
+    assert.equal(refunds.length, 1);
+    assert.equal(refunds[0].status, 'SUCCEEDED');
+    assert.equal(notes.length, 1);
+  });
+});
