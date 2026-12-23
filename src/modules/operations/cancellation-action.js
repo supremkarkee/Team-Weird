@@ -34,9 +34,10 @@ import { adminCancellationSchema, cancellationBookingIdSchema } from './cancella
  * @param {string} bookingId
  * @param {object} input
  * @param {{id: string, role: string}} actor
+ * @param {{paymentDeps?: object}} [options] Trusted test dependencies, never request data.
  * @returns {Promise<void>}
  */
-export async function cancelBookingAsAdmin(bookingId, input, actor) {
+export async function cancelBookingAsAdmin(bookingId, input, actor, { paymentDeps } = {}) {
   requireCancellationAdmin(actor);
 
   const identifier = cancellationBookingIdSchema.safeParse(bookingId);
@@ -57,5 +58,6 @@ export async function cancelBookingAsAdmin(bookingId, input, actor) {
       id: actor.id,
       role: actor.role,
     },
+    { paymentDeps },
   );
 }
