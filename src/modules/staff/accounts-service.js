@@ -10,7 +10,10 @@
 // account", ERD §7). Refusals that would let a tech admin escalate or lock the garage out
 // are 403s, which the error handler logs as ACCESS_DENIED (MS-APP-09).
 //
-// BR-34 (a disabled or re-roled technician's future bookings) is T-52.3 (#90).
+// T-52.3 (#90), BR-34, US-BK-18: when a technician is disabled or moved to another role,
+// their future bookings are handed to bookings.flagForReassignment after the commit (it runs
+// its own transaction per booking, F/C-3): each is moved to a free technician where possible
+// (BR-33), otherwise flagged for the garage admin (W-28 lists flagged bookings).
 import { withTransaction } from '../../shared/db.js';
 import * as audit from '../../shared/audit.js';
 import { record as recordSecurityEvent } from '../../shared/securityLog.js';
@@ -23,6 +26,7 @@ import {
   isUniqueViolation,
 } from '../../shared/errors.js';
 import { prepareAdminPasswordReset, sendStaffActivation } from '../identity/index.js';
+import * as bookings from '../bookings/index.js';
 import * as repo from './repository.js';
 
 export { MANAGED_ROLES } from './repository.js';
@@ -99,6 +103,34 @@ function securityEvent(eventType, actor, request = {}, db) {
 }
 
 /**
+ * T-52.3, BR-34: after a technician is disabled or moved to another role (and that change
+ * has committed), move or flag every future booking they had. Only safe metadata is logged
+ * if it fails: the account change stands, and some bookings may already be handled.
+ * @returns {Promise<{ moved: number, flagged: number } | { unverified: true }>}
+ */
+async function handleTechnicianBookings(technicianId, actor, request) {
+  try {
+    const results = await bookings.flagForReassignment(technicianId, undefined, actor, {
+      requestId: request.requestId,
+    });
+    const moved = results.filter(
+      (b) => b.status === 'CONFIRMED' && b.technicianId && b.technicianId !== technicianId,
+    ).length;
+    const flagged = results.filter((b) => b.status === 'REASSIGNMENT_REQUIRED').length;
+    if (moved + flagged === results.length) return { moved, flagged };
+    console.error({ event: 'staff.reassignment_unverified', requestId: request.requestId });
+  } catch (error) {
+    console.error({
+      event: 'staff.reassignment_unverified',
+      requestId: request.requestId,
+      errorType: error?.constructor?.name,
+      errorCode: typeof error?.code === 'string' ? error.code : undefined,
+    });
+  }
+  return { unverified: true };
+}
+
+/**
  * W-39: every staff account, for the list.
  * @returns {Promise<Array<{ id, email, role, status, fullName, hasPassword }>>}
  */
@@ -154,14 +186,17 @@ export async function createStaff(input, actor, { sendMail, request = {} }) {
 
 /**
  * US-STF-02 AC1, AC4: disable a staff account. Its sessions end at once and it can no
- * longer sign in (the session store and sign-in both refuse a disabled account).
+ * longer sign in (the session store and sign-in both refuse a disabled account). A
+ * technician's future bookings are then moved or flagged (US-STF-02 AC2, BR-34, T-52.3).
+ * @returns {Promise<{ bookings?: { moved: number, flagged: number } | { unverified: true } }>}
+ *   bookings only for a technician
  * @throws {ForbiddenError} own account, or not a managed staff account (403, logged)
  * @throws {ConflictError} the last active tech admin, or not active (409)
  */
 export async function disableStaff(targetId, actor, { request = {} } = {}) {
   requireTechAdmin(actor);
   refuseOwnAccount(targetId, actor);
-  await withTransaction(async (db) => {
+  const role = await withTransaction(async (db) => {
     const { target, activeTechAdmins } = await lockStaffTarget(targetId, db);
     if (target.status !== 'ACTIVE') throw new ConflictError(REFUSED.NOT_ACTIVE);
     if (isLastTechAdmin(target, activeTechAdmins)) {
@@ -182,7 +217,10 @@ export async function disableStaff(targetId, actor, { request = {} } = {}) {
       db,
     );
     await securityEvent('SESSION_REVOKED', actor, request, db);
+    return target.role;
   });
+  if (role !== 'TECHNICIAN') return {};
+  return { bookings: await handleTechnicianBookings(targetId, actor, request) };
 }
 
 /**
@@ -214,7 +252,10 @@ export async function enableStaff(targetId, actor, { request = {} } = {}) {
 
 /**
  * US-STF-03: change a staff member's role. All their sessions end, so the new role applies
- * from their next sign-in.
+ * from their next sign-in. A technician moved to another role has their future bookings
+ * moved or flagged (US-STF-03 AC2, BR-34, T-52.3).
+ * @returns {Promise<{ bookings?: { moved: number, flagged: number } | { unverified: true } }>}
+ *   bookings only when a technician moves to another role
  * @throws {ForbiddenError} own account, SUPER_ADMIN or SUPPORT, or not a managed staff
  *   account (403, logged)
  * @throws {ValidationError} an unknown role (400)
@@ -224,7 +265,7 @@ export async function changeStaffRole(targetId, newRole, actor, { request = {} }
   requireTechAdmin(actor);
   refuseOwnAccount(targetId, actor);
   checkNewRole(newRole);
-  await withTransaction(async (db) => {
+  const fromRole = await withTransaction(async (db) => {
     const { target, activeTechAdmins } = await lockStaffTarget(targetId, db);
     if (target.role === newRole) throw new ConflictError(REFUSED.SAME_ROLE);
     if (isLastTechAdmin(target, activeTechAdmins)) {
@@ -244,7 +285,10 @@ export async function changeStaffRole(targetId, newRole, actor, { request = {} }
       db,
     );
     await securityEvent('SESSION_REVOKED', actor, request, db);
+    return target.role;
   });
+  if (fromRole !== 'TECHNICIAN') return {};
+  return { bookings: await handleTechnicianBookings(targetId, actor, request) };
 }
 
 /**

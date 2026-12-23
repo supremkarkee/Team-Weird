@@ -17,6 +17,7 @@ const own = await createOwnSchema('t51', [
   'security_event',
   'audit_event',
   'email_token',
+  'booking', // T-52.3: disabling a technician looks for their future bookings (BR-34)
 ]);
 const { pool } = await import('../../../shared/db.js');
 const { createApp } = await import('../../../app.js');
