@@ -48,6 +48,9 @@ transaction, then the outcome in a transaction.
   rounded to the penny; null when no deposit was paid) and `sendDepositRefund` (after the
   commit; SUCCEEDED with a credit note, FAILED for the admin queue, or UNKNOWN, which leaves
   the row PENDING for F/C-8). `depositRefundState` (T-53) says where it stands, for W-17.
+- `bookingAccount(bookingId)` (T-55): what a booking has been paid and refunded, and its
+  invoices and credit notes in full, for W-16. It holds the customer's name and address, so
+  the caller must check ownership first.
 
 Invoices and credit notes are numbered INV-000001 and CN-000001 from two sequences (ERD §5
 change log, 22 Dec 2026). A credit note copies the snapshots of the invoice it reverses.

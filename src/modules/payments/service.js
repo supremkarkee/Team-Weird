@@ -211,6 +211,17 @@ export async function depositRefundState(bookingId, { db } = {}) {
 }
 
 /**
+ * W-16, US-BK-08 AC1: a booking's totals and its invoices and credit notes in full.
+ * @returns {Promise<{ paidPence: number, refundedPence: number, refundPendingPence: number,
+ *   documents: object[] }>}
+ */
+export async function bookingAccount(bookingId, { db } = {}) {
+  db ??= (await import('../../shared/db.js')).pool;
+  const totals = await repo.moneyTotals(bookingId, db);
+  return { ...totals, documents: await repo.documentsForBooking(bookingId, db) };
+}
+
+/**
  * ERD §5: an invoice or credit note for a successful transaction, numbered and audited.
  * @param {'INVOICE' | 'CREDIT_NOTE'} documentType
  */

@@ -91,6 +91,21 @@ export async function depositRefundState(bookingId, options) {
   return (await service()).depositRefundState(bookingId, options);
 }
 
+/**
+ * W-16 (T-55, US-BK-08): what a booking has been paid and refunded, and its invoices and
+ * credit notes in full, with the name and address on them. Never the card token (BR-22).
+ * The caller must first check that the booking is the customer's own (SEC1).
+ * @param {string} bookingId
+ * @param {{ db?: Pick<import('pg').PoolClient, 'query'> }} [options]
+ * @returns {Promise<{ paidPence: number, refundedPence: number, refundPendingPence: number,
+ *   documents: { number: string, documentType: 'INVOICE' | 'CREDIT_NOTE',
+ *     transactionType: string, amountPence: number, issuedAt: string, customerName: string,
+ *     billingAddress: string, registration: string | null, serviceName: string }[] }>}
+ */
+export async function bookingAccount(bookingId, options) {
+  return (await service()).bookingAccount(bookingId, options);
+}
+
 const listings = () => import('./listings.js');
 
 /**
