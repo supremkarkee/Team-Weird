@@ -151,7 +151,17 @@ archived vehicles for historical work. Admin bookings have no linked vehicle: th
 admin note supplies vehicle and fuel information under BP-01/BR-46. Do not infer fuel type
 by parsing free text. The explicit projection excludes money, account/customer profile
 fields, ownership IDs and VIN. A failed read propagates; it is not an empty list.
-Completing a job remains US-BK-10. See `docs/development/US-BK-09-technician-jobs.md`.
+The original read feature is documented in `docs/development/US-BK-09-technician-jobs.md`.
+
+T-57.3 implements US-BK-10 on W-27: `POST /jobs/:id/complete` (EC-49), behind the same
+STAFF/TECHNICIAN guards and global CSRF protection. `completion-service.js` validates
+the session actor and locks the assigned booking, checking CONFIRMED and the database
+start time (BR-37/45). It saves the service record and guarded TR-06 transition with
+`payments.startBalance` and the audit events in one transaction. The gateway is called
+after commit, then its outcome, balance state and invoice are recorded together in a
+new transaction (BR-18/38). A failed charge leaves the work COMPLETED and OUTSTANDING;
+an unknown outcome stays PENDING for F/C-8 and is never automatically retried.
+See `docs/development/T-57.3-completion-balance.md`.
 
 ## Rules and testing
 

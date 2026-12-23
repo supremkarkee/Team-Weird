@@ -253,6 +253,14 @@ describe('T-22.2 / BR-31: hasActiveBookingsAffecting', () => {
 });
 
 describe('T-22.2 / BR-41: customerBlockers', () => {
+  test('T-57.3: a completed job awaiting its charge blocks deletion until settled', () =>
+    withRolledBackFixture(async (db, { customerId, book }) => {
+      await book({ status: 'COMPLETED', balanceStatus: 'DEPOSIT_PAID' });
+      assert.equal((await customerBlockers(customerId, { db })).hasOutstandingBalance, true);
+      await db.query("UPDATE booking SET balance_status = 'SETTLED' WHERE customer_id = $1", [customerId]);
+      assert.equal((await customerBlockers(customerId, { db })).hasOutstandingBalance, false);
+    }));
+
   test('a customer with nothing active and nothing owed is not blocked', () =>
     withRolledBackFixture(async (db, { customerId }) => {
       assert.deepEqual(await customerBlockers(customerId, { db }), {

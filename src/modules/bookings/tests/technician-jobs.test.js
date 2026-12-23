@@ -13,6 +13,7 @@ const tables = [
   'session',
   'security_event',
   'garage_config',
+  'service_record',
   'booking',
   'vehicle',
 ];

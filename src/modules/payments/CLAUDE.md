@@ -28,8 +28,8 @@ T-21.1 keeps `createGatewayClient`, `createIdempotencyKey`, `GatewayError` and
 `createTokenCrypto` internal to payments. Payment services and tests import the
 local `gateway-client.js` and `crypto.js` files directly; these helpers must not be
 re-exported from `index.js` or imported by other application modules. T-41 publishes
-the deposit and deposit refund (below); T-53 and T-64 will publish the balance and
-reconciliation operations when implemented. Pass shared
+the deposit and deposit refund (below); T-57.3 publishes the balance operation and
+T-64 will publish reconciliation when implemented. Pass shared
 config to the internal factories; imports remain configuration-free.
 Only `gateway-client.js` may make gateway HTTP
 requests. It follows `gateway/README.md`, signs requests, never retries money calls
@@ -55,6 +55,15 @@ transaction, then the outcome in a transaction.
 Invoices and credit notes are numbered INV-000001 and CN-000001 from two sequences (ERD §5
 change log, 22 Dec 2026). A credit note copies the snapshots of the invoice it reverses.
 The card token is encrypted before it is stored and never leaves this module (BR-22).
+
+T-57.3 publishes `startBalance(input, { db })` for US-BK-10/F/C-4. It inserts the
+PENDING BALANCE row inside bookings' completion transaction and returns a memoised
+send capability only for a newly inserted row. Call send after commit; it charges
+the original deposit token without exposing it. A known outcome returns a recorder
+for the caller's next transaction, alongside the booking balance change. Success
+issues the balance invoice from the deposit invoice's snapshots; failure leaves
+OUTSTANDING; unknown results stay PENDING for F/C-8 without a retry. Gateway and
+token helpers stay internal. See `docs/development/T-57.3-completion-balance.md`.
 
 T-96 publishes read-only money lists for other pairs' screens (US-GAD-02), in
 `listings.js` behind `index.js`. Each checks the caller's role itself:
