@@ -13,6 +13,9 @@ const tables = [
   'staff_profile',
   'session',
   'security_event',
+  'audit_event',
+  'payment_transaction',
+  'invoice',
   'garage_config',
   'bay',
   'calendar_day',
@@ -290,4 +293,353 @@ test('T-58.3: returns validation feedback for malformed alternative dates', asyn
     .set('Host', staffHost)
     .expect(400);
   assert.match(response.text, /role="alert"/);
+});
+
+// T-58.3 / W-32: HTTP POST security and submission behaviour.
+
+function reschedulingUrl(id) {
+  return '/admin/bookings/' + id + '/reschedule';
+}
+
+async function prepareSubmission(id) {
+  const agent = await signedIn(admin);
+
+  const page = await agent.get(reassignmentUrl(id)).set('Host', staffHost).expect(200);
+
+  const input = page.text.match(/<input\b(?=[^>]*name="_csrf")[^>]*>/i);
+
+  assert.ok(input, 'Expected a CSRF input');
+
+  const token = input[0].match(/value="([^"]+)"/i);
+
+  assert.ok(token, 'Expected a non-empty CSRF token');
+
+  return { agent, csrf: token[1] };
+}
+
+async function bookingSnapshot(id) {
+  const result = await pool.query('SELECT to_jsonb(b) AS value FROM booking b WHERE id = $1', [id]);
+
+  return result.rows[0].value;
+}
+
+async function auditCount() {
+  const result = await pool.query('SELECT COUNT(*)::integer AS total FROM audit_event');
+
+  return result.rows[0].total;
+}
+
+async function alternativeDay() {
+  const result = await pool.query(`
+    SELECT to_char(d::date, 'YYYY-MM-DD') AS day
+    FROM generate_series(
+      (CURRENT_TIMESTAMP AT TIME ZONE 'Europe/London')::date + 1,
+      (CURRENT_TIMESTAMP AT TIME ZONE 'Europe/London')::date + 14,
+      interval '1 day'
+    ) AS d
+    WHERE EXTRACT(ISODOW FROM d) BETWEEN 1 AND 5
+    ORDER BY d
+    LIMIT 1
+  `);
+
+  return result.rows[0].day;
+}
+
+function submitForm(agent, url, fields) {
+  return agent.post(url).set('Host', staffHost).type('form').send(fields);
+}
+
+function validReassignment(csrf) {
+  return {
+    _csrf: csrf,
+    technicianId: technicians[1].id,
+    reason: 'Administrator requested technician change',
+  };
+}
+
+async function validRescheduling(csrf) {
+  return {
+    ...validReassignment(csrf),
+    day: await alternativeDay(),
+    time: '10:00',
+    reason: 'Administrator requested appointment change',
+  };
+}
+
+for (const action of ['reassign', 'reschedule']) {
+  const urlFor = action === 'reassign' ? reassignmentUrl : reschedulingUrl;
+
+  test(`T-58.3: ${action} rejects missing CSRF tokens`, async () => {
+    const id = await addBooking();
+    const { agent } = await prepareSubmission(id);
+
+    const before = await bookingSnapshot(id);
+    const auditBefore = await auditCount();
+
+    const fields = await validRescheduling('unused');
+    delete fields._csrf;
+
+    await submitForm(agent, urlFor(id), fields).expect(403);
+
+    assert.deepEqual(await bookingSnapshot(id), before);
+    assert.equal(await auditCount(), auditBefore);
+  });
+
+  test(`T-58.3: ${action} rejects invalid CSRF tokens`, async () => {
+    const id = await addBooking();
+    const { agent } = await prepareSubmission(id);
+
+    const before = await bookingSnapshot(id);
+
+    await submitForm(agent, urlFor(id), await validRescheduling('invalid-token')).expect(403);
+
+    assert.deepEqual(await bookingSnapshot(id), before);
+  });
+
+  test(`T-58.3: ${action} rejects another session's CSRF token`, async () => {
+    const id = await addBooking();
+
+    const first = await prepareSubmission(id);
+    const second = await prepareSubmission(id);
+
+    const before = await bookingSnapshot(id);
+
+    await submitForm(second.agent, urlFor(id), await validRescheduling(first.csrf)).expect(403);
+
+    assert.deepEqual(await bookingSnapshot(id), before);
+  });
+
+  test(`T-58.3: ${action} rejects an empty administrator reason`, async () => {
+    const id = await addBooking();
+    const { agent, csrf } = await prepareSubmission(id);
+
+    const before = await bookingSnapshot(id);
+
+    const response = await submitForm(agent, urlFor(id), {
+      ...(await validRescheduling(csrf)),
+      reason: '',
+    }).expect(400);
+
+    assert.match(response.text, /role="alert"/);
+    assert.deepEqual(await bookingSnapshot(id), before);
+  });
+
+  test(`T-58.3: ${action} rejects whitespace-only reasons`, async () => {
+    const id = await addBooking();
+    const { agent, csrf } = await prepareSubmission(id);
+
+    const before = await bookingSnapshot(id);
+
+    await submitForm(agent, urlFor(id), {
+      ...(await validRescheduling(csrf)),
+      reason: '     ',
+    }).expect(400);
+
+    assert.deepEqual(await bookingSnapshot(id), before);
+  });
+
+  test(`T-58.3: ${action} rejects reasons exceeding 500 characters`, async () => {
+    const id = await addBooking();
+    const { agent, csrf } = await prepareSubmission(id);
+
+    const before = await bookingSnapshot(id);
+
+    await submitForm(agent, urlFor(id), {
+      ...(await validRescheduling(csrf)),
+      reason: 'A'.repeat(501),
+    }).expect(400);
+
+    assert.deepEqual(await bookingSnapshot(id), before);
+  });
+
+  test(`T-58.3: ${action} rejects malformed technician identifiers`, async () => {
+    const id = await addBooking();
+    const { agent, csrf } = await prepareSubmission(id);
+
+    const before = await bookingSnapshot(id);
+
+    await submitForm(agent, urlFor(id), {
+      ...(await validRescheduling(csrf)),
+      technicianId: 'invalid-identifier',
+    }).expect(400);
+
+    assert.deepEqual(await bookingSnapshot(id), before);
+  });
+
+  test(`T-58.3: ${action} rejects missing technician selection`, async () => {
+    const id = await addBooking();
+    const { agent, csrf } = await prepareSubmission(id);
+
+    const before = await bookingSnapshot(id);
+
+    const fields = await validRescheduling(csrf);
+    delete fields.technicianId;
+
+    await submitForm(agent, urlFor(id), fields).expect(400);
+
+    assert.deepEqual(await bookingSnapshot(id), before);
+  });
+}
+
+test('T-58.3: successful reassignment returns HTTP 303', async () => {
+  const id = await addBooking();
+  const { agent, csrf } = await prepareSubmission(id);
+
+  const response = await submitForm(agent, reassignmentUrl(id), validReassignment(csrf)).expect(
+    303,
+  );
+
+  assert.equal(response.headers.location, reassignmentUrl(id));
+
+  const booking = await bookingSnapshot(id);
+
+  assert.equal(booking.technician_id, technicians[1].id);
+  assert.equal(booking.status, 'CONFIRMED');
+});
+
+test('T-58.3: reassignment restores a flagged booking', async () => {
+  const id = await addBooking({
+    status: 'REASSIGNMENT_REQUIRED',
+  });
+
+  const { agent, csrf } = await prepareSubmission(id);
+
+  await submitForm(agent, reassignmentUrl(id), validReassignment(csrf)).expect(303);
+
+  const booking = await bookingSnapshot(id);
+
+  assert.equal(booking.status, 'CONFIRMED');
+  assert.equal(booking.technician_id, technicians[1].id);
+});
+
+test('T-58.3: successful reassignment creates one audit event', async () => {
+  const id = await addBooking();
+  const { agent, csrf } = await prepareSubmission(id);
+
+  const before = await auditCount();
+
+  await submitForm(agent, reassignmentUrl(id), validReassignment(csrf)).expect(303);
+
+  assert.equal(await auditCount(), before + 1);
+});
+
+test('T-58.3: reassignment retains financial information', async () => {
+  const id = await addBooking();
+  const { agent, csrf } = await prepareSubmission(id);
+
+  const before = await bookingSnapshot(id);
+
+  await submitForm(agent, reassignmentUrl(id), {
+    ...validReassignment(csrf),
+    pricePence: '1',
+    depositPence: '0',
+    balancePence: '0',
+  }).expect(303);
+
+  const updated = await bookingSnapshot(id);
+
+  assert.equal(updated.price_pence_snapshot, before.price_pence_snapshot);
+  assert.equal(updated.deposit_pence, before.deposit_pence);
+  assert.equal(updated.balance_pence, before.balance_pence);
+});
+
+test('T-58.3: reassignment detects a newly occupied technician', async () => {
+  const id = await addBooking();
+  const { agent, csrf } = await prepareSubmission(id);
+
+  await addBooking({ bay: 2 });
+
+  const before = await bookingSnapshot(id);
+  const auditBefore = await auditCount();
+
+  await submitForm(agent, reassignmentUrl(id), validReassignment(csrf)).expect(409);
+
+  assert.deepEqual(await bookingSnapshot(id), before);
+  assert.equal(await auditCount(), auditBefore);
+});
+
+test('T-58.3: successful rescheduling returns HTTP 303', async () => {
+  const id = await addBooking();
+  const { agent, csrf } = await prepareSubmission(id);
+
+  const fields = await validRescheduling(csrf);
+
+  const response = await submitForm(agent, reschedulingUrl(id), fields).expect(303);
+
+  assert.equal(response.headers.location, reassignmentUrl(id));
+
+  const booking = await bookingSnapshot(id);
+
+  assert.equal(booking.day, fields.day);
+  assert.equal(booking.technician_id, technicians[1].id);
+  assert.equal(booking.status, 'CONFIRMED');
+});
+
+test('T-58.3: rescheduling creates one audit event', async () => {
+  const id = await addBooking();
+  const { agent, csrf } = await prepareSubmission(id);
+
+  const before = await auditCount();
+
+  await submitForm(agent, reschedulingUrl(id), await validRescheduling(csrf)).expect(303);
+
+  assert.equal(await auditCount(), before + 1);
+});
+
+test('T-58.3: rescheduling rejects invalid calendar dates', async () => {
+  const id = await addBooking();
+  const { agent, csrf } = await prepareSubmission(id);
+
+  const before = await bookingSnapshot(id);
+
+  await submitForm(agent, reschedulingUrl(id), {
+    ...(await validRescheduling(csrf)),
+    day: '2027-02-30',
+  }).expect(400);
+
+  assert.deepEqual(await bookingSnapshot(id), before);
+});
+
+test('T-58.3: rescheduling rejects non-hourly appointments', async () => {
+  const id = await addBooking();
+  const { agent, csrf } = await prepareSubmission(id);
+
+  const before = await bookingSnapshot(id);
+
+  await submitForm(agent, reschedulingUrl(id), {
+    ...(await validRescheduling(csrf)),
+    time: '10:30',
+  }).expect(400);
+
+  assert.deepEqual(await bookingSnapshot(id), before);
+});
+
+test('T-58.3: rescheduling rejects appointments before opening', async () => {
+  const id = await addBooking();
+  const { agent, csrf } = await prepareSubmission(id);
+
+  const before = await bookingSnapshot(id);
+
+  await submitForm(agent, reschedulingUrl(id), {
+    ...(await validRescheduling(csrf)),
+    time: '03:00',
+  }).expect(400);
+
+  assert.deepEqual(await bookingSnapshot(id), before);
+});
+
+test('T-58.3: rescheduling preserves the original duration', async () => {
+  const id = await addBooking({ hours: 2 });
+  const { agent, csrf } = await prepareSubmission(id);
+
+  await submitForm(agent, reschedulingUrl(id), {
+    ...(await validRescheduling(csrf)),
+    durationMinutes: '15',
+  }).expect(303);
+
+  const booking = await bookingSnapshot(id);
+
+  const duration = new Date(booking.end_at).getTime() - new Date(booking.start_at).getTime();
+
+  assert.equal(duration, 120 * 60 * 1000);
 });
