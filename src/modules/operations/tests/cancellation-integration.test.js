@@ -907,3 +907,167 @@ describe('T-59.3 partial-refund integration', () => {
     });
   }
 });
+
+describe('T-59.3 full-refund integration', () => {
+  test('cancels a booking with a full deposit refund', async () => {
+    const id = await createInvoicedBooking();
+    const gateway = createRefundGateway();
+
+    await cancelWithRefund(id, '100', gateway);
+
+    const booking = await readBooking(id);
+
+    assert.equal(booking.status, 'CANCELLED_ADMIN');
+    assert.equal(booking.cancellation_refund_percent, 100);
+  });
+
+  test('refunds the entire 600 pence deposit', async () => {
+    const id = await createInvoicedBooking();
+    const gateway = createRefundGateway();
+
+    await cancelWithRefund(id, '100', gateway);
+
+    const refunds = await readRefunds(id);
+
+    assert.equal(refunds.length, 1);
+    assert.equal(Number(refunds[0].amount_pence), 600);
+    assert.equal(refunds[0].status, 'SUCCEEDED');
+  });
+
+  test('accepts full refunds for flagged bookings', async () => {
+    const id = await createInvoicedBooking('REASSIGNMENT_REQUIRED');
+
+    const gateway = createRefundGateway();
+
+    await cancelWithRefund(id, '100', gateway);
+
+    const booking = await readBooking(id);
+    const refunds = await readRefunds(id);
+
+    assert.equal(booking.status, 'CANCELLED_ADMIN');
+    assert.equal(Number(refunds[0].amount_pence), 600);
+  });
+
+  test('full refund leaves no retained deposit', async () => {
+    const id = await createInvoicedBooking();
+    const gateway = createRefundGateway();
+
+    await cancelWithRefund(id, '100', gateway);
+
+    const booking = await readBooking(id);
+    const [refund] = await readRefunds(id);
+
+    const retained = Number(booking.deposit_pence) - Number(refund.amount_pence);
+
+    assert.equal(retained, 0);
+  });
+
+  test('full refund produces one matching credit note', async () => {
+    const id = await createInvoicedBooking();
+    const gateway = createRefundGateway();
+
+    await cancelWithRefund(id, '100', gateway);
+
+    const notes = await readCreditNotes(id);
+
+    assert.equal(notes.length, 1);
+    assert.equal(Number(notes[0].amount_pence), 600);
+    assert.match(notes[0].invoice_number, /^CN-\d{6}$/);
+  });
+
+  test('full refund preserves the original invoice', async () => {
+    const id = await createInvoicedBooking();
+    const gateway = createRefundGateway();
+
+    await cancelWithRefund(id, '100', gateway);
+
+    const result = await pool.query(
+      `
+        SELECT amount_pence
+        FROM invoice
+        WHERE booking_id = $1
+          AND document_type = 'INVOICE'
+      `,
+      [id],
+    );
+
+    assert.equal(result.rowCount, 1);
+    assert.equal(Number(result.rows[0].amount_pence), 600);
+  });
+
+  test('full refund does not exceed the paid deposit', async () => {
+    const id = await createInvoicedBooking();
+    const gateway = createRefundGateway();
+
+    await cancelWithRefund(id, '100', gateway);
+
+    const payments = await readPayments(id);
+
+    const deposit = payments.find((payment) => payment.type === 'DEPOSIT');
+
+    const refund = payments.find((payment) => payment.type === 'DEPOSIT_REFUND');
+
+    assert.ok(deposit);
+    assert.ok(refund);
+
+    assert.equal(Number(refund.amount_pence), Number(deposit.amount_pence));
+  });
+
+  test('full refund invokes the gateway outside the transaction', async () => {
+    const id = await createInvoicedBooking();
+    const gateway = createRefundGateway();
+
+    await cancelWithRefund(id, '100', gateway);
+
+    assert.equal(gateway.calls.length, 1);
+    assert.equal(gateway.calls[0].amountPence, 600);
+    assert.equal(gateway.calls[0].insideTransaction, false);
+  });
+
+  test('duplicate full refund requests are rejected', async () => {
+    const id = await createInvoicedBooking();
+    const gateway = createRefundGateway();
+
+    await cancelWithRefund(id, '100', gateway);
+
+    await assert.rejects(cancelWithRefund(id, '100', gateway), ConflictError);
+
+    assert.equal(gateway.calls.length, 1);
+
+    const refunds = await readRefunds(id);
+    const notes = await readCreditNotes(id);
+    const audit = await readCancellationAudit(id);
+
+    assert.equal(refunds.length, 1);
+    assert.equal(notes.length, 1);
+    assert.equal(audit.length, 1);
+  });
+
+  test('full refund ignores forged browser financial values', async () => {
+    const id = await createInvoicedBooking();
+    const gateway = createRefundGateway();
+
+    await cancelBookingAsAdmin(
+      id,
+      {
+        reason: 'Workshop closure',
+        refundPercent: '100',
+        depositPence: 999999,
+        refundPence: 999999,
+        pricePence: 999999,
+        administratorId: randomUUID(),
+        processedBy: randomUUID(),
+      },
+      admin,
+      {
+        paymentDeps: createPaymentDependencies(gateway),
+      },
+    );
+
+    const [refund] = await readRefunds(id);
+
+    assert.equal(Number(refund.amount_pence), 600);
+    assert.equal(refund.processed_by, admin.id);
+    assert.equal(gateway.calls[0].amountPence, 600);
+  });
+});
