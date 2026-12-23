@@ -1,0 +1,44 @@
+{# W-28: Garage admin dashboard — US-BK-12, BR-36 #}
+{% extends "layouts/staff.njk" %}
+{% from "partials/table.njk" import dataTable %}
+{% block title %}Garage admin dashboard{% endblock %}
+{% block content %}
+  <div class="garage-dashboard">
+    <header>
+      <h1>Garage admin dashboard</h1>
+      <p>{{ today }} · London time</p>
+    </header>
+    <section aria-labelledby="flagged-title">
+      <h2 id="flagged-title">Flagged bookings <span>{{ flagged | length }}</span></h2>
+      {% if flagged | length %}
+        <div class="dashboard-table" tabindex="0" role="region" aria-label="Flagged bookings">
+          {{ dataTable("Needs reassignment, soonest first", [
+            {key: "date", label: "Date"}, {key: "time", label: "Time"},
+            {key: "registration", label: "Registration"}, {key: "service", label: "Service"},
+            {key: "bay", label: "Bay"}
+          ], flagged) }}
+        </div>
+      {% else %}
+        <p>No bookings need reassignment.</p>
+      {% endif %}
+    </section>
+    <section aria-labelledby="schedule-title">
+      <h2 id="schedule-title">Today's schedule <span>{{ schedule | length }}</span></h2>
+      {% if schedule | length %}
+        <div class="dashboard-table" tabindex="0" role="region" aria-label="Today's schedule">
+          {{ dataTable("Bookings for " + today, [
+            {key: "time", label: "Time"}, {key: "registration", label: "Registration"},
+            {key: "service", label: "Service"}, {key: "bay", label: "Bay"},
+            {key: "status", label: "Status"}
+          ], schedule) }}
+        </div>
+      {% else %}
+        <p>No bookings scheduled today.</p>
+      {% endif %}
+    </section>
+    <dl>
+      <div><dt>Outstanding balances</dt><dd>{{ outstandingCount }}</dd></div>
+      <div><dt>Failed refunds</dt><dd>{{ failedCount }}</dd></div>
+    </dl>
+  </div>
+{% endblock %}
