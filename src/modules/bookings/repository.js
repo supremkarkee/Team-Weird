@@ -511,15 +511,17 @@ export async function localDayAndTime(instant, timeZone, db) {
 
 /**
  * The customer's booking under a row lock, with what paying needs. `holdValid` is BR-15 by
- * the database clock: still PENDING_PAYMENT and not past expires_at. Undefined if the
- * booking is not this customer's.
+ * the database clock: still PENDING_PAYMENT and not past expires_at. `startsInFuture`, by
+ * the same clock (BR-45), is for a late deposit (T-42.2, EC-42). Undefined if the booking
+ * is not this customer's.
  */
 export async function bookingForPayment(bookingId, customerId, db) {
   const { rows } = await db.query(
     `SELECT b.id, b.status, b.deposit_pence, to_char(b.day, 'YYYY-MM-DD') AS day,
             b.start_at, b.end_at, b.bay_number, b.technician_id, b.service_name_snapshot,
             b.registration_snapshot, b.vehicle_id, b.duration_minutes_snapshot,
-            (b.status = 'PENDING_PAYMENT' AND b.expires_at > now()) AS hold_valid
+            (b.status = 'PENDING_PAYMENT' AND b.expires_at > now()) AS hold_valid,
+            (b.start_at > now()) AS starts_in_future
      FROM booking b WHERE b.id = $1 AND b.customer_id = $2
      FOR UPDATE`,
     [bookingId, customerId],
@@ -540,6 +542,7 @@ export async function bookingForPayment(bookingId, customerId, db) {
       vehicleId: r.vehicle_id,
       durationMinutes: r.duration_minutes_snapshot,
       holdValid: r.hold_valid,
+      startsInFuture: r.starts_in_future,
     }
   );
 }

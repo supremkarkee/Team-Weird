@@ -90,6 +90,31 @@ export async function updateVehicle(ownerId, vehicleId, input) {
   });
 }
 
+/**
+ * T-43.2, BR-43: the vehicle lock agreed with bookings. Booking creation (a checkout
+ * hold, or a deposit that confirms a booking) calls this inside its own transaction,
+ * before its BR-12 day and bay locks, so the lock order is always vehicle, then day, then
+ * bay. It shares the row lock (FOR SHARE): while the booking's transaction is open the
+ * vehicle cannot be archived, and a booking started while an archive is in progress waits
+ * for it and then sees the vehicle archived.
+ *
+ * @param {string} ownerId the customer, from the session
+ * @param {string} vehicleId
+ * @param {{ db: import('pg').PoolClient }} options the caller's transaction client
+ * @returns {Promise<object | undefined>} the vehicle, or undefined if it is missing,
+ *   archived or someone else's (the caller refuses the booking)
+ * @throws {TypeError} called without a transaction client, or with a malformed ID
+ */
+export async function lockForBooking(ownerId, vehicleId, { db } = {}) {
+  if (!db) throw new TypeError('lockForBooking needs a transaction client (db)');
+  if (typeof vehicleId !== 'string' || !UUID_PATTERN.test(vehicleId)) {
+    throw new TypeError('vehicleId must be a UUID');
+  }
+  const vehicle = await repo.findByIdForShare(vehicleId, db);
+  if (!vehicle || vehicle.ownerId !== ownerId || vehicle.archivedAt) return undefined;
+  return vehicle;
+}
+
 /** US-VEH-03, BR-43: cannot archive a vehicle with an active booking. */
 export async function archiveVehicle(ownerId, vehicleId) {
   await withTransaction(async (db) => {
