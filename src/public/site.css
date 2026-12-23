@@ -3,6 +3,90 @@ body {
   margin: 2rem;
 }
 
+/* W-29: a semantic table with horizontal scrolling on narrow screens. */
+.day-schedule {
+  max-width: 100%;
+}
+
+.schedule-selector {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.schedule-selector .form-field {
+  margin-bottom: 0;
+}
+
+.schedule-scroll {
+  overflow-x: auto;
+  border: 1px solid #b1b4b6;
+}
+
+.schedule-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.schedule-scroll caption {
+  padding: 0.75rem;
+  text-align: left;
+  font-weight: 700;
+}
+
+.schedule-scroll th,
+.schedule-scroll td {
+  border: 1px solid #b1b4b6;
+  padding: 0.5rem;
+  vertical-align: top;
+}
+
+.schedule-scroll th {
+  background: #f3f2f1;
+  white-space: nowrap;
+}
+
+.schedule-booking {
+  min-width: 9rem;
+  border-left: 0.3rem solid #505a5f;
+  padding: 0.5rem;
+  background: #f3f2f1;
+}
+
+.schedule-booking h3,
+.schedule-booking p {
+  margin: 0 0 0.35rem;
+  font-size: 1rem;
+}
+
+.schedule-booking[data-status='CONFIRMED'] {
+  border-color: #00703c;
+  background: #e8f5ec;
+}
+
+.schedule-booking[data-status='REASSIGNMENT_REQUIRED'],
+.schedule-booking[data-status='PENDING_PAYMENT'],
+.schedule-closed {
+  border-left: 0.3rem solid #b25e00;
+  background: #fff4e5;
+}
+
+.schedule-closed {
+  padding: 1rem;
+}
+
+.schedule-status {
+  text-transform: capitalize;
+  font-weight: 700;
+}
+
+.schedule-empty {
+  color: #505a5f;
+  font-size: 0.875rem;
+}
+
 /* Shared messages and forms. Colours meet WCAG AA contrast on their backgrounds. */
 
 /* One-time messages (partials/flash.njk): role="status" for success, role="alert" for warnings. */

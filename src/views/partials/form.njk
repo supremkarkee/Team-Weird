@@ -1,10 +1,10 @@
-﻿{% macro textField(name, label, values, errors) %}
+﻿{% macro textField(name, label, values, errors, type = 'text') %}
   {% set fieldId = "field-" + name %}
   {% set error = errors[name] | default('') %}
   <div class="form-field">
     <label for="{{ fieldId }}">{{ label }}</label>
     <input
-      type="text"
+      type="{{ type }}"
       id="{{ fieldId }}"
       name="{{ name }}"
       value="{{ values[name] | default('') }}"

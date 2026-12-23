@@ -23,7 +23,7 @@ import { notFound, createErrorHandler } from './shared/errorHandler.js';
 // import { securityLog } from "./shared/securityLog.js";                // Do not remove
 import { formatPence } from './shared/money.js';
 import { router as vehiclesRouter } from './modules/vehicles/index.js';
-import { createDashboardRouter } from './modules/operations/index.js';
+import { createDashboardRouter, createDayScheduleRouter } from './modules/operations/index.js';
 import { router as garageRouter, listActiveServices, getSettings } from './modules/garage/index.js';
 import {
   createPasswordResetRouter,
@@ -146,6 +146,8 @@ export function createApp({
     res.locals.csrfToken = generateToken(req);
     res.locals.portal = req.portal;
     res.locals.signedIn = Boolean(req.user); // layouts show Sign out only when signed in
+    res.locals.staffNavigation =
+      req.user?.role === 'GARAGE_ADMIN' ? [{ href: '/schedule', label: 'Day schedule' }] : [];
     next();
   });
 
@@ -226,8 +228,13 @@ export function createApp({
   // US-BK-17: Garage settings are restricted to garage administrators on the staff portal.
   app.use('/settings', requirePortal('STAFF'), requireRole('GARAGE_ADMIN'), garageRouter);
 
-  // As more modules arrive, mount them the same way, never before their guards:
-  // app.use('/schedule', requirePortal('STAFF'), operationsRouter);
+  // W-29 (US-BK-11/12): operational schedule, garage administrators only.
+  app.use(
+    '/schedule',
+    requirePortal('STAFF'),
+    requireRole('GARAGE_ADMIN'),
+    createDayScheduleRouter({ db }),
+  );
 
   // 9. Not found, then errors (always last)
   app.use(notFound);

@@ -1,2 +1,3 @@
-// W-28 is the garage admin's existing staff home, not a second sign-in destination.
-export { createDashboardRouter } from './routes.js';
+// Operations' public entry point. Booking/payment changes stay in their owning modules.
+// W-28 remains the garage-admin staff home; W-29 uses /schedule.
+export { createDashboardRouter, createDayScheduleRouter } from './routes.js';
