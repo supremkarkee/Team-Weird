@@ -19,8 +19,21 @@ module's repository or service directly.
 Implemented exports (T-24.1, #59), documented in `index.js`: `listActiveServices`, `getSettings`,
 `listActiveBays`, `listClosedDays`, `listUnavailability`, `lockDays` and `lockBays`. Call `lockDays`
 first, then `lockBays` if needed, inside the caller's transaction, then read availability with the
-same `db` (BR-12). Settings changes (T-23.1)
-and recording unavailability are not implemented yet.
+same `db` (BR-12).
+
+T-44.2 (#80, US-BK-11, W-35) records technician unavailability at `/settings/unavailability`
+(GARAGE_ADMIN on the staff portal, CSRF-protected). `unavailability-validation.js` takes
+London date-times (refusing a clock-change minute that is skipped or repeated) and the
+categories Leave, Training and Other only, never free text. `saveUnavailability` in
+`unavailability-service.js` locks the affected days inside the allocation horizon (BR-12),
+checks the technician is active, inserts the window only if its end is still in the future
+by the database clock (BR-32), and audits UNAVAILABILITY_RECORDED in the same transaction.
+After that commits it calls `bookings.flagForReassignment(technicianId, window, actor,
+{ requestId })` (T-94), which moves or flags each affected CONFIRMED booking in its own
+transaction (BR-33, F/C-3). Garage never changes booking rows itself. The admin sees the
+moved and flagged totals. If T-94 fails part-way, the window stays saved, the admin is warned
+that some bookings may already have changed, and only the request ID and the error's class
+and database code are logged. The request ID (BR-44) is on every audit event of the save.
 
 ## Rules and testing
 

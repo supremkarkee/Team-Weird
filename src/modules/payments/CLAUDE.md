@@ -17,9 +17,13 @@ public `index.js`; operations and staff consume payment views through their own 
 interfaces. Raw card data never reaches this module and gateway tokens remain protected.
 
 T-22.1 (#57) publishes `purgeTokensForCustomer(customerId, { db })` in `index.js`
-for account deletion (US-ACC-03). It is a stub rejecting with
-`ERR_NOT_IMPLEMENTED`; callers must roll back rather than claim token removal.
+for account deletion (US-ACC-03). It now clears only that customer's DEPOSIT token
+column through the repository, using the caller's active shared transaction.
+It returns no token data, preserves financial records and is safe to call twice.
+T-50 owns authorisation, password confirmation, BR-41 checks and commit/rollback.
+Callers must propagate purge errors so deletion rolls back.
 See its JSDoc and `docs/development/T-22.1-booking-contracts.md` for the contract.
+Implementation and tests: `docs/development/US-ACC-03-purge-card-tokens.md`.
 T-21.1 keeps `createGatewayClient`, `createIdempotencyKey`, `GatewayError` and
 `createTokenCrypto` internal to payments. Payment services and tests import the
 local `gateway-client.js` and `crypto.js` files directly; these helpers must not be
