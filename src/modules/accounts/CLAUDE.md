@@ -32,8 +32,8 @@ Implemented on T-48.3 (US-ACC-01, W-18):
   E.164) and billing address (optional, 1 to 300; empty is saved as NULL, EC-44). Each rule
   is a copy of identity's or bookings' and names its source. No audit event: ERD §7
   does not list profile changes.
-- W-18 links to Change password (T-36.2). Change email (W-19) and Delete account (W-21) are
-  added by T-49.3 and T-50.3.
+- W-18 links to Change password (T-36.2) and, next to the email, to Change email (W-19,
+  T-49.3). Delete account (W-21) is added by T-50.3.
 
 ## Rules and testing
 
@@ -45,3 +45,17 @@ invoice and vehicle history while applying the ERD anonymisation rules.
 Tests must cover all three US-ACC stories, ownership and reauthentication, generic responses,
 CSRF, session effects, BR-41 blocking and safe repeated/error paths. Cross-pair review and CI
 are required before merging. AI assistance must be declared.
+
+Implemented on T-49.3 (US-ACC-02, W-19, EC-45):
+
+- `createProfileRouter({ securityLog, sendMail })` (replaces `profileRouter`) also serves
+  `/profile/email`: the current password is checked first (REAUTH_FAILED if wrong), then
+  "That is already your email.", then a taken address gets the same "check your new inbox"
+  page with no link and no email (AC2). Otherwise the new address gets a 24-hour link.
+- `createConfirmEmailRouter({ securityLog, sendMail })` serves `/confirm-email` on the
+  customer portal, with no sign-in needed. The GET only shows a button; the POST switches the
+  email, ends every session (`revokeAllSessionsForUser`), logs EMAIL_CHANGED and emails the
+  old address a notice that never names the new one (AC4).
+- `email-change-service.js` owns the flow and its emails; USER.email, EMAIL_TOKEN and the
+  password check are identity's, used through identity's `index.js`.
+

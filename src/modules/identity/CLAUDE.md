@@ -112,3 +112,18 @@ Implemented on T-37.2 (rate limits, NFR-SEC-05, AD-10, EC-39):
   wrong codes count toward the AD-02 lockout.
 - The per-IP limiter always comes first. `createRegistrationRouter` now needs `securityLog`.
 - Limiter counts live in each app instance, so route tests create a new app in `beforeEach`.
+
+Implemented on T-49.3 (email change, US-ACC-02; the flow and pages are in accounts):
+
+- `email-change.js`, exported through `index.js` for the accounts module:
+  `checkCurrentPassword(userId, password, { securityLog, request })` (true or false; a wrong
+  one logs REAUTH_FAILED and, like EC-40, does not count toward the lockout),
+  `isEmailInUse(email, { db })`, `createEmailChangeToken(userId, newEmail, { db })` (cancels
+  any open EMAIL_CHANGE link, stores the new one with `pending_email`, 24 hours, returns the
+  raw token) and `confirmEmailChange(token, { db })` (copies `pending_email` into USER.email
+  and uses up the link; returns `{ userId, oldEmail, newEmail }`, or nothing if the link is no
+  good or the address was taken meanwhile, decided by the unique constraint under a savepoint).
+- The EMAIL_CHANGE token functions in `repository.js` check only the link, never the role.
+- `endOldCredentials` now also cancels open EMAIL_CHANGE links (EC-45, MS-APP-15), so a
+  password change or reset cancels a pending email change.
+
