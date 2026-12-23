@@ -1,0 +1,54 @@
+{# W-29 Day schedule #}
+{% extends "layouts/staff.njk" %}
+{% from "partials/form.njk" import textField %}
+{% from "partials/table.njk" import dataTable %}
+{% from "partials/errors.njk" import errorSummary %}
+
+{% block title %}Day schedule{% endblock %}
+{% block content %}
+<div class="day-schedule">
+  <h1>Day schedule</h1>
+  {{ errorSummary(errors) }}
+  <form method="get" action="/schedule" class="schedule-selector">
+    {{ textField('day', 'Date', values, errors, 'date') }}
+    <button type="submit">Show day</button>
+  </form>
+  {% if schedule %}
+    <h2>{{ schedule.dayLabel }}</h2>
+    <p>Times in {{ schedule.timeZone }}.</p>
+    {% if schedule.closed %}
+      <section class="schedule-closed" aria-label="Garage closed">
+        <h3>Closed</h3>
+        <p>{{ schedule.closureReason }}</p>
+      </section>
+    {% else %}
+      <p>{{ schedule.bookingCount }} booking{% if schedule.bookingCount != 1 %}s{% endif %}.
+        This view includes cancelled and expired bookings.</p>
+      {% if schedule.bookingCount == 0 %}<p>No bookings for this day.</p>{% endif %}
+      <div class="schedule-scroll" role="region" aria-label="Day schedule grid" tabindex="0">
+        {% call dataTable('Bay schedule for ' + schedule.dayLabel, schedule.columns, schedule.rows, '') %}
+          {% for row in schedule.rows %}
+            <tr>
+              {% if row.showBay %}
+                <th scope="row" rowspan="{{ row.rowSpan }}">Bay {{ row.bayNumber }}{% if row.inactive %}<br><small>No longer active</small>{% endif %}</th>
+              {% endif %}
+              {% for cell in row.cells %}
+                <td colspan="{{ cell.span }}" class="schedule-cell"{% if not cell.booking %} aria-label="No booking shown"{% endif %}>
+                  {% if cell.booking %}
+                    <article class="schedule-booking" data-status="{{ cell.booking.status }}" data-booking-id="{{ cell.booking.id }}">
+                      <h3>{{ cell.booking.service }}</h3>
+                      <p>{{ cell.booking.technician }}</p>
+                      <p>{{ cell.booking.startLabel }}–{{ cell.booking.endLabel }}</p>
+                      <p class="schedule-status">{{ cell.booking.statusLabel }}</p>
+                    </article>
+                  {% else %}<span class="schedule-empty" aria-hidden="true">—</span>{% endif %}
+                </td>
+              {% endfor %}
+            </tr>
+          {% else %}<tr><td colspan="{{ schedule.columns | length }}">No bays to show for this day.</td></tr>{% endfor %}
+        {% endcall %}
+      </div>
+    {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

@@ -26,6 +26,23 @@ inclusive day range in chronological order. Show only counts from the public pay
 listings. Never substitute zero for a rejected read. No search, schedule editor or booking
 actions are part of this dashboard. See [T-45.2](../../../docs/development/T-45.2-admin-dashboard.md).
 
+W-29 publishes `createDayScheduleRouter({ db })` from `index.js` for the application to mount
+at `GET /schedule`. The mount requires the staff portal and `GARAGE_ADMIN`; the service also
+checks the trusted session actor. Its only input is an optional `day` in YYYY-MM-DD format.
+An omitted or empty day uses the database clock in `garage_config.time_zone` (BR-45, CFG-01).
+
+The schedule reads `garage.getSettings`, `garage.listActiveBays`, `garage.listClosedDays`,
+`bookings.find({ fromDay: day, toDay: day }, actor)` and `staff.listActiveTechnicians` through
+their public interfaces. Explicit closure dates and non-operating weekdays render as closed.
+Open days show a bay/hour grid with technician, service snapshot and status. No booking or
+payment state changes are made. Search, queue and action signatures are still unpublished.
+
+The grid keeps every returned booking, including historical statuses, and puts overlapping
+records on separate rows within their bay. Retired bays and times outside current opening
+hours remain visible when referenced by a booking. The existing staff interface supplies
+active technicians only: unavailable names display as `Technician no longer active`, without
+exposing IDs or widening the staff interface. This limitation is documented for review.
+
 ## Rules and testing
 
 Every search input is validated and parameterised. Staff role and record ownership are checked
