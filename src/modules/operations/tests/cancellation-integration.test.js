@@ -578,3 +578,332 @@ describe('T-59.3 zero-refund cancellation integration', () => {
     assert.equal(payments.length, 1);
   });
 });
+
+/**
+ * T-59.3 partial-refund integration.
+ *
+ * Real PostgreSQL records with an isolated simulated gateway.
+ */
+
+const { createTokenCrypto } = await import('../../payments/crypto.js');
+
+const { isInTransaction } = await import('../../../shared/transaction-context.js');
+
+async function createInvoicedBooking(status = 'CONFIRMED') {
+  const id = await createPaidBooking(status);
+
+  const deposit = await pool.query(
+    `
+      SELECT id
+      FROM payment_transaction
+      WHERE booking_id = $1
+        AND type = 'DEPOSIT'
+        AND status = 'SUCCEEDED'
+    `,
+    [id],
+  );
+
+  assert.equal(deposit.rowCount, 1);
+
+  await pool.query(
+    `
+      INSERT INTO invoice (
+        invoice_number,
+        document_type,
+        transaction_id,
+        booking_id,
+        customer_name_snapshot,
+        billing_address_snapshot,
+        registration_snapshot,
+        service_name_snapshot,
+        amount_pence
+      )
+      VALUES (
+        $1,
+        'INVOICE',
+        $2,
+        $3,
+        'Emily Carter',
+        '12 Test Road',
+        'AB12 CDE',
+        'Basic Service',
+        600
+      )
+    `,
+    ['INV-' + id.slice(0, 8), deposit.rows[0].id, id],
+  );
+
+  return id;
+}
+
+function createRefundGateway() {
+  const calls = [];
+
+  return {
+    calls,
+
+    async refund(input) {
+      calls.push({
+        ...input,
+        insideTransaction: isInTransaction(),
+      });
+
+      return {
+        ...input,
+        status: 'SUCCEEDED',
+        refundRef: 'rf_' + input.bookingId.slice(0, 8),
+      };
+    },
+  };
+}
+
+function createPaymentDependencies(gateway) {
+  return {
+    gateway,
+    tokenCrypto: createTokenCrypto({
+      tokenEncryptionKey: '59'.repeat(32),
+    }),
+  };
+}
+
+async function cancelWithRefund(id, refundPercent, gateway) {
+  await cancelBookingAsAdmin(
+    id,
+    {
+      reason: '  Workshop equipment failure  ',
+      refundPercent,
+    },
+    admin,
+    {
+      paymentDeps: createPaymentDependencies(gateway),
+    },
+  );
+}
+
+async function readRefunds(id) {
+  const result = await pool.query(
+    `
+      SELECT
+        status,
+        amount_pence,
+        reason,
+        processed_by
+      FROM payment_transaction
+      WHERE booking_id = $1
+        AND type = 'DEPOSIT_REFUND'
+    `,
+    [id],
+  );
+
+  return result.rows;
+}
+
+async function readCreditNotes(id) {
+  const result = await pool.query(
+    `
+      SELECT
+        invoice_number,
+        amount_pence,
+        document_type
+      FROM invoice
+      WHERE booking_id = $1
+        AND document_type = 'CREDIT_NOTE'
+    `,
+    [id],
+  );
+
+  return result.rows;
+}
+
+describe('T-59.3 partial-refund integration', () => {
+  test('cancels a booking with a 50 percent refund', async () => {
+    const id = await createInvoicedBooking();
+    const gateway = createRefundGateway();
+
+    await cancelWithRefund(id, '50', gateway);
+
+    const booking = await readBooking(id);
+
+    assert.equal(booking.status, 'CANCELLED_ADMIN');
+    assert.equal(booking.cancellation_refund_percent, 50);
+  });
+
+  test('refunds 300 pence from a 600 pence deposit', async () => {
+    const id = await createInvoicedBooking();
+    const gateway = createRefundGateway();
+
+    await cancelWithRefund(id, '50', gateway);
+
+    const refunds = await readRefunds(id);
+
+    assert.equal(refunds.length, 1);
+    assert.equal(Number(refunds[0].amount_pence), 300);
+  });
+
+  test('calculates the refund from the deposit rather than the service price', async () => {
+    const id = await createInvoicedBooking();
+    const gateway = createRefundGateway();
+
+    await cancelWithRefund(id, '50', gateway);
+
+    const booking = await readBooking(id);
+    const refunds = await readRefunds(id);
+
+    assert.equal(Number(booking.price_pence_snapshot), 6000);
+    assert.equal(Number(booking.deposit_pence), 600);
+    assert.equal(Number(refunds[0].amount_pence), 300);
+  });
+
+  test('calls the simulated gateway exactly once', async () => {
+    const id = await createInvoicedBooking();
+    const gateway = createRefundGateway();
+
+    await cancelWithRefund(id, '50', gateway);
+
+    assert.equal(gateway.calls.length, 1);
+    assert.equal(gateway.calls[0].amountPence, 300);
+  });
+
+  test('executes the refund outside the cancellation transaction', async () => {
+    const id = await createInvoicedBooking();
+    const gateway = createRefundGateway();
+
+    await cancelWithRefund(id, '50', gateway);
+
+    assert.equal(gateway.calls.length, 1);
+    assert.equal(gateway.calls[0].insideTransaction, false);
+  });
+
+  test('records a successful refund transaction', async () => {
+    const id = await createInvoicedBooking();
+    const gateway = createRefundGateway();
+
+    await cancelWithRefund(id, '50', gateway);
+
+    const refunds = await readRefunds(id);
+
+    assert.equal(refunds.length, 1);
+    assert.equal(refunds[0].status, 'SUCCEEDED');
+  });
+
+  test('attributes the refund to the authenticated administrator', async () => {
+    const id = await createInvoicedBooking();
+    const gateway = createRefundGateway();
+
+    await cancelWithRefund(id, '50', gateway);
+
+    const [refund] = await readRefunds(id);
+
+    assert.equal(refund.processed_by, admin.id);
+  });
+
+  test('records the trimmed refund reason', async () => {
+    const id = await createInvoicedBooking();
+    const gateway = createRefundGateway();
+
+    await cancelWithRefund(id, '50', gateway);
+
+    const [refund] = await readRefunds(id);
+
+    assert.equal(refund.reason, 'Workshop equipment failure');
+  });
+
+  test('creates exactly one credit note', async () => {
+    const id = await createInvoicedBooking();
+    const gateway = createRefundGateway();
+
+    await cancelWithRefund(id, '50', gateway);
+
+    const notes = await readCreditNotes(id);
+
+    assert.equal(notes.length, 1);
+    assert.equal(notes[0].document_type, 'CREDIT_NOTE');
+  });
+
+  test('credit note matches the refunded amount', async () => {
+    const id = await createInvoicedBooking();
+    const gateway = createRefundGateway();
+
+    await cancelWithRefund(id, '50', gateway);
+
+    const [note] = await readCreditNotes(id);
+    const [refund] = await readRefunds(id);
+
+    assert.equal(Number(note.amount_pence), 300);
+
+    assert.equal(Number(note.amount_pence), Number(refund.amount_pence));
+  });
+
+  test('preserves the original deposit transaction', async () => {
+    const id = await createInvoicedBooking();
+    const gateway = createRefundGateway();
+
+    await cancelWithRefund(id, '50', gateway);
+
+    const payments = await readPayments(id);
+
+    const deposit = payments.find((payment) => payment.type === 'DEPOSIT');
+
+    assert.ok(deposit);
+    assert.equal(deposit.status, 'SUCCEEDED');
+    assert.equal(Number(deposit.amount_pence), 600);
+  });
+
+  test('retains the unrefunded portion of the deposit', async () => {
+    const id = await createInvoicedBooking();
+    const gateway = createRefundGateway();
+
+    await cancelWithRefund(id, '50', gateway);
+
+    const booking = await readBooking(id);
+    const [refund] = await readRefunds(id);
+
+    const retained = Number(booking.deposit_pence) - Number(refund.amount_pence);
+
+    assert.equal(retained, 300);
+  });
+
+  test('records one cancellation audit event', async () => {
+    const id = await createInvoicedBooking();
+    const gateway = createRefundGateway();
+
+    await cancelWithRefund(id, '50', gateway);
+
+    const audit = await readCancellationAudit(id);
+
+    assert.equal(audit.length, 1);
+    assert.equal(audit[0].actor_user_id, admin.id);
+    assert.equal(audit[0].to_state, 'CANCELLED_ADMIN');
+  });
+
+  for (const [percentage, expectedPence] of [
+    [1, 6],
+    [10, 60],
+    [25, 150],
+    [33, 198],
+    [75, 450],
+    [90, 540],
+    [99, 594],
+  ]) {
+    test('calculates a ' + percentage + ' percent refund correctly', async () => {
+      const id = await createInvoicedBooking();
+      const gateway = createRefundGateway();
+
+      await cancelWithRefund(id, String(percentage), gateway);
+
+      const refunds = await readRefunds(id);
+      const notes = await readCreditNotes(id);
+
+      assert.equal(refunds.length, 1);
+      assert.equal(notes.length, 1);
+
+      assert.equal(Number(refunds[0].amount_pence), expectedPence);
+
+      assert.equal(Number(notes[0].amount_pence), expectedPence);
+
+      assert.equal(gateway.calls.length, 1);
+
+      assert.equal(gateway.calls[0].amountPence, expectedPence);
+    });
+  }
+});
