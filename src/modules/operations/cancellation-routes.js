@@ -10,6 +10,10 @@ import { Router } from 'express';
 import { requireRole } from '../../shared/auth.js';
 import { requirePortal } from '../../shared/portal.js';
 
+import { ValidationError } from '../../shared/errors.js';
+import { setFlash } from '../../shared/flash.js';
+
+import { cancelBookingAsAdmin } from './cancellation-action.js';
 import { getCancellationBooking } from './cancellation-service.js';
 
 const cancellationPath = '/admin/bookings/:bookingId/cancel';
@@ -75,10 +79,10 @@ function renderCancellationPage(res, booking, { values = {}, errors = {}, status
 /**
  * Create the administrator cancellation router.
  *
- * @param {{db?: object}} [options]
+ * @param {{db?: object, paymentDeps?: object}} [options]
  * @returns {import('express').Router}
  */
-export function createCancellationRouter({ db } = {}) {
+export function createCancellationRouter({ db, paymentDeps } = {}) {
   const router = Router();
 
   router.get(
@@ -90,6 +94,42 @@ export function createCancellationRouter({ db } = {}) {
       const booking = await getCancellationBooking(req.params.bookingId, req.user, { db });
 
       return renderCancellationPage(res, booking);
+    },
+  );
+
+  router.post(
+    cancellationPath,
+    requirePortal('STAFF'),
+    requireRole('GARAGE_ADMIN'),
+    preventCancellationCaching,
+    async (req, res) => {
+      const booking = await getCancellationBooking(req.params.bookingId, req.user, { db });
+
+      const input = {
+        reason: req.body?.reason,
+        refundPercent: req.body?.refundPercent,
+      };
+
+      try {
+        await cancelBookingAsAdmin(booking.id, input, req.user, { paymentDeps });
+      } catch (error) {
+        if (!(error instanceof ValidationError)) {
+          throw error;
+        }
+
+        return renderCancellationPage(res, booking, {
+          status: 400,
+          errors: error.fields,
+          values: {
+            reason: typeof input.reason === 'string' ? input.reason : '',
+            refundPercent: typeof input.refundPercent === 'string' ? input.refundPercent : '',
+          },
+        });
+      }
+
+      setFlash(req, 'success', 'The booking has been cancelled successfully.');
+
+      return res.redirect(303, '/schedule?day=' + encodeURIComponent(booking.day));
     },
   );
 
