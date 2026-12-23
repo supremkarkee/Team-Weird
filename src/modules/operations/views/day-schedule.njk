@@ -40,6 +40,16 @@
                       <p>{{ cell.booking.technician }}</p>
                       <p>{{ cell.booking.startLabel }}–{{ cell.booking.endLabel }}</p>
                       <p class="schedule-status">{{ cell.booking.statusLabel }}</p>
+                      {# T-59.3 / US-BK-13: administrator cancellation #}
+                      {% if cell.booking.status == 'CONFIRMED' or cell.booking.status == 'REASSIGNMENT_REQUIRED' %}
+                        <a
+                          class="schedule-cancellation-link"
+                          href="/admin/bookings/{{ cell.booking.id | urlencode }}/cancel"
+                          aria-label="Cancel {{ cell.booking.service }} in Bay {{ row.bayNumber }} at {{ cell.booking.startLabel }}"
+                        >
+                          Cancel booking
+                        </a>
+                      {% endif %}
                     </article>
                   {% else %}<span class="schedule-empty" aria-hidden="true">—</span>{% endif %}
                 </td>
