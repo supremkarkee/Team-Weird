@@ -638,3 +638,28 @@ body {
     transition: none;
   }
 }
+
+/* T-59.3 schedule cancellation feedback */
+
+.day-schedule .schedule-flash {
+  max-width: 52rem;
+  margin: 1rem 0 1.5rem;
+  padding: 1rem 1.25rem;
+  border-left: 5px solid #285365;
+  border-radius: 0.25rem;
+  background: #edf5f8;
+  color: #173b49;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.day-schedule .schedule-flash-success {
+  background: #e5f5ec;
+  border-left-color: #087443;
+  color: #125333;
+}
+
+.day-schedule .schedule-flash .flash-message {
+  margin: 0;
+}

@@ -3,11 +3,19 @@
 {% from "partials/form.njk" import textField %}
 {% from "partials/table.njk" import dataTable %}
 {% from "partials/errors.njk" import errorSummary %}
+{% from "partials/flash.njk" import flashMessage %}
 
 {% block title %}Day schedule{% endblock %}
 {% block content %}
 <div class="day-schedule">
   <h1>Day schedule</h1>
+
+  {# T-59.3: display one-time administrator feedback. #}
+  {% for message in flashMessages %}
+    <div class="schedule-flash{% if message.type == 'success' %} schedule-flash-success{% endif %}">
+      {{ flashMessage(message.message) }}
+    </div>
+  {% endfor %}
   {{ errorSummary(errors) }}
   <form method="get" action="/schedule" class="schedule-selector">
     {{ textField('day', 'Date', values, errors, 'date') }}
