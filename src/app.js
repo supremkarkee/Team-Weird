@@ -27,7 +27,11 @@ import { createConfirmEmailRouter, createProfileRouter } from './modules/account
 // T-50.3: from delete-routes.js, not index.js, so bookings (which imports the accounts
 // index for billing) does not also load identity, vehicles and payments.
 import { accountDeletedPage, createDeleteAccountRouter } from './modules/accounts/delete-routes.js';
-import { createDashboardRouter, createDayScheduleRouter } from './modules/operations/index.js';
+import {
+  createDashboardRouter,
+  createDayScheduleRouter,
+  createCancellationRouter,
+} from './modules/operations/index.js';
 import { router as garageRouter, listActiveServices, getSettings } from './modules/garage/index.js';
 import {
   createPasswordResetRouter,
@@ -303,6 +307,9 @@ export function createApp({
     requireRole('GARAGE_ADMIN'),
     createDayScheduleRouter({ db }),
   );
+
+  // T-59.3 / US-BK-13: W-33 administrator booking cancellation.
+  app.use(createCancellationRouter({ db, paymentDeps }));
 
   // 9. Not found, then errors (always last)
   app.use(notFound);
