@@ -806,3 +806,149 @@ test('T-58.3: schedule navigation leaves booking data unchanged', async () => {
   assert.equal(destination.status, 200);
   assert.deepEqual(await bookingSnapshot(id), before);
 });
+
+// T-58.3 / W-32: Booking summary and usability regression tests.
+
+test('T-58.3: booking summary displays the assigned technician', async () => {
+  const id = await addBooking();
+  const page = await openPage(id);
+
+  assert.equal(page.status, 200);
+  assert.match(page.text, /<dt>Current technician<\/dt>\s*<dd>Synthetic Technician 1<\/dd>/);
+});
+
+test('T-58.3: booking summary displays the correct second technician', async () => {
+  const id = await addBooking({ bay: 2 });
+  const page = await openPage(id);
+
+  assert.equal(page.status, 200);
+  assert.match(page.text, /<dt>Current technician<\/dt>\s*<dd>Synthetic Technician 2<\/dd>/);
+});
+
+test('T-58.3: booking summary displays UK calendar dates', async () => {
+  const id = await addBooking();
+  const page = await openPage(id);
+
+  assert.equal(page.status, 200);
+  assert.match(page.text, /5 January 2099/);
+});
+
+test('T-58.3: booking date retains machine-readable ISO format', async () => {
+  const id = await addBooking();
+  const page = await openPage(id);
+
+  assert.equal(page.status, 200);
+  assert.match(page.text, /datetime="2099-01-05"/);
+});
+
+for (const hours of [1, 2, 3]) {
+  test(`T-58.3: displays ${hours * 60} minute service duration`, async () => {
+    const id = await addBooking({ hours });
+    const page = await openPage(id);
+
+    assert.equal(page.status, 200);
+
+    assert.match(
+      page.text,
+      new RegExp('<dt>Service duration</dt>\\s*<dd>' + hours * 60 + ' minutes</dd>'),
+    );
+  });
+}
+
+test('T-58.3: schedule navigation preserves the booking date', async () => {
+  const id = await addBooking();
+  const page = await openPage(id);
+
+  assert.equal(page.status, 200);
+  assert.ok(page.text.includes(`href="/schedule?day=${day}"`));
+});
+
+test('T-58.3: booking summary displays the allocated service bay', async () => {
+  const id = await addBooking({ bay: 3 });
+  const page = await openPage(id);
+
+  assert.equal(page.status, 200);
+  assert.match(page.text, /<dd>Bay 3<\/dd>/);
+});
+
+test('T-58.3: assigned technician names are HTML escaped in the summary', async () => {
+  const id = await addBooking();
+
+  await pool.query('UPDATE staff_profile SET full_name = $1 WHERE user_id = $2', [
+    'Technician <em>Example</em>',
+    technicians[0].id,
+  ]);
+
+  const page = await openPage(id);
+
+  assert.equal(page.status, 200);
+
+  assert.match(
+    page.text,
+    /<dt>Current technician<\/dt>\s*<dd>Technician &lt;em&gt;Example&lt;\/em&gt;<\/dd>/,
+  );
+
+  assert.doesNotMatch(page.text, /Technician <em>Example<\/em>/);
+});
+
+test('T-58.3: flagged bookings retain technician and duration details', async () => {
+  const id = await addBooking({
+    status: 'REASSIGNMENT_REQUIRED',
+    hours: 2,
+  });
+
+  const page = await openPage(id);
+
+  assert.equal(page.status, 200);
+  assert.match(page.text, /booking-status-flagged/);
+  assert.match(page.text, /120 minutes/);
+  assert.match(page.text, /<dt>Current technician<\/dt>\s*<dd>Synthetic Technician 1<\/dd>/);
+});
+
+test('T-58.3: proposed appointment displays a UK formatted date', async () => {
+  const id = await addBooking();
+  const selectedDay = await alternativeDay();
+
+  const expectedDate = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'UTC',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date(selectedDay + 'T00:00:00Z'));
+
+  const agent = await signedIn();
+
+  const page = await agent
+    .get(reassignmentUrl(id))
+    .query({ day: selectedDay, time: '10:00' })
+    .set('Host', staffHost)
+    .expect(200);
+
+  assert.ok(page.text.includes(expectedDate));
+  assert.ok(page.text.includes(`value="${selectedDay}"`));
+});
+
+test('T-58.3: validation errors retain the original booking summary', async () => {
+  const id = await addBooking({ hours: 2 });
+  const { agent, csrf } = await prepareSubmission(id);
+
+  const page = await submitForm(agent, reassignmentUrl(id), {
+    ...validReassignment(csrf),
+    reason: '',
+  }).expect(400);
+
+  assert.match(page.text, /120 minutes/);
+  assert.match(page.text, /5 January 2099/);
+  assert.match(page.text, /<dt>Current technician<\/dt>\s*<dd>Synthetic Technician 1<\/dd>/);
+});
+
+test('T-58.3: updated summary reflects a successful technician reassignment', async () => {
+  const id = await addBooking();
+  const { agent, csrf } = await prepareSubmission(id);
+
+  await submitForm(agent, reassignmentUrl(id), validReassignment(csrf)).expect(303);
+
+  const page = await agent.get(reassignmentUrl(id)).set('Host', staffHost).expect(200);
+
+  assert.match(page.text, /<dt>Current technician<\/dt>\s*<dd>Synthetic Technician 2<\/dd>/);
+});
