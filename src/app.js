@@ -314,7 +314,7 @@ export function createApp({
     '/jobs',
     requirePortal('STAFF'),
     requireRole('TECHNICIAN'),
-    createTechnicianJobsRouter({ db }),
+    createTechnicianJobsRouter({ db, paymentDeps }),
   );
 
   // 9. Not found, then errors (always last)

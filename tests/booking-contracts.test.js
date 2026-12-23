@@ -19,6 +19,7 @@ test('T-21.1: the public payments interface keeps gateway and token crypto inter
     'purgeTokensForCustomer',
     'readDepositReturn',
     'sendDepositRefund',
+    'startBalance',
     'startDeposit',
     'startDepositRefund',
   ]);

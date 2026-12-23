@@ -81,7 +81,9 @@ export async function blockersForCustomer(customerId, db) {
     `SELECT
        EXISTS (SELECT 1 FROM booking b WHERE b.customer_id = $1 AND ${ACTIVE_SQL}) AS active,
        EXISTS (
-         SELECT 1 FROM booking b WHERE b.customer_id = $1 AND b.balance_status = 'OUTSTANDING'
+         SELECT 1 FROM booking b WHERE b.customer_id = $1
+           AND (b.balance_status = 'OUTSTANDING'
+             OR (b.status = 'COMPLETED' AND b.balance_status = 'DEPOSIT_PAID'))
        ) AS owed`,
     [customerId],
   );

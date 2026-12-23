@@ -9,6 +9,20 @@
 const service = () => import('./service.js');
 
 /**
+ * T-57.3, F/C-4 (BR-17/18/38): create the balance row inside the caller's completion
+ * transaction. Only a newly created row returns send({ deps }), to invoke after commit.
+ * send is memoised: it never repeats a gateway attempt. Its result is UNKNOWN (leave
+ * PENDING for F/C-8), or SUCCEEDED/FAILED with record(db), to run in the caller's next
+ * transaction alongside the booking's balance change. Tokens never leave payments.
+ * @param {{bookingId: string, amountPence: number, actor?: object, requestId?: string}} input Trusted values.
+ * @param {{db: object}} options Caller's active withTransaction client.
+ * @returns {Promise<{transactionId: string, status: string, send: Function|null}>}
+ */
+export async function startBalance(input, options) {
+  return (await import('./balance-service.js')).startBalance(input, options);
+}
+
+/**
  * F/C-1 step 1 (BR-17, BR-18): the PENDING DEPOSIT row, inside the caller's checkout
  * transaction. Calling it again for the same booking returns the same row.
  * @param {{ bookingId: string, amountPence: number, actor?: object, requestId?: string }} input
