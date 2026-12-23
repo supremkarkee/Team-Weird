@@ -67,6 +67,16 @@ export function createApp({
   // 1. Security headers on every response (NFR-SEC-10)
   app.use(helmet());
 
+  // Pay on W-13 posts to us and is then redirected to the gateway's card page (F/C-1).
+  // Browsers check form-action on that redirect too, so the checkout pages, and only they,
+  // also allow the gateway's origin. Every other directive keeps helmet's default.
+  app.use(
+    '/book/hold',
+    helmet.contentSecurityPolicy({
+      directives: { formAction: ["'self'", config.gatewayPublicUrl.origin] },
+    }),
+  );
+
   // 2. Templates with automatic escaping (NFR-SEC-03)
   // Shared layouts and partials live in src/views; each module's screens live in
   // src/modules/<name>/views and are rendered as '<name>/views/<file>.njk'.
