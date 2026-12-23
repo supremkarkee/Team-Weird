@@ -115,12 +115,18 @@ checkout account, then vehicle, then day (earliest first), then bay (lowest firs
 T-53 adds the customer's own cancellation (US-BK-04, US-BK-05, W-17) in `self-cancel.js`:
 `getCancellation` and `cancelOwnBooking`, internal, with routes `GET` and
 `POST /bookings/:id/cancel` in `my-bookings-routes.js`, the customer router mounted at
-`/bookings` (T-54 and T-55 add W-15 and W-16 to it). One transaction takes the booking's row
+`/bookings` (T-55 adds W-16 to it). One transaction takes the booking's row
 lock, checks the status and the CFG-12 window by the database clock (BR-23), sets
 CUSTOMER_CANCELLED (TR-08, TR-09) and starts the full deposit refund; the refund is sent
 after the commit (BR-18), so its failure never undoes the cancellation (BR-28). There is no
 day lock, because cancelling only frees a slot. After the window W-17 shows the garage's
 contact details (BR-25). `route-helpers.js` holds what the two customer routers share.
+
+T-54 adds My bookings (US-BK-07, W-15): `GET /bookings`, `my-bookings.js`. The customer comes
+from the session only; the filters (`myBookingsSchema`: status, dates, and a plain-text search
+of registration and service) are parameters. EXPIRED checkouts are listed only when that status
+is chosen. `STATUS_LABELS` holds the customer's wording for each status; T-55 reuses it and
+replaces `linkFor` with links to W-16.
 
 ## Rules and testing
 

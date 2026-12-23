@@ -242,7 +242,11 @@ describe('T-39 / US-BK-02: start checkout', () => {
     const { weekdays } = await windowDates();
     const me = await signedIn();
     const res = await startCheckout(me, weekdays[0], '09:00').expect(303);
-    const html = (await me.get(res.headers.location).expect(200)).text;
+    const page = (await me.get(res.headers.location).expect(200)).text;
+    // The CSRF token and the hold's ID are random hex, so either can contain a bay's digits.
+    const html = page
+      .replaceAll(csrfFrom(page), '')
+      .replaceAll(res.headers.location.split('/').pop(), '');
     for (const secret of [
       String(BAY_A),
       String(BAY_B),
