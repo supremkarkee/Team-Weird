@@ -1,0 +1,26 @@
+{# W-19 Confirm new email (from the emailed link) #}
+{% extends "layouts/public.njk" %}
+
+{% block title %}Confirm your new email{% endblock %}
+
+{% block content %}
+{% if state == 'confirm' %}
+  <h1>Confirm your new email</h1>
+  <form method="post" action="/confirm-email">
+    <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    <button type="submit" data-disable-on-submit>Confirm my new email</button>
+  </form>
+
+{% elif state == 'done' %}
+  <h1>Your email has been changed</h1>
+  <p>Your email has been changed. Sign in with your new address.</p>
+  <p><a href="/login">Sign in</a></p>
+
+{% else %}
+  {# Used, expired or unknown link, or the address is no longer free (EC-45) #}
+  <h1>This link no longer works</h1>
+  <p>It may have expired, been used already, or been replaced by a newer request. You can
+  start again from your profile.</p>
+{% endif %}
+{% endblock %}
