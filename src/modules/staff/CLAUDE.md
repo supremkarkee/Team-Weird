@@ -41,8 +41,15 @@ Implemented on T-51.3 (staff accounts, US-STF-01 to US-STF-04, W-39, W-40, AD-07
   `PASSWORD_RESET_SENT`). Disable and role change end every session of the target and write
   SESSION_REVOKED; a reset writes PASSWORD_RESET_SENT. Both security events name the tech admin.
 - A new staff account has no password: the activation email (T-34) lets them set it.
-- Not done here: BR-34 reassignment when a technician is disabled or moved to another role.
-  That is T-52.3 (#90), through `bookings.flagForReassignment`.
+- BR-34 (T-52.3, #90, EC-47): after disabling a technician, or moving one to another role,
+  has committed, `accounts-service.js` calls `bookings.flagForReassignment(technicianId,
+undefined, actor, { requestId })` (T-94). Every future CONFIRMED booking of theirs is moved
+  to a free technician at the same bay and time (BR-33) or flagged REASSIGNMENT_REQUIRED for
+  the garage admin, who sees it on the W-28 dashboard. W-39 tells the tech admin how many
+  were moved and flagged. If it fails part-way, the account change stands, some bookings may
+  already be handled, only safe metadata is logged (`staff.reassignment_unverified`), and
+  W-39 warns the tech admin to ask the garage admin to check. Re-enabling, or moving someone
+  into the technician role, gives no bookings back.
 
 ## Rules and testing
 

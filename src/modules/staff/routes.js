@@ -38,6 +38,31 @@ const requestOf = (req) => ({
   requestId: req.id,
 });
 
+/**
+ * T-52.3, BR-34: what W-39 says after a technician is disabled or moved to another role.
+ * @param {string} done the first sentence, e.g. 'Account disabled.'
+ * @param {{ bookings?: object }} result from disableStaff or changeStaffRole
+ */
+function afterTechnicianChange(done, result) {
+  const handled = result?.bookings;
+  if (!handled) return undefined; // not a technician: the usual message
+  if (handled.unverified) {
+    return {
+      warning:
+        `${done} Their future bookings could not all be checked. ` +
+        'Ask the garage admin to look for bookings that need reassigning on their dashboard.',
+    };
+  }
+  if (handled.moved + handled.flagged === 0) {
+    return { success: `${done} They had no future bookings.` };
+  }
+  return {
+    success:
+      `${done} Future bookings moved to another technician: ${handled.moved}. ` +
+      `Flagged for the garage admin to reassign: ${handled.flagged}.`,
+  };
+}
+
 /** The account ID from the URL, or a 404 before any SQL. */
 function targetId(req) {
   const parsed = accountIdSchema.safeParse(req.params.id);
@@ -51,9 +76,12 @@ function targetId(req) {
  */
 async function change(req, res, run, success) {
   try {
-    // run() may return a warning to show instead of the success message
-    const warning = await run();
-    setFlash(req, warning ? 'warning' : 'success', warning ?? success);
+    // run() may return a warning to show instead of the success message, or
+    // { success } or { warning } with a message of its own (T-52.3 booking counts)
+    const result = await run();
+    if (typeof result === 'string') setFlash(req, 'warning', result);
+    else if (result?.warning) setFlash(req, 'warning', result.warning);
+    else setFlash(req, 'success', result?.success ?? success);
   } catch (error) {
     if (error instanceof ConflictError && REFUSAL_MESSAGES[error.message]) {
       setFlash(req, 'warning', REFUSAL_MESSAGES[error.message]);
@@ -136,7 +164,11 @@ export function createStaffAccountsRouter({ sendMail = defaultSendMail } = {}) {
     change(
       req,
       res,
-      () => service.disableStaff(targetId(req), req.user, { request: requestOf(req) }),
+      async () =>
+        afterTechnicianChange(
+          'Account disabled. They have been signed out everywhere.',
+          await service.disableStaff(targetId(req), req.user, { request: requestOf(req) }),
+        ),
       'Account disabled. They have been signed out everywhere.',
     ),
   );
@@ -157,9 +189,12 @@ export function createStaffAccountsRouter({ sendMail = defaultSendMail } = {}) {
       res,
       async () => {
         const { role } = validate(changeRoleSchema, req.body);
-        await service.changeStaffRole(targetId(req), role, req.user, {
-          request: requestOf(req),
-        });
+        return afterTechnicianChange(
+          'Role changed. They have been signed out.',
+          await service.changeStaffRole(targetId(req), role, req.user, {
+            request: requestOf(req),
+          }),
+        );
       },
       'Role changed. They have been signed out, so the new role applies when they next sign in.',
     ),
