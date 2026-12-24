@@ -1,3 +1,4 @@
+import { addHistory } from './helpers/booking-history.js';
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
@@ -523,5 +524,243 @@ describe('T-67.4 POST security enforcement', () => {
       refundPercent: '101',
       reason: '',
     }).expect(409);
+  });
+});
+
+/**
+ * T-67.4 financial record preservation.
+ *
+ * Existing deposit history must remain unchanged when goodwill
+ * processing is unavailable or a submission is rejected.
+ */
+describe('T-67.4 financial record preservation', () => {
+  async function preparePaidBooking(status = 'COMPLETED') {
+    const context = await prepareGoodwill(status);
+
+    await addHistory(context.id);
+
+    return context;
+  }
+
+  async function readPayments(id) {
+    const result = await pool.query(
+      `SELECT *
+       FROM payment_transaction
+       WHERE booking_id = $1
+       ORDER BY id`,
+      [id],
+    );
+
+    return result.rows;
+  }
+
+  async function readFinancialBooking(id) {
+    const result = await pool.query(
+      `SELECT
+         status,
+         balance_status,
+         deposit_pence,
+         balance_pence,
+         price_pence_snapshot
+       FROM booking
+       WHERE id = $1`,
+      [id],
+    );
+
+    assert.equal(result.rowCount, 1);
+
+    return result.rows[0];
+  }
+
+  async function submitUnavailable(context, extra = {}) {
+    return context
+      .submit({
+        refundPercent: '50',
+        reason: validReason,
+        ...extra,
+      })
+      .expect(503);
+  }
+
+  for (const status of ['COMPLETED', 'NO_SHOW', 'UNRESOLVED']) {
+    test(`preserves existing payments for ${status}`, async () => {
+      const context = await preparePaidBooking(status);
+
+      const before = await readPayments(context.id);
+
+      assert.equal(before.length, 1);
+      assert.equal(before[0].type, 'DEPOSIT');
+      assert.equal(before[0].status, 'SUCCEEDED');
+      assert.equal(before[0].amount_pence, 600);
+
+      await submitUnavailable(context);
+
+      assert.deepEqual(await readPayments(context.id), before);
+    });
+
+    test(`preserves booking financial state for ${status}`, async () => {
+      const context = await preparePaidBooking(status);
+
+      const before = await readFinancialBooking(context.id);
+
+      assert.equal(before.status, status);
+      assert.equal(before.deposit_pence, 600);
+      assert.equal(before.balance_pence, 5400);
+      assert.equal(before.price_pence_snapshot, 6000);
+
+      await submitUnavailable(context);
+
+      assert.deepEqual(await readFinancialBooking(context.id), before);
+    });
+  }
+
+  test('invalid percentage creates no payment transaction', async () => {
+    const context = await preparePaidBooking();
+
+    const before = await readPayments(context.id);
+
+    await context
+      .submit({
+        refundPercent: '101',
+        reason: validReason,
+      })
+      .expect(400);
+
+    assert.deepEqual(await readPayments(context.id), before);
+  });
+
+  test('missing administrator reason preserves payment history', async () => {
+    const context = await preparePaidBooking();
+
+    const before = await readPayments(context.id);
+
+    await context
+      .submit({
+        refundPercent: '50',
+        reason: '',
+      })
+      .expect(400);
+
+    assert.deepEqual(await readPayments(context.id), before);
+  });
+
+  test('CSRF rejection preserves successful deposit history', async () => {
+    const context = await preparePaidBooking();
+
+    const before = await readPayments(context.id);
+
+    await context
+      .submit({
+        _csrf: 'invalid-test-token',
+        refundPercent: '50',
+        reason: validReason,
+      })
+      .expect(403);
+
+    assert.deepEqual(await readPayments(context.id), before);
+  });
+
+  test('repeated unavailable submissions create no duplicate transactions', async () => {
+    const context = await preparePaidBooking();
+
+    const before = await readPayments(context.id);
+
+    await submitUnavailable(context);
+    await submitUnavailable(context);
+    await submitUnavailable(context);
+
+    const after = await readPayments(context.id);
+
+    assert.equal(after.length, 1);
+    assert.deepEqual(after, before);
+  });
+
+  test('submitted financial overrides leave stored amounts unchanged', async () => {
+    const context = await preparePaidBooking();
+
+    const bookingBefore = await readFinancialBooking(context.id);
+    const paymentsBefore = await readPayments(context.id);
+
+    await submitUnavailable(context, {
+      refundAmountPence: '999999',
+      refundablePence: '999999',
+      collectedPence: '999999',
+      depositPence: '999999',
+      balancePence: '0',
+      refundedPence: '0',
+    });
+
+    assert.deepEqual(await readFinancialBooking(context.id), bookingBefore);
+
+    assert.deepEqual(await readPayments(context.id), paymentsBefore);
+  });
+
+  test('submitted gateway references cannot alter original payment records', async () => {
+    const context = await preparePaidBooking();
+
+    const before = await readPayments(context.id);
+
+    assert.equal(before[0].gateway_tx_ref, 'private-gateway');
+
+    await submitUnavailable(context, {
+      gatewayReference: 'replacement-test-reference',
+      paymentToken: 'replacement-test-token',
+      refundDestination: 'replacement-test-destination',
+      idempotencyKey: 'replacement-test-key',
+    });
+
+    const after = await readPayments(context.id);
+
+    assert.deepEqual(after, before);
+  });
+
+  test('unavailable response excludes stored gateway information', async () => {
+    const context = await preparePaidBooking();
+
+    const response = await submitUnavailable(context);
+
+    assert.ok(!response.text.includes('private-gateway'));
+    assert.ok(!response.text.includes('private-token'));
+
+    const payments = await readPayments(context.id);
+
+    assert.ok(!response.text.includes(payments[0].idempotency_key));
+  });
+
+  test('unavailable full refund leaves the original deposit intact', async () => {
+    const context = await preparePaidBooking();
+
+    const before = await readPayments(context.id);
+
+    await submitUnavailable(context, {
+      refundPercent: '100',
+    });
+
+    const after = await readPayments(context.id);
+
+    assert.deepEqual(after, before);
+    assert.equal(after[0].amount_pence, 600);
+    assert.equal(after[0].status, 'SUCCEEDED');
+  });
+
+  test('refund attempt does not modify an unrelated booking', async () => {
+    const context = await preparePaidBooking();
+
+    const otherId = await booking({
+      status: 'COMPLETED',
+      bay: 2,
+      hour: 11,
+      service: 'Unrelated appointment',
+    });
+
+    const before = await readFinancialBooking(otherId);
+
+    await submitUnavailable(context, {
+      bookingId: otherId,
+    });
+
+    assert.deepEqual(await readFinancialBooking(otherId), before);
+
+    assert.equal((await readPayments(otherId)).length, 0);
   });
 });
