@@ -36,13 +36,13 @@ test('T-22.1: every published function imports without app configuration or depe
     import {
       find, get, reassign, reschedule, cancelAsAdmin, markNoShow,
       flagForReassignment, hasActiveBookingForVehicle,
-      hasActiveBookingsAffecting, customerBlockers,
+      hasActiveBookingsAffecting, customerBlockers, runScheduledSweep,
     } from ${JSON.stringify(bookingUrl)};
     import { purgeTokensForCustomer } from ${JSON.stringify(paymentUrl)};
     for (const fn of [
       find, get, reassign, reschedule, cancelAsAdmin, markNoShow,
       flagForReassignment, hasActiveBookingForVehicle,
-      hasActiveBookingsAffecting, customerBlockers, purgeTokensForCustomer,
+      hasActiveBookingsAffecting, customerBlockers, runScheduledSweep, purgeTokensForCustomer,
     ]) {
       if (typeof fn !== 'function') throw new Error('Missing public function');
     }
