@@ -45,6 +45,10 @@ exposing IDs or widening the staff interface. This limitation is documented for 
 
 ## Rules and testing
 
+W-30 (#99): staff GARAGE_ADMIN only at GET /admin/bookings. Validate the query and use
+bookings.find with the trusted actor. Never interpolate filters into SQL or expose raw rows.
+See [T-61.3](../../../docs/development/T-61.3-booking-search.md).
+
 Every search input is validated and parameterised. Staff role and record ownership are checked
 server-side, customer data is limited to the operational need, and portal/CSRF/error controls
 come from shared middleware. Admin cancellation requires a reason and permitted refund range;
