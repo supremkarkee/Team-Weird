@@ -1140,3 +1140,154 @@ describe('T-68.4 concurrent administrator HTTP settlement', () => {
     assert.equal(paymentsBefore[0].processed_by, actors[0].id);
   });
 });
+
+describe('T-68.4 W-31 settlement navigation', () => {
+  test('shows manual settlement for an outstanding balance', async () => {
+    const id = await outstandingBooking();
+    const client = await agent();
+
+    const detail = await client.get(`${path}/${id}`).set('Host', host).expect(200);
+
+    assert.match(detail.text, /Record manual settlement/);
+
+    assert.ok(detail.text.includes(`href="${settlementUrl(id)}"`));
+  });
+
+  test('provides exactly one settlement link for the booking', async () => {
+    const id = await outstandingBooking();
+    const client = await agent();
+
+    const detail = await client.get(`${path}/${id}`).set('Host', host).expect(200);
+
+    const links = detail.text.match(/href="[^"]*\/manual-settlement"/g);
+
+    assert.equal(links?.length, 1);
+    assert.equal(links[0], `href="${settlementUrl(id)}"`);
+  });
+
+  test('opens the settlement page using the rendered booking link', async () => {
+    const id = await outstandingBooking();
+    const client = await agent();
+
+    const detail = await client.get(`${path}/${id}`).set('Host', host).expect(200);
+
+    const link = detail.text.match(/href="([^"]+\/manual-settlement)"/);
+
+    assert.ok(link);
+    assert.equal(link[1], settlementUrl(id));
+
+    const settlement = await client.get(link[1]).set('Host', host).expect(200);
+
+    assert.match(settlement.text, /Record manual settlement/i);
+    assert.match(settlement.text, /\u00a354\.00/);
+
+    const form = extractSettlementForm(settlement.text);
+
+    assert.ok(extractToken(form));
+  });
+
+  test('hides settlement navigation for deposit-paid bookings', async () => {
+    const id = await booking({
+      status: 'CONFIRMED',
+    });
+
+    const client = await agent();
+
+    const detail = await client.get(`${path}/${id}`).set('Host', host).expect(200);
+
+    assert.doesNotMatch(detail.text, /Record manual settlement/);
+    assert.doesNotMatch(detail.text, /\/manual-settlement/);
+  });
+
+  test('does not allow a URL parameter to expose settlement navigation', async () => {
+    const id = await booking({
+      status: 'CONFIRMED',
+    });
+
+    const client = await agent();
+
+    const detail = await client
+      .get(`${path}/${id}`)
+      .query({
+        balanceStatus: 'OUTSTANDING',
+        showSettlement: 'true',
+        outstandingPence: '5400',
+      })
+      .set('Host', host)
+      .expect(200);
+
+    assert.doesNotMatch(detail.text, /Record manual settlement/);
+    assert.doesNotMatch(detail.text, /\/manual-settlement/);
+  });
+
+  test('removes settlement navigation immediately after successful payment', async () => {
+    const { id, client, submit } = await prepareSettlement();
+
+    const before = await client.get(`${path}/${id}`).set('Host', host).expect(200);
+
+    assert.match(before.text, /Record manual settlement/);
+
+    const result = await submit({
+      externalReference: 'NAVIGATION-107',
+    }).expect(303);
+
+    const after = await client.get(result.headers.location).set('Host', host).expect(200);
+
+    assert.doesNotMatch(after.text, /Record manual settlement/);
+    assert.doesNotMatch(after.text, /\/manual-settlement/);
+
+    assert.equal((await readBooking(id)).balance_status, 'SETTLED');
+  });
+
+  test('preserves settlement navigation after an invalid submission', async () => {
+    const { id, client, submit } = await prepareSettlement();
+
+    await submit({
+      externalReference: '',
+    }).expect(400);
+
+    const detail = await client.get(`${path}/${id}`).set('Host', host).expect(200);
+
+    assert.match(detail.text, /Record manual settlement/);
+
+    assert.equal((await readBooking(id)).balance_status, 'OUTSTANDING');
+
+    assert.equal((await readSettlements(id)).length, 0);
+  });
+
+  test('retains invoice and audit history alongside settlement navigation', async () => {
+    const id = await outstandingBooking();
+    const client = await agent();
+
+    const detail = await client.get(`${path}/${id}`).set('Host', host).expect(200);
+
+    assert.match(detail.text, /Record manual settlement/);
+    assert.match(detail.text, /Invoices and credit notes/);
+    assert.match(detail.text, /INV-000123/);
+    assert.match(detail.text, /Booking history/);
+    assert.match(detail.text, /Booking confirmed/i);
+  });
+
+  test('opening settlement through booking details leaves financial records unchanged', async () => {
+    const id = await outstandingBooking();
+    const client = await agent();
+
+    const originalBooking = await readBooking(id);
+    const originalInvoices = await readInvoices(id);
+    const originalPayments = await readSettlements(id);
+    const originalAudit = await readSettlementAudit(id);
+
+    const detail = await client.get(`${path}/${id}`).set('Host', host).expect(200);
+
+    const link = detail.text.match(/href="([^"]+\/manual-settlement)"/);
+
+    assert.ok(link);
+
+    await client.get(link[1]).set('Host', host).expect(200);
+
+    assert.deepEqual(await readBooking(id), originalBooking);
+    assert.deepEqual(await readInvoices(id), originalInvoices);
+    assert.deepEqual(await readSettlements(id), originalPayments);
+    assert.deepEqual(await readSettlementAudit(id), originalAudit);
+  });
+});
