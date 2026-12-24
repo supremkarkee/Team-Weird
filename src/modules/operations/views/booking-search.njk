@@ -1,0 +1,44 @@
+{# W-30 • US-GAD-01 #}
+{% extends "layouts/staff.njk" %}
+{% from "partials/errors.njk" import errorSummary %}
+{% from "partials/form.njk" import textField %}
+{% block title %}Booking search{% endblock %}
+{% block content %}
+<div class="ops-bookings">
+  <h1>Booking search</h1>
+  {{ errorSummary(errors) }}
+  <form method="get" action="/admin/bookings" class="ops-filters">
+    {% for key, label in { fromDay: 'From', toDay: 'To' } %}
+      <label>{{ label }}<input type="date" id="field-{{ key }}" name="{{ key }}" value="{{ values[key] }}"></label>
+    {% endfor %}
+    <label>Status<select id="field-status" name="status">
+      <option value="">All statuses</option>
+      {% for status in statuses %}<option value="{{ status }}" {% if values.status == status %}selected{% endif %}>{{ status | replace('_', ' ') | lower | capitalize }}</option>{% endfor %}
+    </select></label>
+    <label>Technician<select id="field-technicianId" name="technicianId">
+      <option value="">All technicians</option>
+      {% for tech in technicians %}<option value="{{ tech.id }}" {% if values.technicianId == tech.id %}selected{% endif %}>{{ tech.fullName }}</option>{% endfor %}
+    </select></label>
+    <label>Bay<select id="field-bayNumber" name="bayNumber">
+      <option value="">All bays</option>
+      {% for bay in bays %}<option value="{{ bay.bayNumber }}" {% if values.bayNumber == bay.bayNumber %}selected{% endif %}>{{ bay.bayNumber }}</option>{% endfor %}
+    </select></label>
+    {{ textField('registrationNumber', 'Registration', values, errors) }}
+    <div><button type="submit">Search</button> <a href="/admin/bookings">Clear filters</a></div>
+  </form>
+  {% if not errors %}
+    <h2>Results ({{ rows | length }})</h2>
+    {% if rows | length %}
+      <div class="dashboard-table" role="region" aria-label="Booking results" tabindex="0">
+        <table>
+          <caption>Flagged bookings first · London time</caption>
+          <thead><tr>{% for label in ['Date','Time','Registration','Service','Technician','Bay','Status','Balance'] %}<th scope="col">{{ label }}</th>{% endfor %}</tr></thead>
+          <tbody>{% for row in rows %}
+            <tr><td><a href="/admin/bookings/{{ row.id }}" aria-label="View {{ row.service }} on {{ row.day }} at {{ row.time }}">{{ row.day }}</a></td><td>{{ row.time }}</td><td>{{ row.registration }}</td><td>{{ row.service }}</td><td>{{ row.technician }}</td><td>{{ row.bay }}</td><td>{{ row.status | lower | capitalize }}</td><td>{{ row.balance | lower | capitalize }}</td></tr>
+          {% endfor %}</tbody>
+        </table>
+      </div>
+    {% else %}<p>No bookings match these filters.</p>{% endif %}
+  {% endif %}
+</div>
+{% endblock %}

@@ -45,6 +45,19 @@ exposing IDs or widening the staff interface. This limitation is documented for 
 
 ## Rules and testing
 
+T-60.3 (#98): W-31 posts to /admin/bookings/:bookingId/no-show with CSRF protection.
+Show the control only for CONFIRMED and enable it at start + CFG-15 by the DB clock.
+Only bookings.markNoShow may perform TR-07. See [T-60.3](../../../docs/development/T-60.3-no-show.md).
+
+W-31 (#100) opens from W-30 via GET /admin/bookings/:bookingId. Use bookings.get
+(including the T-95 vehicle projection) and payments.listInvoicesForBooking. Read only
+BOOKING audit events for the authorised ID; never query security logs or expose raw
+audit details. See [T-62.3](../../../docs/development/T-62.3-admin-booking-detail.md).
+
+W-30 (#99): staff GARAGE_ADMIN only at GET /admin/bookings. Validate the query and use
+bookings.find with the trusted actor. Never interpolate filters into SQL or expose raw rows.
+See [T-61.3](../../../docs/development/T-61.3-booking-search.md).
+
 Every search input is validated and parameterised. Staff role and record ownership are checked
 server-side, customer data is limited to the operational need, and portal/CSRF/error controls
 come from shared middleware. Admin cancellation requires a reason and permitted refund range;
