@@ -85,10 +85,24 @@
 
       <dl class="goodwill-financial-grid">
 
+        {% if financials.collectedAmount %}
+          <div>
+            <dt>Originally collected through the gateway</dt>
+            <dd>{{ financials.collectedAmount }}</dd>
+          </div>
+        {% endif %}
+
         <div>
           <dt>Already refunded</dt>
           <dd>{{ financials.refundedAmount }}</dd>
         </div>
+
+        {% if financials.pendingAmount %}
+          <div>
+            <dt>Pending refunds</dt>
+            <dd>{{ financials.pendingAmount }}</dd>
+          </div>
+        {% endif %}
 
         <div>
           <dt>Remaining refundable amount</dt>
@@ -97,6 +111,18 @@
 
       </dl>
 
+    {% endif %}
+
+    {% if financials.available and financials.hasPendingRefund %}
+      <div class="goodwill-notice" role="status">
+        <p><strong>Refund pending</strong></p>
+        <p>
+          An existing refund is awaiting resolution.
+          Do not submit the same refund again.
+          Pending amounts are already excluded from the
+          remaining refundable amount.
+        </p>
+      </div>
     {% endif %}
 
     {% if financials.message %}
@@ -130,6 +156,15 @@
           name="_csrf"
           value="{{ csrfToken }}"
         >
+
+        {# T-64 compares this snapshot with the current account. #}
+        {% if financials.available and financials.expectedRefundablePence is defined and financials.expectedRefundablePence != null %}
+          <input
+            type="hidden"
+            name="expectedRefundablePence"
+            value="{{ financials.expectedRefundablePence }}"
+          >
+        {% endif %}
 
         <div class="goodwill-field">
 

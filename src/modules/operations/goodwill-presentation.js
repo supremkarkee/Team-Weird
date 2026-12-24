@@ -80,6 +80,8 @@ function validPence(value) {
  * prices or accept financial totals from submitted form fields.
  *
  * @param {{
+ *   collectedPence?: number,
+ *   refundPendingPence?: number,
  *   refundedPence: number,
  *   refundablePence: number
  * }|null|undefined} financials Trusted payment summary.
@@ -101,8 +103,17 @@ export function createGoodwillFinancialSummary(financials) {
   return {
     available: true,
     canRefund,
+    collectedAmount: validPence(financials.collectedPence)
+      ? formatPence(financials.collectedPence)
+      : null,
     refundedAmount: formatPence(financials.refundedPence),
+    pendingAmount: validPence(financials.refundPendingPence)
+      ? formatPence(financials.refundPendingPence)
+      : null,
+    hasPendingRefund:
+      validPence(financials.refundPendingPence) && financials.refundPendingPence > 0,
     refundableAmount: formatPence(financials.refundablePence),
+    expectedRefundablePence: financials.refundablePence,
     message: canRefund ? null : 'There are no remaining refundable funds for this booking.',
   };
 }

@@ -401,3 +401,203 @@ describe('T-67.4 output escaping and navigation', () => {
     assert.match(render(), /Audit and credit notes/);
   });
 });
+
+describe('T-67.4 W-38 financial snapshot presentation', () => {
+  function financialModel(overrides = {}) {
+    return {
+      available: true,
+      canRefund: true,
+      collectedAmount: '\u00a360.00',
+      refundedAmount: '\u00a312.00',
+      pendingAmount: '\u00a36.00',
+      refundableAmount: '\u00a342.00',
+      expectedRefundablePence: 4200,
+      hasPendingRefund: true,
+      message: null,
+      ...overrides,
+    };
+  }
+
+  test('displays the original gateway collection amount', () => {
+    const html = render({
+      financials: financialModel(),
+    });
+
+    assert.match(html, /Originally collected through the gateway/);
+    assert.ok(html.includes('\u00a360.00'));
+  });
+
+  test('displays the previous successful refund amount', () => {
+    const html = render({
+      financials: financialModel(),
+    });
+
+    assert.match(html, /Already refunded/);
+    assert.ok(html.includes('\u00a312.00'));
+  });
+
+  test('displays pending refund obligations separately', () => {
+    const html = render({
+      financials: financialModel(),
+    });
+
+    assert.match(html, /Pending refunds/);
+    assert.ok(html.includes('\u00a36.00'));
+  });
+
+  test('displays the authoritative remaining refundable amount', () => {
+    const html = render({
+      financials: financialModel(),
+    });
+
+    assert.ok(html.includes('\u00a342.00'));
+  });
+
+  test('includes the expected refundable balance as a hidden field', () => {
+    const html = render({
+      financials: financialModel(),
+    });
+
+    assert.match(
+      refundForm(html),
+      /<input\s+type="hidden"\s+name="expectedRefundablePence"\s+value="4200"\s*>/,
+    );
+  });
+
+  test('includes exactly one financial comparison field', () => {
+    const form = refundForm(
+      render({
+        financials: financialModel(),
+      }),
+    );
+
+    assert.equal((form.match(/name="expectedRefundablePence"/g) ?? []).length, 1);
+  });
+
+  test('preserves CSRF protection alongside the financial snapshot', () => {
+    const form = refundForm(
+      render({
+        financials: financialModel(),
+      }),
+    );
+
+    assert.match(form, /name="_csrf"/);
+    assert.match(form, /synthetic-csrf-token/);
+    assert.match(form, /name="expectedRefundablePence"/);
+  });
+
+  test('uses integer pence rather than formatted currency in the snapshot', () => {
+    const form = refundForm(
+      render({
+        financials: financialModel(),
+      }),
+    );
+
+    assert.match(form, /name="expectedRefundablePence"\s+value="4200"/);
+
+    assert.doesNotMatch(form, /name="expectedRefundablePence"\s+value="\u00a3/);
+  });
+
+  test('preserves a zero refundable snapshot', () => {
+    const form = refundForm(
+      render({
+        financials: financialModel({
+          expectedRefundablePence: 0,
+          refundableAmount: '\u00a30.00',
+          canRefund: false,
+        }),
+      }),
+    );
+
+    assert.match(form, /name="expectedRefundablePence"\s+value="0"/);
+  });
+
+  test('omits the snapshot when financial information is unavailable', () => {
+    const form = refundForm(
+      render({
+        financials: {
+          available: false,
+          canRefund: false,
+          message: 'Refund information unavailable.',
+        },
+      }),
+    );
+
+    assert.doesNotMatch(form, /name="expectedRefundablePence"/);
+  });
+
+  test('does not manufacture an absent financial snapshot', () => {
+    const financials = financialModel();
+
+    delete financials.expectedRefundablePence;
+
+    const form = refundForm(render({ financials }));
+
+    assert.doesNotMatch(form, /name="expectedRefundablePence"/);
+  });
+
+  test('ignores financial values supplied through retained form fields', () => {
+    const form = refundForm(
+      render({
+        financials: financialModel(),
+        values: {
+          expectedRefundablePence: '999999',
+          refundablePence: '999999',
+          amountPence: '999999',
+        },
+      }),
+    );
+
+    assert.match(form, /name="expectedRefundablePence"\s+value="4200"/);
+
+    assert.doesNotMatch(form, /999999/);
+  });
+
+  test('displays explicit pending refund guidance', () => {
+    const html = render({
+      financials: financialModel(),
+    });
+
+    assert.match(html, /Refund pending/);
+    assert.match(html, /Do not submit the same refund again/);
+  });
+
+  test('suppresses pending guidance when no unfinished refund exists', () => {
+    const html = render({
+      financials: financialModel({
+        hasPendingRefund: false,
+        pendingAmount: '\u00a30.00',
+      }),
+    });
+
+    assert.doesNotMatch(html, /Do not submit the same refund again/);
+  });
+
+  test('provides accessible pending refund status information', () => {
+    const html = render({
+      financials: financialModel(),
+    });
+
+    assert.match(html, /role="status">[\s\S]*?<strong>Refund pending<\/strong>/);
+  });
+
+  test('does not expose payment destination or gateway controls', () => {
+    const form = refundForm(
+      render({
+        financials: financialModel(),
+      }),
+    );
+
+    for (const field of [
+      'paymentToken',
+      'gatewayReference',
+      'refundDestination',
+      'amountPence',
+      'collectedPence',
+      'refundablePence',
+      'refundPendingPence',
+    ]) {
+      assert.equal(form.includes(`name="${field}"`), false);
+    }
+  });
+});
