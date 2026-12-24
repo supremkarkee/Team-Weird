@@ -306,12 +306,12 @@ describe('T-68.4 settlement presentation and navigation', () => {
     assert.deepEqual(response.body.errors, {});
   });
 
-  test('disables unavailable settlement execution', async () => {
+  test('enables settlement execution through the payment contract', async () => {
     const { app, url } = createTestApp();
 
     const response = await request(app).get(url).expect(200);
 
-    assert.equal(response.body.processingAvailable, false);
+    assert.equal(response.body.processingAvailable, true);
   });
 
   test('ignores submitted financial query parameters', async () => {
@@ -323,13 +323,13 @@ describe('T-68.4 settlement presentation and navigation', () => {
         amountPence: '1',
         balancePence: '999999',
         balanceStatus: 'SETTLED',
-        processingAvailable: 'true',
+        processingAvailable: 'false',
       })
       .expect(200);
 
     assert.equal(response.body.settlement.outstandingAmount, '\u00a354.00');
 
-    assert.equal(response.body.processingAvailable, false);
+    assert.equal(response.body.processingAvailable, true);
   });
 });
 
