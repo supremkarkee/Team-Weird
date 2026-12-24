@@ -9,6 +9,7 @@
  */
 
 import { z } from 'zod';
+import { MAX_PENCE } from '../../shared/money.js';
 
 /**
  * Validate the booking identifier supplied through the route.
@@ -68,4 +69,43 @@ export const goodwillRefundPercentSchema = z
 export const goodwillRefundSchema = z.object({
   refundPercent: goodwillRefundPercentSchema,
   reason: goodwillReasonSchema,
+});
+
+/**
+ * T-67.4 / BR-27 / F/C-2.3.
+ *
+ * The expected refundable amount represents the financial
+ * snapshot displayed when the administrator opened W-38.
+ *
+ * It is an untrusted comparison value. The payments module
+ * independently retrieves and verifies the current balance.
+ *
+ * Never use this field to calculate or authorise a refund.
+ */
+const balanceError = 'Refund information is invalid. Reload the booking and try again.';
+
+export const expectedRefundablePenceSchema = z
+  .union(
+    [
+      z
+        .string()
+        .regex(/^(0|[1-9][0-9]{0,9})$/, balanceError)
+        .transform((value) => Number(value)),
+      z.number().int().nonnegative(),
+    ],
+    {
+      error: balanceError,
+    },
+  )
+  .pipe(z.number().int(balanceError).min(0, balanceError).max(MAX_PENCE, balanceError));
+
+/**
+ * Complete administrator refund submission for T-64.
+ *
+ * Only the percentage, mandatory reason and expected financial
+ * snapshot are accepted. Administrator identity, transaction
+ * references and actual financial amounts remain server-owned.
+ */
+export const goodwillSubmissionSchema = goodwillRefundSchema.extend({
+  expectedRefundablePence: expectedRefundablePenceSchema,
 });
