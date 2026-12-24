@@ -13,6 +13,7 @@ import { requireRole } from '../../shared/auth.js';
 import { requirePortal } from '../../shared/portal.js';
 
 import { getGoodwillBooking } from './goodwill-service.js';
+import { getGoodwillFinancials } from './goodwill-financials.js';
 import { goodwillRefundSchema } from './goodwill-validation.js';
 
 import {
@@ -62,12 +63,24 @@ function validationErrors(error) {
  * Render W-38 using the same restricted booking summary for
  * initial access, validation errors and unavailable payments.
  */
-function renderGoodwill(res, booking, { status = 200, values = {}, errors = {} } = {}) {
+function renderGoodwill(
+  res,
+  booking,
+  { status = 200, values = {}, errors = {}, account = null } = {},
+) {
+  const financials = createGoodwillFinancialSummary(account);
+
+  // Financial information is available before submission activation.
+  // Keep execution disabled until the POST workflow is connected.
+  if (financials.available && financials.canRefund) {
+    financials.canRefund = false;
+    financials.message = 'Refund processing is currently unavailable. Please try again later.';
+  }
   const bookingUrl = '/admin/bookings/' + encodeURIComponent(booking.id);
 
   return res.status(status).render('operations/views/goodwill-refund.njk', {
     booking: createGoodwillBookingSummary(booking),
-    financials: createGoodwillFinancialSummary(null),
+    financials,
     bookingUrl,
     goodwillUrl: bookingUrl + '/goodwill-refund',
     values,
@@ -95,7 +108,9 @@ export function createGoodwillRouter({ db } = {}) {
     async (req, res) => {
       const booking = await getGoodwillBooking(req.params.bookingId, req.user, { db });
 
-      return renderGoodwill(res, booking);
+      const account = await getGoodwillFinancials(req.params.bookingId, req.user, { db });
+
+      return renderGoodwill(res, booking, { account });
     },
   );
 

@@ -45,6 +45,7 @@ function createTestApp({
   actor = admin,
   portal = 'STAFF',
   booking = createBooking(),
+  charges = [],
   failure = null,
 } = {}) {
   const app = express();
@@ -56,6 +57,13 @@ function createTestApp({
 
       if (failure) {
         throw failure;
+      }
+
+      if (/FROM payment_transaction t/i.test(sql)) {
+        return {
+          rows: charges,
+          rowCount: charges.length,
+        };
       }
 
       return {
@@ -307,12 +315,13 @@ describe('T-67.4 W-38 presentation and privacy', () => {
     assert.deepEqual(response.body.errors, {});
   });
 
-  test('disables refunds without authoritative financial information', async () => {
+  test('disables refunds when no gateway charges exist', async () => {
     const response = await getPage();
 
-    assert.equal(response.body.financials.available, false);
+    assert.equal(response.body.financials.available, true);
     assert.equal(response.body.financials.canRefund, false);
-    assert.equal(response.body.financials.refundableAmount, null);
+    assert.equal(response.body.financials.refundableAmount, '\u00a30.00');
+    assert.equal(response.body.financials.refundedAmount, '\u00a30.00');
   });
 
   test('ignores financial information supplied through the URL', async () => {
@@ -329,7 +338,7 @@ describe('T-67.4 W-38 presentation and privacy', () => {
       .expect(200);
 
     assert.equal(response.body.financials.canRefund, false);
-    assert.equal(response.body.financials.refundableAmount, null);
+    assert.equal(response.body.financials.refundableAmount, '\u00a30.00');
     assert.deepEqual(response.body.values, {});
   });
 });
@@ -340,9 +349,12 @@ describe('T-67.4 W-38 database access integrity', () => {
 
     await request(app).get(path).expect(200);
 
-    assert.equal(queries.length, 1);
-    assert.deepEqual(queries[0].parameters, [id]);
-    assert.match(queries[0].sql, /\$1/);
+    assert.equal(queries.length, 3);
+    for (const query of queries) {
+      assert.deepEqual(query.parameters, [id]);
+      assert.match(query.sql, /\$1/);
+      assert.equal(query.sql.includes(id), false);
+    }
   });
 
   test('opening W-38 performs a read-only query', async () => {
@@ -350,11 +362,13 @@ describe('T-67.4 W-38 database access integrity', () => {
 
     await request(app).get(path).expect(200);
 
-    assert.equal(queries.length, 1);
+    assert.equal(queries.length, 3);
 
-    assert.match(queries[0].sql, /^\s*SELECT\b/i);
+    for (const query of queries) {
+      assert.match(query.sql, /^\s*SELECT\b/i);
 
-    assert.doesNotMatch(queries[0].sql, /\b(INSERT|UPDATE|DELETE|TRUNCATE)\b/i);
+      assert.doesNotMatch(query.sql, /\b(INSERT|UPDATE|DELETE|TRUNCATE)\b/i);
+    }
   });
 
   test('does not modify the retrieved booking', async () => {
@@ -372,5 +386,169 @@ describe('T-67.4 W-38 database access integrity', () => {
     });
 
     await request(app).get(path).expect(500);
+  });
+});
+
+describe('T-67.4 authoritative W-38 financial retrieval', () => {
+  test('displays a refundable deposit supplied by T-64', async () => {
+    const { app } = createTestApp({
+      charges: [
+        {
+          id: randomUUID(),
+          amount_pence: 600,
+          refunded: 0,
+          unfinished: 0,
+        },
+      ],
+    });
+
+    const response = await request(app).get(path).expect(200);
+
+    assert.equal(response.body.financials.available, true);
+    assert.equal(response.body.financials.refundableAmount, '\u00a36.00');
+    assert.equal(response.body.financials.refundedAmount, '\u00a30.00');
+  });
+
+  test('displays the combined gateway payment balance', async () => {
+    const { app } = createTestApp({
+      charges: [
+        {
+          id: randomUUID(),
+          amount_pence: 5400,
+          refunded: 0,
+          unfinished: 0,
+        },
+        {
+          id: randomUUID(),
+          amount_pence: 600,
+          refunded: 0,
+          unfinished: 0,
+        },
+      ],
+    });
+
+    const response = await request(app).get(path).expect(200);
+
+    assert.equal(response.body.financials.refundableAmount, '\u00a360.00');
+  });
+
+  test('displays successful previous refunds', async () => {
+    const { app } = createTestApp({
+      charges: [
+        {
+          id: randomUUID(),
+          amount_pence: 6000,
+          refunded: 1500,
+          unfinished: 0,
+        },
+      ],
+    });
+
+    const response = await request(app).get(path).expect(200);
+
+    assert.equal(response.body.financials.refundedAmount, '\u00a315.00');
+    assert.equal(response.body.financials.refundableAmount, '\u00a345.00');
+  });
+
+  test('excludes pending refund obligations from available funds', async () => {
+    const { app } = createTestApp({
+      charges: [
+        {
+          id: randomUUID(),
+          amount_pence: 6000,
+          refunded: 1200,
+          unfinished: 600,
+        },
+      ],
+    });
+
+    const response = await request(app).get(path).expect(200);
+
+    assert.equal(response.body.financials.refundedAmount, '\u00a312.00');
+    assert.equal(response.body.financials.refundableAmount, '\u00a342.00');
+  });
+
+  test('disables an exhausted refund account', async () => {
+    const { app } = createTestApp({
+      charges: [
+        {
+          id: randomUUID(),
+          amount_pence: 6000,
+          refunded: 6000,
+          unfinished: 0,
+        },
+      ],
+    });
+
+    const response = await request(app).get(path).expect(200);
+
+    assert.equal(response.body.financials.available, true);
+    assert.equal(response.body.financials.canRefund, false);
+    assert.equal(response.body.financials.refundableAmount, '\u00a30.00');
+  });
+
+  test('ignores forged URL amounts when authoritative funds exist', async () => {
+    const { app } = createTestApp({
+      charges: [
+        {
+          id: randomUUID(),
+          amount_pence: 600,
+          refunded: 0,
+          unfinished: 0,
+        },
+      ],
+    });
+
+    const response = await request(app)
+      .get(path)
+      .query({
+        refundablePence: '999999',
+        expectedRefundablePence: '999999',
+        collectedPence: '999999',
+      })
+      .expect(200);
+
+    assert.equal(response.body.financials.refundableAmount, '\u00a36.00');
+  });
+
+  test('excludes private gateway transaction identifiers', async () => {
+    const transactionId = randomUUID();
+
+    const { app } = createTestApp({
+      charges: [
+        {
+          id: transactionId,
+          amount_pence: 600,
+          refunded: 0,
+          unfinished: 0,
+          gateway_tx_ref: 'PRIVATE-GATEWAY-REFERENCE',
+        },
+      ],
+    });
+
+    const response = await request(app).get(path).expect(200);
+
+    assert.equal(response.text.includes(transactionId), false);
+
+    assert.doesNotMatch(response.text, /PRIVATE-GATEWAY-REFERENCE/);
+  });
+
+  test('disables malformed financial account information', async () => {
+    const { app } = createTestApp({
+      charges: [
+        {
+          id: randomUUID(),
+          amount_pence: -100,
+          refunded: 0,
+          unfinished: 0,
+        },
+      ],
+    });
+
+    const response = await request(app).get(path).expect(200);
+
+    assert.equal(response.body.financials.available, false);
+    assert.equal(response.body.financials.canRefund, false);
+    assert.equal(response.body.financials.refundableAmount, null);
   });
 });
