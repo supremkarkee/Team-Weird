@@ -637,12 +637,13 @@ export async function cancelByCustomer(bookingId, customerId, fromStatus, db) {
  * parameter; one that is not given matches everything. No contact details, notes or money.
  * @returns {Promise<object[]>} BookingSummary
  */
-export async function findBookings(filters, db) {
+export async function findBookings(filters, db, { activeOnly = false } = {}) {
   db ??= (await import('../../shared/db.js')).pool;
   const { rows } = await db.query(
     `SELECT ${SUMMARY_COLUMNS}
      FROM booking b
      WHERE ($1::date IS NULL OR b.day >= $1::date)
+       ${activeOnly === true ? `AND ${ACTIVE_SQL}` : ''}
        AND ($2::date IS NULL OR b.day <= $2::date)
        AND ($3::text IS NULL OR b.status = $3::text)
        AND ($4::uuid IS NULL OR b.technician_id = $4::uuid)

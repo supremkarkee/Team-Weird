@@ -23,15 +23,15 @@ function requireGarageAdmin(actor) {
  * then soonest start. `{}` is every booking, in every status.
  * @param {object} filters BookingFilters (index.js)
  * @param {{ id: string, role: string }} actor req.user
- * @param {{ db?: object }} [options]
+ * @param {{ db?: object, activeOnly?: boolean }} [options]
  * @returns {Promise<object[]>} BookingSummary[]
  * @throws {ForbiddenError} not a garage admin (403)
  * @throws {import('../../shared/errors.js').ValidationError} a bad or unknown filter (400)
  */
-export async function find(filters, actor, { db } = {}) {
+export async function find(filters, actor, { db, activeOnly = false } = {}) {
   requireGarageAdmin(actor);
   const valid = validate(bookingFiltersSchema, filters ?? {});
-  return repo.findBookings(valid, db);
+  return repo.findBookings(valid, db, { activeOnly });
 }
 
 /**

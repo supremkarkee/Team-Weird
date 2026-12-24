@@ -32,6 +32,9 @@ export function buildScheduleGrid({ settings, bays, bookings, technicians }) {
     service: booking.serviceNameSnapshot,
     technician: names.get(booking.technicianId) ?? 'Technician no longer active',
     status: booking.status,
+    canReassign:
+      ['CONFIRMED', 'REASSIGNMENT_REQUIRED'].includes(booking.status) &&
+      new Date(booking.startAt).getTime() > Date.now(),
     statusLabel: booking.status.toLowerCase().split('_').join(' '),
   }));
   const opening = minutes(settings.openingTime);
@@ -95,6 +98,7 @@ export function buildScheduleGrid({ settings, bays, bookings, technicians }) {
             service: card.service,
             technician: card.technician,
             status: card.status,
+            canReassign: card.canReassign,
             statusLabel: card.statusLabel,
             startLabel: label(card.start),
             endLabel: label(card.end),

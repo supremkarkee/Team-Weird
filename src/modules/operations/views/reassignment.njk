@@ -1,0 +1,538 @@
+{# T-58.3, US-BK-12, BR-35, BR-44, BR-47, W-32, #96 #}
+
+{% extends "layouts/staff.njk" %}
+
+{% from "partials/flash.njk" import flashMessage %}
+
+{% block title %}Reassign or reschedule booking{% endblock %}
+
+{% block content %}
+
+<div class="reassignment-page">
+
+  <nav class="reassignment-navigation" aria-label="Booking navigation">
+    <a href="/">Garage admin dashboard</a>
+    <a href="/schedule{% if booking %}?day={{ booking.day }}{% endif %}">Day schedule</a>
+  </nav>
+
+  <header class="reassignment-header">
+    <h1>Reassign or reschedule booking</h1>
+    <p>
+      Change the assigned technician or move the booking
+      to an alternative appointment.
+    </p>
+  </header>
+
+  {# One-time success notifications. #}
+
+  {% for item in messages | default([]) %}
+    {{ flashMessage(item.message) }}
+  {% endfor %}
+
+  {# Accessible validation and conflict feedback. #}
+
+  {% if errors and errors | length %}
+    <section
+      class="error-summary"
+      role="alert"
+      aria-labelledby="reassignment-error-title"
+    >
+      <h2 id="reassignment-error-title">
+        There is a problem
+      </h2>
+
+      <ul>
+        {% for field, message in errors %}
+          <li>
+            {% if field == "day" or field == "time" %}
+              <a href="#field-{{ field }}">{{ message }}</a>
+            {% elif field == "technicianId" or field == "reason" %}
+              {% if action == "reschedule" and alternative and alternative.availableTechnicians | length %}
+                <a href="#reschedule-{{ field }}">{{ message }}</a>
+              {% elif action == "reassign" and availableTechnicians | length %}
+                <a href="#reassign-{{ field }}">{{ message }}</a>
+              {% else %}
+                {{ message }}
+              {% endif %}
+            {% else %}
+              {{ message }}
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
+  {% if booking %}
+
+    {# Current booking details. #}
+
+    <section
+      class="reassignment-card booking-summary"
+      aria-labelledby="booking-summary-title"
+    >
+      <h2 id="booking-summary-title">Current booking</h2>
+
+      <dl class="booking-summary-grid">
+
+        <div>
+          <dt>Service</dt>
+          <dd>{{ booking.serviceNameSnapshot }}</dd>
+        </div>
+
+        <div>
+          <dt>Appointment date</dt>
+          <dd>
+            <time datetime="{{ booking.day }}">
+              {{ formatGarageDate(booking.day) }}
+            </time>
+          </dd>
+        </div>
+
+        <div>
+          <dt>Appointment time</dt>
+          <dd>
+            <time datetime="{{ booking.startAt }}">
+              {{ formatGarageTime(booking.startAt) }}
+            </time>
+            –
+            <time datetime="{{ booking.endAt }}">
+              {{ formatGarageTime(booking.endAt) }}
+            </time>
+            (London time)
+          </dd>
+        </div>
+
+        <div>
+          <dt>Current technician</dt>
+          <dd>{{ currentTechnicianName }}</dd>
+        </div>
+
+        <div>
+          <dt>Service duration</dt>
+          <dd>{{ bookingDurationMinutes(booking.startAt, booking.endAt) }} minutes</dd>
+        </div>
+
+        <div>
+          <dt>Service bay</dt>
+          <dd>Bay {{ booking.bayNumber }}</dd>
+        </div>
+
+        <div>
+          <dt>Booking status</dt>
+          <dd>
+            {% if booking.status == "REASSIGNMENT_REQUIRED" %}
+              <span class="booking-status booking-status-flagged">
+                Reassignment required
+              </span>
+            {% else %}
+              <span class="booking-status booking-status-confirmed">
+                Confirmed
+              </span>
+            {% endif %}
+          </dd>
+        </div>
+
+      </dl>
+    </section>
+
+    <div class="reassignment-actions">
+
+      {# Option 1: change technician without changing time. #}
+
+      <section
+        class="reassignment-card"
+        aria-labelledby="reassign-title"
+      >
+        <h2 id="reassign-title">Reassign technician</h2>
+
+        <p>
+          Keep the existing appointment date, time and service bay.
+          Only available technicians are listed.
+        </p>
+
+        {% if availableTechnicians | length %}
+
+          <form
+            method="post"
+            action="/admin/bookings/{{ booking.id }}/reassign"
+            class="reassignment-form"
+          >
+            <input
+              type="hidden"
+              name="_csrf"
+              value="{{ csrfToken }}"
+            >
+
+            <div class="reassignment-field">
+
+              <label for="reassign-technicianId">
+                Available technician
+              </label>
+
+              {% if action == "reassign" and errors.technicianId %}
+                <p
+                  id="reassign-technician-error"
+                  class="field-error"
+                >
+                  {{ errors.technicianId }}
+                </p>
+              {% endif %}
+
+              <select
+                id="reassign-technicianId"
+                name="technicianId"
+                required
+                {% if action == "reassign" and errors.technicianId %}
+                  aria-invalid="true"
+                  aria-describedby="reassign-technician-error"
+                {% endif %}
+              >
+                <option value="">Select a technician</option>
+
+                {% for technician in availableTechnicians %}
+                  <option
+                    value="{{ technician.id }}"
+                    {% if action == "reassign" and values.technicianId == technician.id %}
+                      selected
+                    {% endif %}
+                  >
+                    {{ technician.fullName }}
+                    {% if technician.id == booking.technicianId %}
+                      (currently assigned)
+                    {% endif %}
+                  </option>
+                {% endfor %}
+
+              </select>
+            </div>
+
+            <div class="reassignment-field">
+
+              <label for="reassign-reason">
+                Reason for reassignment
+              </label>
+
+              <p id="reassign-reason-hint" class="field-hint">
+                Provide a reason for the audit record.
+                Maximum 500 characters.
+              </p>
+
+              {% if action == "reassign" and errors.reason %}
+                <p id="reassign-reason-error" class="field-error">
+                  {{ errors.reason }}
+                </p>
+              {% endif %}
+
+              <textarea
+                id="reassign-reason"
+                name="reason"
+                rows="4"
+                maxlength="500"
+                required
+                aria-describedby="reassign-reason-hint{% if action == 'reassign' and errors.reason %} reassign-reason-error{% endif %}"
+                {% if action == "reassign" and errors.reason %}
+                  aria-invalid="true"
+                {% endif %}
+              >{% if action == "reassign" %}{{ values.reason }}{% endif %}</textarea>
+
+            </div>
+
+            <button type="submit" class="reassignment-primary">
+              Confirm reassignment
+            </button>
+
+          </form>
+
+        {% else %}
+
+          <div class="availability-warning" role="status">
+            <p>
+              No technicians are available for the current appointment.
+              Choose an alternative date and time below.
+            </p>
+          </div>
+
+        {% endif %}
+
+      </section>
+
+      {# Option 2: preview another appointment. #}
+
+      <section
+        class="reassignment-card"
+        aria-labelledby="reschedule-title"
+      >
+        <h2 id="reschedule-title">Reschedule appointment</h2>
+
+        <p>
+          Choose a new appointment date and time.
+          The existing service duration will be preserved.
+        </p>
+
+        <form
+          method="get"
+          action="/admin/bookings/{{ booking.id }}/reassign"
+          class="reassignment-form"
+        >
+
+          <div class="appointment-fields">
+
+            <div class="reassignment-field">
+
+              <label for="field-day">
+                New appointment date
+              </label>
+
+              {% if errors.day %}
+                <p id="day-error" class="field-error">
+                  {{ errors.day }}
+                </p>
+              {% endif %}
+
+              <input
+                id="field-day"
+                type="date"
+                name="day"
+                value="{{ values.day }}"
+                required
+                {% if errors.day %}
+                  aria-invalid="true"
+                  aria-describedby="day-error"
+                {% endif %}
+              >
+
+            </div>
+
+            <div class="reassignment-field">
+
+              <label for="field-time">
+                New appointment time
+              </label>
+
+              <p id="time-hint" class="field-hint">
+                Select a time on the hour, in London time.
+              </p>
+
+              {% if errors.time %}
+                <p id="time-error" class="field-error">
+                  {{ errors.time }}
+                </p>
+              {% endif %}
+
+              <input
+                id="field-time"
+                type="time"
+                name="time"
+                step="3600"
+                value="{{ values.time }}"
+                required
+                aria-describedby="time-hint{% if errors.time %} time-error{% endif %}"
+                {% if errors.time %}
+                  aria-invalid="true"
+                {% endif %}
+              >
+
+            </div>
+
+          </div>
+
+          <button type="submit" class="reassignment-secondary">
+            Check availability
+          </button>
+
+        </form>
+
+        {# Display the proposed appointment after a successful preview. #}
+
+        {% if alternative %}
+
+          <section
+            class="alternative-preview"
+            aria-labelledby="alternative-title"
+          >
+
+            <h3 id="alternative-title">Proposed appointment</h3>
+
+            <dl class="alternative-summary">
+
+              <div>
+                <dt>Date</dt>
+                <dd>{{ formatGarageDate(alternative.appointment.day) }}</dd>
+              </div>
+
+              <div>
+                <dt>Time</dt>
+                <dd>
+                  {{ alternative.appointment.time }} (London time)
+                </dd>
+              </div>
+
+              <div>
+                <dt>Service duration</dt>
+                <dd>
+                  {{ alternative.appointment.durationMinutes }} minutes
+                </dd>
+              </div>
+
+              <div>
+                <dt>Service bay</dt>
+                <dd>Allocated automatically when confirmed</dd>
+              </div>
+
+            </dl>
+
+            {% if alternative.availableTechnicians | length %}
+
+              <p class="availability-success" role="status">
+                Available technicians:
+                {{ alternative.availableTechnicians | length }}
+              </p>
+
+              <form
+                method="post"
+                action="/admin/bookings/{{ booking.id }}/reschedule"
+                class="reassignment-form"
+              >
+
+                <input
+                  type="hidden"
+                  name="_csrf"
+                  value="{{ csrfToken }}"
+                >
+
+                <input
+                  type="hidden"
+                  name="day"
+                  value="{{ alternative.appointment.day }}"
+                >
+
+                <input
+                  type="hidden"
+                  name="time"
+                  value="{{ alternative.appointment.time }}"
+                >
+
+                <div class="reassignment-field">
+
+                  <label for="reschedule-technicianId">
+                    Available technician
+                  </label>
+
+                  {% if action == "reschedule" and errors.technicianId %}
+                    <p
+                      id="reschedule-technician-error"
+                      class="field-error"
+                    >
+                      {{ errors.technicianId }}
+                    </p>
+                  {% endif %}
+
+                  <select
+                    id="reschedule-technicianId"
+                    name="technicianId"
+                    required
+                    {% if action == "reschedule" and errors.technicianId %}
+                      aria-invalid="true"
+                      aria-describedby="reschedule-technician-error"
+                    {% endif %}
+                  >
+
+                    <option value="">Select a technician</option>
+
+                    {% for technician in alternative.availableTechnicians %}
+                      <option
+                        value="{{ technician.id }}"
+                        {% if action == "reschedule" and values.technicianId == technician.id %}
+                          selected
+                        {% endif %}
+                      >
+                        {{ technician.fullName }}
+                      </option>
+                    {% endfor %}
+
+                  </select>
+
+                </div>
+
+                <div class="reassignment-field">
+
+                  <label for="reschedule-reason">
+                    Reason for rescheduling
+                  </label>
+
+                  <p id="reschedule-reason-hint" class="field-hint">
+                    Provide a reason for the audit record.
+                    Maximum 500 characters.
+                  </p>
+
+                  {% if action == "reschedule" and errors.reason %}
+                    <p id="reschedule-reason-error" class="field-error">
+                      {{ errors.reason }}
+                    </p>
+                  {% endif %}
+
+                  <textarea
+                    id="reschedule-reason"
+                    name="reason"
+                    rows="4"
+                    maxlength="500"
+                    required
+                    aria-describedby="reschedule-reason-hint{% if action == 'reschedule' and errors.reason %} reschedule-reason-error{% endif %}"
+                    {% if action == "reschedule" and errors.reason %}
+                      aria-invalid="true"
+                    {% endif %}
+                  >{% if action == "reschedule" %}{{ values.reason }}{% endif %}</textarea>
+
+                </div>
+
+                <p class="field-hint">
+                  Availability will be checked again when you confirm.
+                  Existing payment amounts will remain unchanged.
+                </p>
+
+                <button type="submit" class="reassignment-primary">
+                  Confirm rescheduling
+                </button>
+
+              </form>
+
+            {% else %}
+
+              <div class="availability-warning" role="status">
+                <p>
+                  No technicians are available for this appointment.
+                  Choose another date or time.
+                </p>
+              </div>
+
+            {% endif %}
+
+          </section>
+
+        {% endif %}
+
+      </section>
+
+    </div>
+
+  {% else %}
+
+    <section class="reassignment-card">
+      <h2>Booking unavailable</h2>
+
+      <p>
+        This booking cannot currently be modified.
+        Return to the dashboard to review its status.
+      </p>
+    </section>
+
+  {% endif %}
+
+  <footer class="reassignment-footer">
+    <a href="/">Return to garage admin dashboard</a>
+  </footer>
+
+</div>
+
+{% endblock %}
