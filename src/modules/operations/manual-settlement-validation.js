@@ -28,6 +28,7 @@ export const externalReferenceSchema = z
   })
   .trim()
   .min(1, 'Enter an external payment reference.')
+  .max(100, 'The external payment reference must not exceed 100 characters.')
   .refine(
     (value) => !/\p{Cc}/u.test(value),
     'Enter an external payment reference without control characters.',

@@ -201,3 +201,47 @@ describe('T-68.4 settlement request field restrictions', () => {
     assert.equal(form.amountPence, 999999);
   });
 });
+
+describe('T-68.4 payment contract reference length', () => {
+  test('accepts the minimum one-character reference', () => {
+    assert.equal(externalReferenceSchema.parse('A'), 'A');
+  });
+
+  test('accepts a 99-character reference', () => {
+    const reference = 'A'.repeat(99);
+
+    assert.equal(externalReferenceSchema.parse(reference), reference);
+  });
+
+  test('accepts the maximum 100-character reference', () => {
+    const reference = 'A'.repeat(100);
+
+    assert.equal(externalReferenceSchema.parse(reference), reference);
+  });
+
+  test('rejects a 101-character reference', () => {
+    assert.equal(externalReferenceSchema.safeParse('A'.repeat(101)).success, false);
+  });
+
+  test('rejects excessively long references', () => {
+    assert.equal(externalReferenceSchema.safeParse('A'.repeat(1000)).success, false);
+  });
+
+  test('applies length validation after trimming whitespace', () => {
+    const reference = 'A'.repeat(100);
+
+    assert.equal(externalReferenceSchema.parse(`  ${reference}  `), reference);
+  });
+
+  test('associates excessive length with the reference field', () => {
+    const result = manualSettlementSchema.safeParse({
+      externalReference: 'A'.repeat(101),
+    });
+
+    assert.equal(result.success, false);
+
+    assert.deepEqual(result.error.issues[0].path, ['externalReference']);
+
+    assert.match(result.error.issues[0].message, /100 characters/);
+  });
+});

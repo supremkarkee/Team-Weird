@@ -129,7 +129,7 @@
 
           <p id="settlement-reference-hint">
             Use the receipt number or payment reference
-            supplied by the garage.
+            supplied by the garage. Maximum 100 characters.
           </p>
 
           <p id="settlement-reference-privacy">
@@ -150,6 +150,7 @@
             type="text"
             id="field-externalReference"
             name="externalReference"
+            maxlength="100"
             value="{{ values.externalReference | default('') }}"
             autocomplete="off"
             spellcheck="false"
