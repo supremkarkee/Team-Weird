@@ -457,3 +457,385 @@ describe('T-67.4 administrator confirmation and financial refresh', () => {
     assert.match(form, /<button\b[^>]*\bdisabled\b[^>]*>/);
   });
 });
+
+function createUnsuccessfulGateway(mode) {
+  const calls = [];
+
+  return {
+    calls,
+
+    async refund(input) {
+      calls.push({ ...input });
+
+      if (mode === 'timeout') {
+        const error = new Error('Synthetic gateway timeout');
+        error.code = 'ETIMEDOUT';
+        throw error;
+      }
+
+      return {
+        status: 'FAILED',
+        failureCode: 'refund_failed',
+      };
+    },
+  };
+}
+
+describe('T-67.4 HTTP pending refund protection', () => {
+  for (const mode of ['declined', 'timeout']) {
+    test(`${mode}: redirects without reporting successful payment`, async () => {
+      const gateway = createUnsuccessfulGateway(mode);
+
+      const { client, submit, id } = await prepareExecution({
+        gateway,
+      });
+
+      const response = await submit().expect(303);
+
+      assert.equal(response.headers.location, `${path}/${id}`);
+
+      const detail = await client.get(response.headers.location).set('Host', host).expect(200);
+
+      assert.match(detail.text, /Refund pending\./i);
+
+      assert.match(detail.text, /Do not submit the same refund again/i);
+
+      assert.doesNotMatch(detail.text, /Goodwill refund completed\./i);
+
+      assert.equal(gateway.calls.length, 1);
+    });
+
+    test(`${mode}: preserves the correct unresolved transaction status`, async () => {
+      const gateway = createUnsuccessfulGateway(mode);
+
+      const { id, submit } = await prepareExecution({
+        gateway,
+      });
+
+      await submit().expect(303);
+
+      const refunds = await readHttpRefunds(id);
+
+      assert.equal(refunds.length, 1);
+      assert.equal(refunds[0].amount_pence, 300);
+
+      assert.equal(refunds[0].status, mode === 'timeout' ? 'PENDING' : 'FAILED');
+
+      assert.equal(gateway.calls.length, 1);
+    });
+
+    test(`${mode}: does not create an unearned credit note`, async () => {
+      const gateway = createUnsuccessfulGateway(mode);
+
+      const { id, submit } = await prepareExecution({
+        gateway,
+      });
+
+      await submit().expect(303);
+
+      assert.equal((await readHttpDocuments(id, 'CREDIT_NOTE')).length, 0);
+
+      assert.equal((await readHttpDocuments(id, 'INVOICE')).length, 1);
+    });
+
+    test(`${mode}: reserves pending funds on the refreshed refund page`, async () => {
+      const gateway = createUnsuccessfulGateway(mode);
+
+      const { client, url, submit } = await prepareExecution({
+        gateway,
+      });
+
+      await submit().expect(303);
+
+      const page = await client.get(url).set('Host', host).expect(200);
+
+      const form = extractRefundForm(page.text);
+
+      assert.equal(extractRefundSnapshot(form), '300');
+
+      assert.match(page.text, /Refund pending/i);
+
+      assert.match(page.text, /Do not submit the same refund again/i);
+
+      assert.ok(page.text.includes('\u00a33.00'));
+
+      assert.equal(gateway.calls.length, 1);
+    });
+
+    test(`${mode}: refreshing booking details never resends a refund`, async () => {
+      const gateway = createUnsuccessfulGateway(mode);
+
+      const { client, submit, id } = await prepareExecution({
+        gateway,
+      });
+
+      await submit().expect(303);
+
+      for (let index = 0; index < 3; index += 1) {
+        await client.get(`${path}/${id}`).set('Host', host).expect(200);
+      }
+
+      assert.equal(gateway.calls.length, 1);
+      assert.equal((await readHttpRefunds(id)).length, 1);
+    });
+
+    test(`${mode}: stale form resubmission cannot repeat a pending refund`, async () => {
+      const gateway = createUnsuccessfulGateway(mode);
+
+      const { submit, id } = await prepareExecution({
+        gateway,
+      });
+
+      await submit().expect(303);
+
+      await submit().expect(409);
+
+      assert.equal(gateway.calls.length, 1);
+      assert.equal((await readHttpRefunds(id)).length, 1);
+      assert.equal((await readHttpAudit()).length, 1);
+    });
+
+    test(`${mode}: preserves the original booking and deposit invoice`, async () => {
+      const gateway = createUnsuccessfulGateway(mode);
+
+      const { submit, id } = await prepareExecution({
+        gateway,
+      });
+
+      const originalBooking = await readHttpBooking(id);
+
+      const originalInvoices = await readHttpDocuments(id, 'INVOICE');
+
+      await submit().expect(303);
+
+      assert.deepEqual(await readHttpBooking(id), originalBooking);
+
+      assert.deepEqual(await readHttpDocuments(id, 'INVOICE'), originalInvoices);
+    });
+  }
+});
+
+describe('T-67.4 HTTP duplicate refund prevention', () => {
+  test('BR-17: rejects an identical successful refund submission', async () => {
+    const { submit, gateway, id } = await prepareExecution();
+
+    await submit().expect(303);
+
+    await submit().expect(409);
+
+    assert.equal(gateway.calls.length, 1);
+    assert.equal((await readHttpRefunds(id)).length, 1);
+  });
+
+  test('rejects a stale balance even when the percentage changes', async () => {
+    const { submit, gateway, id } = await prepareExecution();
+
+    await submit().expect(303);
+
+    await submit({
+      refundPercent: '10',
+    }).expect(409);
+
+    assert.equal(gateway.calls.length, 1);
+
+    const [refund] = await readHttpRefunds(id);
+
+    assert.equal(refund.amount_pence, 300);
+  });
+
+  test('rejects a forged expected refundable balance before gateway access', async () => {
+    const { submit, gateway, id } = await prepareExecution();
+
+    await submit({
+      expectedRefundablePence: '999999',
+    }).expect(409);
+
+    assert.equal(gateway.calls.length, 0);
+    assert.equal((await readHttpRefunds(id)).length, 0);
+    assert.equal((await readHttpAudit()).length, 0);
+  });
+
+  test('duplicate submissions preserve existing credit notes', async () => {
+    const { submit, id } = await prepareExecution();
+
+    await submit().expect(303);
+
+    const original = await readHttpDocuments(id, 'CREDIT_NOTE');
+
+    await submit().expect(409);
+
+    assert.deepEqual(await readHttpDocuments(id, 'CREDIT_NOTE'), original);
+  });
+
+  test('duplicate submissions preserve original audit history', async () => {
+    const { submit } = await prepareExecution();
+
+    await submit().expect(303);
+
+    const original = await readHttpAudit();
+
+    await submit().expect(409);
+
+    assert.deepEqual(await readHttpAudit(), original);
+  });
+
+  test('permits a new refund using a freshly retrieved balance', async () => {
+    const { submit, client, url, gateway, id } = await prepareExecution();
+
+    await submit().expect(303);
+
+    const page = await client.get(url).set('Host', host).expect(200);
+
+    const form = extractRefundForm(page.text);
+
+    const snapshot = extractRefundSnapshot(form);
+
+    assert.equal(snapshot, '300');
+
+    await submit({
+      _csrf: extractRefundToken(form),
+      refundPercent: '25',
+      reason: 'Separate approved adjustment',
+      expectedRefundablePence: snapshot,
+    }).expect(303);
+
+    assert.equal(gateway.calls.length, 2);
+
+    const refunds = await readHttpRefunds(id);
+
+    assert.equal(refunds.length, 2);
+
+    assert.equal(
+      refunds.reduce((total, refund) => total + refund.amount_pence, 0),
+      450,
+    );
+
+    assert.notEqual(refunds[0].idempotency_key, refunds[1].idempotency_key);
+  });
+});
+
+async function competingHttpRefunds() {
+  const context = await prepareExecution();
+
+  const secondAdmin = {
+    id: randomUUID(),
+    role: 'GARAGE_ADMIN',
+  };
+
+  await pool.query(
+    `INSERT INTO app_user(id, email, role, status)
+     VALUES ($1, $2, 'GARAGE_ADMIN', 'ACTIVE')`,
+    [secondAdmin.id, `${secondAdmin.id}@test.invalid`],
+  );
+
+  await pool.query(
+    `INSERT INTO staff_profile(user_id, full_name)
+     VALUES ($1, $2)`,
+    [secondAdmin.id, 'Second Goodwill Administrator'],
+  );
+
+  const secondClient = await signInAs(request.agent(context.app), secondAdmin);
+
+  const secondPage = await secondClient.get(context.url).set('Host', host).expect(200);
+
+  const secondForm = extractRefundForm(secondPage.text);
+
+  const secondToken = extractRefundToken(secondForm);
+
+  const secondSnapshot = extractRefundSnapshot(secondForm);
+
+  assert.notEqual(context.token, secondToken);
+  assert.equal(context.snapshot, secondSnapshot);
+
+  const responses = await Promise.all([
+    context.submit({
+      refundPercent: '60',
+      reason: 'First administrator adjustment',
+    }),
+
+    secondClient.post(context.url).set('Host', host).type('form').send({
+      _csrf: secondToken,
+      refundPercent: '60',
+      reason: 'Second administrator adjustment',
+      expectedRefundablePence: secondSnapshot,
+    }),
+  ]);
+
+  assert.deepEqual(
+    responses.map((response) => response.status).sort((a, b) => a - b),
+    [303, 409],
+  );
+
+  const winnerIndex = responses.findIndex((response) => response.status === 303);
+
+  return {
+    ...context,
+    actors: [admin, secondAdmin],
+    winnerIndex,
+    responses,
+  };
+}
+
+describe('T-67.4 concurrent authenticated HTTP refunds', () => {
+  test('EC-15: competing administrators produce one successful refund', async () => {
+    const { id, gateway, responses, winnerIndex } = await competingHttpRefunds();
+
+    assert.equal(gateway.calls.length, 1);
+
+    assert.equal(responses[winnerIndex].headers.location, `${path}/${id}`);
+
+    const refunds = await readHttpRefunds(id);
+
+    assert.equal(refunds.length, 1);
+    assert.equal(refunds[0].amount_pence, 360);
+    assert.equal(refunds[0].status, 'SUCCEEDED');
+  });
+
+  test('attributes the refund to the winning authenticated administrator', async () => {
+    const { id, actors, winnerIndex } = await competingHttpRefunds();
+
+    const [refund] = await readHttpRefunds(id);
+
+    assert.equal(refund.processed_by, actors[winnerIndex].id);
+
+    assert.equal(
+      refund.reason,
+      winnerIndex === 0 ? 'First administrator adjustment' : 'Second administrator adjustment',
+    );
+  });
+
+  test('concurrent HTTP refunds produce one credit note', async () => {
+    const { id } = await competingHttpRefunds();
+
+    const notes = await readHttpDocuments(id, 'CREDIT_NOTE');
+
+    assert.equal(notes.length, 1);
+    assert.equal(notes[0].amount_pence, 360);
+  });
+
+  test('concurrent HTTP refunds preserve winning audit attribution', async () => {
+    const { actors, winnerIndex } = await competingHttpRefunds();
+
+    const events = await readHttpAudit();
+
+    assert.equal(events.length, 1);
+
+    assert.equal(events[0].actor_user_id, actors[winnerIndex].id);
+
+    assert.equal(events[0].actor_role_snapshot, 'GARAGE_ADMIN');
+  });
+
+  test('concurrent HTTP refunds preserve the remaining financial cap', async () => {
+    const { client, url, gateway } = await competingHttpRefunds();
+
+    const page = await client.get(url).set('Host', host).expect(200);
+
+    const form = extractRefundForm(page.text);
+
+    assert.equal(extractRefundSnapshot(form), '240');
+
+    assert.ok(page.text.includes('\u00a32.40'));
+
+    assert.equal(gateway.calls.length, 1);
+  });
+});
