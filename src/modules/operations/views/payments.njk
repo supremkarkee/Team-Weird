@@ -1,0 +1,58 @@
+{% extends "layouts/staff.njk" %}
+{% block title %}Payments and queues{% endblock %}
+{% block content %}
+<div class="garage-dashboard">
+  <header><h1>Payments and queues</h1><a href="/">Garage dashboard</a></header>
+  {% if invalid %}
+    <p role="alert">Invalid page or document selection. <a href="/admin/payments">Return to payments</a></p>
+  {% else %}
+    <p>Read only · All times in London</p>
+    {% if summary %}
+      <section id="document" tabindex="-1">
+        <h2>{{ summary.type }} summary · {{ summary.number }}</h2>
+        <p>{{ summary.purpose }} · {{ summary.amount }} · Issued {{ summary.issued }} · Booking {{ summary.booking }}</p>
+        <p><a href="?page={{ page }}">Close summary</a></p>
+      </section>
+    {% endif %}
+    <section aria-labelledby="transactions">
+      <h2 id="transactions">Transactions</h2>
+      {% if transactions.length %}
+        <div class="dashboard-table" tabindex="0" role="region" aria-label="Transactions">
+          <table>
+            <thead><tr><th>Date</th><th>Booking</th><th>Type</th><th>Status</th><th>Amount</th><th>Document</th></tr></thead>
+            <tbody>
+              {% for row in transactions %}
+                <tr><td>{{ row.date }}</td><td>{{ row.booking }}</td><td>{{ row.type }}</td><td>{{ row.status }}</td><td>{{ row.amount }}</td>
+                  <td>{% if row.document %}<a href="?page={{ page }}&amp;booking={{ row.booking }}&amp;document={{ row.document.id }}#document">{{ row.document.type }} {{ row.document.number }}</a>{% else %}Not issued{% endif %}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}<p>No transactions on this page.</p>{% endif %}
+      {% if previous or next %}
+        <p>{% if previous %}<a href="?page={{ previous }}">Previous</a>{% endif %} Page {{ page }} {% if next %}<a href="?page={{ next }}">Next</a>{% endif %}</p>
+      {% endif %}
+    </section>
+    {% for queue in [{title:"Outstanding balances",rows:balances,action:"Mark settled",date:"Appointment",empty:"No outstanding balances."},
+                     {title:"Failed refunds",rows:refunds,action:"Record external refund",date:"Requested",empty:"No failed refunds."}] %}
+      <section>
+        <h2>{{ queue.title }} <span>{{ queue.rows.length }}</span></h2>
+        {% if queue.rows.length %}
+          <div class="dashboard-table" tabindex="0" role="region" aria-label="{{ queue.title }}">
+            <table>
+              <thead><tr><th>{{ queue.date }}</th><th>Booking</th>{% if loop.last %}<th>Type</th>{% endif %}<th>Amount</th></tr></thead>
+              <tbody>
+                {% for row in queue.rows %}
+                  <tr><td>{{ row.date }}</td><td>{{ row.booking }}</td>{% if row.type %}<td>{{ row.type }}</td>{% endif %}<td>{{ row.amount }}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}<p>{{ queue.empty }}</p>{% endif %}
+        <p><strong>{{ queue.action }}</strong> — unavailable in this read-only view.</p>
+      </section>
+    {% endfor %}
+  {% endif %}
+</div>
+{% endblock %}

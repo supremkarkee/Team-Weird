@@ -1,3 +1,4 @@
+import { getPayments } from './payments-service.js';
 import { Router } from 'express';
 import { consumeFlash } from '../../shared/flash.js';
 import { requireRole } from '../../shared/auth.js';
@@ -19,6 +20,23 @@ export function createDashboardRouter(db) {
     async (req, res) => {
       res.set('Cache-Control', 'private, no-store');
       res.render('operations/views/dashboard.njk', await getDashboard(req.user, db));
+    },
+  );
+  router.get(
+    '/admin/payments',
+    requirePortal('STAFF'),
+    requireRole('GARAGE_ADMIN'),
+    async (req, res) => {
+      res.set('Cache-Control', 'private, no-store');
+      try {
+        return res.render(
+          'operations/views/payments.njk',
+          await getPayments(req.query, req.user, db),
+        );
+      } catch (error) {
+        if (!(error instanceof ValidationError)) throw error;
+        return res.status(400).render('operations/views/payments.njk', { invalid: true });
+      }
     },
   );
   return router;
