@@ -3,8 +3,8 @@
  *
  * US-BK-14, BR-27, MS-BK-09, W-31, W-38, F/C-2.3
  *
- * The staff portal and garage administrator guards apply
- * before booking or financial information is accessed.
+ * The application supplies shared CSRF protection before
+ * registering this router.
  */
 
 import { Router } from 'express';
@@ -13,6 +13,7 @@ import { requireRole } from '../../shared/auth.js';
 import { requirePortal } from '../../shared/portal.js';
 
 import { getGoodwillBooking } from './goodwill-service.js';
+import { goodwillRefundSchema } from './goodwill-validation.js';
 
 import {
   createGoodwillBookingSummary,
@@ -30,10 +31,55 @@ function protectGoodwillPage(req, res, next) {
 }
 
 /**
- * Create the W-38 administrator goodwill refund router.
+ * Retain only recognised scalar form fields.
+ * Never reflect financial overrides or payment credentials.
+ */
+function retainedValues(body) {
+  return {
+    refundPercent: typeof body?.refundPercent === 'string' ? body.refundPercent.slice(0, 20) : '',
+    reason: typeof body?.reason === 'string' ? body.reason.slice(0, 500) : '',
+  };
+}
+
+/**
+ * Associate the first validation error with each recognised field.
+ */
+function validationErrors(error) {
+  const errors = {};
+
+  for (const issue of error.issues) {
+    const field = issue.path[0];
+
+    if ((field === 'reason' || field === 'refundPercent') && !Object.hasOwn(errors, field)) {
+      errors[field] = issue.message;
+    }
+  }
+
+  return errors;
+}
+
+/**
+ * Render W-38 using the same restricted booking summary for
+ * initial access, validation errors and unavailable payments.
+ */
+function renderGoodwill(res, booking, { status = 200, values = {}, errors = {} } = {}) {
+  const bookingUrl = '/admin/bookings/' + encodeURIComponent(booking.id);
+
+  return res.status(status).render('operations/views/goodwill-refund.njk', {
+    booking: createGoodwillBookingSummary(booking),
+    financials: createGoodwillFinancialSummary(null),
+    bookingUrl,
+    goodwillUrl: bookingUrl + '/goodwill-refund',
+    values,
+    errors,
+  });
+}
+
+/**
+ * Create the administrator goodwill refund router.
  *
- * Financial information remains unavailable until the trusted
- * staff payment interface is connected.
+ * Refund processing remains unavailable until the trusted
+ * payments contract can establish and enforce refundable funds.
  *
  * @param {{db?: object}} [options] Optional database dependency.
  * @returns {import('express').Router}
@@ -49,15 +95,42 @@ export function createGoodwillRouter({ db } = {}) {
     async (req, res) => {
       const booking = await getGoodwillBooking(req.params.bookingId, req.user, { db });
 
-      const bookingUrl = '/admin/bookings/' + encodeURIComponent(booking.id);
+      return renderGoodwill(res, booking);
+    },
+  );
 
-      return res.status(200).render('operations/views/goodwill-refund.njk', {
-        booking: createGoodwillBookingSummary(booking),
-        financials: createGoodwillFinancialSummary(null),
-        bookingUrl,
-        goodwillUrl: bookingUrl + '/goodwill-refund',
-        values: {},
-        errors: {},
+  router.post(
+    goodwillPath,
+    protectGoodwillPage,
+    requirePortal('STAFF'),
+    requireRole('GARAGE_ADMIN'),
+    async (req, res) => {
+      // Recheck current booking eligibility on every submission.
+      const booking = await getGoodwillBooking(req.params.bookingId, req.user, { db });
+
+      const input = {
+        refundPercent: req.body?.refundPercent,
+        reason: req.body?.reason,
+      };
+
+      const result = goodwillRefundSchema.safeParse(input);
+
+      if (!result.success) {
+        return renderGoodwill(res, booking, {
+          status: 400,
+          values: retainedValues(input),
+          errors: validationErrors(result.error),
+        });
+      }
+
+      // Never manufacture financial information or report a refund
+      // as successful without an authoritative payment result.
+      return renderGoodwill(res, booking, {
+        status: 503,
+        values: {
+          refundPercent: String(result.data.refundPercent),
+          reason: result.data.reason,
+        },
       });
     },
   );
