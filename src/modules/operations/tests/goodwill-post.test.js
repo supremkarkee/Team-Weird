@@ -261,15 +261,15 @@ describe('T-67.4 W-38 retained values and accessible errors', () => {
   });
 });
 
-describe('T-67.4 valid input with unavailable payment processing', () => {
+describe('T-67.4 missing required financial comparison snapshot', () => {
   for (const percentage of ['1', '50', '100']) {
-    test(`accepts ${percentage} percent validation and refuses unavailable processing`, async () => {
+    test(`accepts ${percentage} percent validation and rejects a missing balance snapshot`, async () => {
       const { submit } = await prepareGoodwill();
 
       const response = await submit({
         refundPercent: percentage,
         reason: validReason,
-      }).expect(503);
+      }).expect(400);
 
       assert.doesNotMatch(response.text, /id="goodwill-percentage-error"/);
 
@@ -288,19 +288,19 @@ describe('T-67.4 valid input with unavailable payment processing', () => {
     const response = await submit({
       refundPercent: '50',
       reason,
-    }).expect(503);
+    }).expect(400);
 
     assert.ok(response.text.includes(reason));
     assert.doesNotMatch(response.text, /id="goodwill-reason-error"/);
   });
 
-  test('keeps submission disabled when payment processing is unavailable', async () => {
+  test('keeps submission disabled when no refundable funds exist', async () => {
     const { submit } = await prepareGoodwill();
 
     const response = await submit({
       refundPercent: '50',
       reason: validReason,
-    }).expect(503);
+    }).expect(400);
 
     const form = response.text.match(/<form\b[^>]*class="goodwill-form"[^>]*>[\s\S]*?<\/form>/);
 
@@ -531,7 +531,7 @@ describe('T-67.4 POST security enforcement', () => {
  * T-67.4 financial record preservation.
  *
  * Existing deposit history must remain unchanged when goodwill
- * processing is unavailable or a submission is rejected.
+ * a financial snapshot is missing or a submission is rejected.
  */
 describe('T-67.4 financial record preservation', () => {
   async function preparePaidBooking(status = 'COMPLETED') {
@@ -572,14 +572,14 @@ describe('T-67.4 financial record preservation', () => {
     return result.rows[0];
   }
 
-  async function submitUnavailable(context, extra = {}) {
+  async function submitWithoutSnapshot(context, extra = {}) {
     return context
       .submit({
         refundPercent: '50',
         reason: validReason,
         ...extra,
       })
-      .expect(503);
+      .expect(400);
   }
 
   for (const status of ['COMPLETED', 'NO_SHOW', 'UNRESOLVED']) {
@@ -593,7 +593,7 @@ describe('T-67.4 financial record preservation', () => {
       assert.equal(before[0].status, 'SUCCEEDED');
       assert.equal(before[0].amount_pence, 600);
 
-      await submitUnavailable(context);
+      await submitWithoutSnapshot(context);
 
       assert.deepEqual(await readPayments(context.id), before);
     });
@@ -608,7 +608,7 @@ describe('T-67.4 financial record preservation', () => {
       assert.equal(before.balance_pence, 5400);
       assert.equal(before.price_pence_snapshot, 6000);
 
-      await submitUnavailable(context);
+      await submitWithoutSnapshot(context);
 
       assert.deepEqual(await readFinancialBooking(context.id), before);
     });
@@ -660,14 +660,14 @@ describe('T-67.4 financial record preservation', () => {
     assert.deepEqual(await readPayments(context.id), before);
   });
 
-  test('repeated unavailable submissions create no duplicate transactions', async () => {
+  test('repeated submissions without a financial snapshot create no duplicate transactions', async () => {
     const context = await preparePaidBooking();
 
     const before = await readPayments(context.id);
 
-    await submitUnavailable(context);
-    await submitUnavailable(context);
-    await submitUnavailable(context);
+    await submitWithoutSnapshot(context);
+    await submitWithoutSnapshot(context);
+    await submitWithoutSnapshot(context);
 
     const after = await readPayments(context.id);
 
@@ -681,7 +681,7 @@ describe('T-67.4 financial record preservation', () => {
     const bookingBefore = await readFinancialBooking(context.id);
     const paymentsBefore = await readPayments(context.id);
 
-    await submitUnavailable(context, {
+    await submitWithoutSnapshot(context, {
       refundAmountPence: '999999',
       refundablePence: '999999',
       collectedPence: '999999',
@@ -702,7 +702,7 @@ describe('T-67.4 financial record preservation', () => {
 
     assert.equal(before[0].gateway_tx_ref, 'private-gateway');
 
-    await submitUnavailable(context, {
+    await submitWithoutSnapshot(context, {
       gatewayReference: 'replacement-test-reference',
       paymentToken: 'replacement-test-token',
       refundDestination: 'replacement-test-destination',
@@ -714,10 +714,10 @@ describe('T-67.4 financial record preservation', () => {
     assert.deepEqual(after, before);
   });
 
-  test('unavailable response excludes stored gateway information', async () => {
+  test('missing snapshot response excludes stored gateway information', async () => {
     const context = await preparePaidBooking();
 
-    const response = await submitUnavailable(context);
+    const response = await submitWithoutSnapshot(context);
 
     assert.ok(!response.text.includes('private-gateway'));
     assert.ok(!response.text.includes('private-token'));
@@ -727,12 +727,12 @@ describe('T-67.4 financial record preservation', () => {
     assert.ok(!response.text.includes(payments[0].idempotency_key));
   });
 
-  test('unavailable full refund leaves the original deposit intact', async () => {
+  test('full refund without a financial snapshot leaves the original deposit intact', async () => {
     const context = await preparePaidBooking();
 
     const before = await readPayments(context.id);
 
-    await submitUnavailable(context, {
+    await submitWithoutSnapshot(context, {
       refundPercent: '100',
     });
 
@@ -755,7 +755,7 @@ describe('T-67.4 financial record preservation', () => {
 
     const before = await readFinancialBooking(otherId);
 
-    await submitUnavailable(context, {
+    await submitWithoutSnapshot(context, {
       bookingId: otherId,
     });
 
@@ -767,7 +767,7 @@ describe('T-67.4 financial record preservation', () => {
 
 /**
  * T-67.4 invoice and audit integrity.
- * Rejected and unavailable goodwill submissions must preserve
+ * Rejected goodwill submissions must preserve
  * existing financial documents and booking history.
  */
 describe('T-67.4 invoice and audit integrity', () => {
@@ -804,14 +804,14 @@ describe('T-67.4 invoice and audit integrity', () => {
     return result.rows;
   }
 
-  async function unavailable(context, extra = {}) {
+  async function withoutSnapshot(context, extra = {}) {
     return context
       .submit({
         refundPercent: '50',
         reason: validReason,
         ...extra,
       })
-      .expect(503);
+      .expect(400);
   }
 
   for (const status of ['COMPLETED', 'NO_SHOW', 'UNRESOLVED']) {
@@ -825,7 +825,7 @@ describe('T-67.4 invoice and audit integrity', () => {
       assert.equal(before[0].document_type, 'INVOICE');
       assert.equal(before[0].amount_pence, 600);
 
-      await unavailable(context);
+      await withoutSnapshot(context);
 
       assert.deepEqual(await readInvoices(context.id), before);
     });
@@ -842,16 +842,16 @@ describe('T-67.4 invoice and audit integrity', () => {
         ['BOOKING_CONFIRMED', 'BOOKING_REASSIGNED'],
       );
 
-      await unavailable(context);
+      await withoutSnapshot(context);
 
       assert.deepEqual(await readAudit(context.id), before);
     });
   }
 
-  test('unavailable full refund creates no credit note', async () => {
+  test('full refund without a financial snapshot creates no credit note', async () => {
     const context = await prepareHistory();
 
-    await unavailable(context, {
+    await withoutSnapshot(context, {
       refundPercent: '100',
     });
 
@@ -868,7 +868,7 @@ describe('T-67.4 invoice and audit integrity', () => {
   test('preserves invoice association with the original deposit', async () => {
     const context = await prepareHistory();
 
-    await unavailable(context);
+    await withoutSnapshot(context);
 
     const result = await pool.query(
       `SELECT
@@ -948,15 +948,15 @@ describe('T-67.4 invoice and audit integrity', () => {
     assert.deepEqual(await readAudit(context.id), audit);
   });
 
-  test('repeated unavailable requests create no duplicate documents or events', async () => {
+  test('repeated requests without a financial snapshot create no duplicate documents or events', async () => {
     const context = await prepareHistory();
 
     const invoices = await readInvoices(context.id);
     const audit = await readAudit(context.id);
 
-    await unavailable(context);
-    await unavailable(context);
-    await unavailable(context);
+    await withoutSnapshot(context);
+    await withoutSnapshot(context);
+    await withoutSnapshot(context);
 
     assert.deepEqual(await readInvoices(context.id), invoices);
     assert.deepEqual(await readAudit(context.id), audit);
@@ -967,7 +967,7 @@ describe('T-67.4 invoice and audit integrity', () => {
 
     const before = await readAudit(context.id);
 
-    await unavailable(context, {
+    await withoutSnapshot(context, {
       actorId: tech.id,
       actorRole: 'SUPER_ADMIN',
       auditAction: 'GOODWILL_REFUND_COMPLETED',
@@ -983,7 +983,7 @@ describe('T-67.4 invoice and audit integrity', () => {
 
     const before = await readInvoices(context.id);
 
-    await unavailable(context, {
+    await withoutSnapshot(context, {
       invoiceNumber: 'REPLACEMENT-106',
       documentType: 'CREDIT_NOTE',
       amountPence: '999999',
@@ -992,14 +992,129 @@ describe('T-67.4 invoice and audit integrity', () => {
     assert.deepEqual(await readInvoices(context.id), before);
   });
 
-  test('unavailable response excludes private invoice information', async () => {
+  test('missing snapshot response excludes private invoice information', async () => {
     const context = await prepareHistory();
 
-    const response = await unavailable(context);
+    const response = await withoutSnapshot(context);
 
     assert.ok(!response.text.includes('Private customer'));
     assert.ok(!response.text.includes('Private address'));
     assert.ok(!response.text.includes('private-token'));
     assert.ok(!response.text.includes('private-gateway'));
+  });
+});
+
+describe('T-67.4 activated refund submission safeguards', () => {
+  test('rejects a missing financial snapshot with accessible guidance', async () => {
+    const { submit } = await prepareGoodwill();
+
+    const response = await submit({
+      refundPercent: '50',
+      reason: validReason,
+    }).expect(400);
+
+    assert.match(response.text, /Refund information is invalid/);
+    assert.match(response.text, /role="alert"/);
+  });
+
+  test('rejects a malformed financial snapshot', async () => {
+    const { submit } = await prepareGoodwill();
+
+    const response = await submit({
+      refundPercent: '50',
+      reason: validReason,
+      expectedRefundablePence: 'invalid',
+    }).expect(400);
+
+    assert.match(response.text, /Refund information is invalid/);
+  });
+
+  test('rejects a fractional financial snapshot', async () => {
+    const { submit } = await prepareGoodwill();
+
+    await submit({
+      refundPercent: '50',
+      reason: validReason,
+      expectedRefundablePence: '600.50',
+    }).expect(400);
+  });
+
+  test('rejects a negative financial snapshot', async () => {
+    const { submit } = await prepareGoodwill();
+
+    await submit({
+      refundPercent: '50',
+      reason: validReason,
+      expectedRefundablePence: '-600',
+    }).expect(400);
+  });
+
+  test('does not reflect an invalid comparison value', async () => {
+    const { submit } = await prepareGoodwill();
+
+    const response = await submit({
+      refundPercent: '50',
+      reason: validReason,
+      expectedRefundablePence: 'FORGED-SNAPSHOT-106',
+    }).expect(400);
+
+    assert.doesNotMatch(response.text, /FORGED-SNAPSHOT-106/);
+  });
+
+  test('retains the administrator reason after snapshot rejection', async () => {
+    const { submit } = await prepareGoodwill();
+
+    const response = await submit({
+      refundPercent: '50',
+      reason: validReason,
+      expectedRefundablePence: 'invalid',
+    }).expect(400);
+
+    assert.ok(response.text.includes(validReason));
+  });
+
+  test('retains private cache controls after snapshot rejection', async () => {
+    const { submit } = await prepareGoodwill();
+
+    const response = await submit({
+      refundPercent: '50',
+      reason: validReason,
+      expectedRefundablePence: 'invalid',
+    }).expect(400);
+
+    assert.match(response.headers['cache-control'], /no-store/);
+  });
+
+  test('refreshes the financial snapshot after invalid form submission', async () => {
+    const { submit } = await prepareGoodwill();
+
+    const response = await submit({
+      refundPercent: '101',
+      reason: validReason,
+      expectedRefundablePence: '999999',
+    }).expect(400);
+
+    assert.match(response.text, /name="expectedRefundablePence"\s+value="0"/);
+
+    assert.doesNotMatch(response.text, /999999/);
+  });
+
+  test('does not create a transaction for invalid financial input', async () => {
+    const { id, submit } = await prepareGoodwill();
+
+    await submit({
+      refundPercent: '50',
+      reason: validReason,
+      expectedRefundablePence: 'invalid',
+    }).expect(400);
+
+    const result = await pool.query(
+      `SELECT count(*)::int AS total
+       FROM payment_transaction
+       WHERE booking_id = $1`,
+      [id],
+    );
+
+    assert.equal(result.rows[0].total, 0);
   });
 });

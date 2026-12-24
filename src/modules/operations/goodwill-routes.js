@@ -1,20 +1,24 @@
 /**
  * T-67.4 administrator goodwill refund HTTP routes.
  *
- * US-BK-14, BR-27, MS-BK-09, W-31, W-38, F/C-2.3
+ * US-BK-14, BR-17, BR-27, BR-28, MS-BK-09,
+ * W-31, W-38, F/C-2.3.
  *
- * The application supplies shared CSRF protection before
- * registering this router.
+ * Shared CSRF protection is registered by the application.
+ * T-64 owns financial execution and transaction boundaries.
  */
 
 import { Router } from 'express';
 
 import { requireRole } from '../../shared/auth.js';
 import { requirePortal } from '../../shared/portal.js';
+import { ValidationError } from '../../shared/errors.js';
+import { setFlash } from '../../shared/flash.js';
+import { formatPence } from '../../shared/money.js';
 
 import { getGoodwillBooking } from './goodwill-service.js';
 import { getGoodwillFinancials } from './goodwill-financials.js';
-import { goodwillRefundSchema } from './goodwill-validation.js';
+import { recordGoodwillRefund } from './goodwill-action.js';
 
 import {
   createGoodwillBookingSummary,
@@ -24,7 +28,7 @@ import {
 const goodwillPath = '/admin/bookings/:bookingId/goodwill-refund';
 
 /**
- * Prevent storage of private administrator booking information.
+ * Prevent caching of private administrator financial information.
  */
 function protectGoodwillPage(req, res, next) {
   res.set('Cache-Control', 'private, no-store');
@@ -32,8 +36,8 @@ function protectGoodwillPage(req, res, next) {
 }
 
 /**
- * Retain only recognised scalar form fields.
- * Never reflect financial overrides or payment credentials.
+ * Retain only recognised administrator-entered scalar fields.
+ * Never trust submitted payment amounts or actor information.
  */
 function retainedValues(body) {
   return {
@@ -43,39 +47,15 @@ function retainedValues(body) {
 }
 
 /**
- * Associate the first validation error with each recognised field.
- */
-function validationErrors(error) {
-  const errors = {};
-
-  for (const issue of error.issues) {
-    const field = issue.path[0];
-
-    if ((field === 'reason' || field === 'refundPercent') && !Object.hasOwn(errors, field)) {
-      errors[field] = issue.message;
-    }
-  }
-
-  return errors;
-}
-
-/**
- * Render W-38 using the same restricted booking summary for
- * initial access, validation errors and unavailable payments.
+ * Render W-38 using restricted booking and payment information.
  */
 function renderGoodwill(
   res,
   booking,
-  { status = 200, values = {}, errors = {}, account = null } = {},
+  { status = 200, values = {}, errors = {}, account = null, snapshotError = null } = {},
 ) {
   const financials = createGoodwillFinancialSummary(account);
 
-  // Financial information is available before submission activation.
-  // Keep execution disabled until the POST workflow is connected.
-  if (financials.available && financials.canRefund) {
-    financials.canRefund = false;
-    financials.message = 'Refund processing is currently unavailable. Please try again later.';
-  }
   const bookingUrl = '/admin/bookings/' + encodeURIComponent(booking.id);
 
   return res.status(status).render('operations/views/goodwill-refund.njk', {
@@ -85,19 +65,18 @@ function renderGoodwill(
     goodwillUrl: bookingUrl + '/goodwill-refund',
     values,
     errors,
+    snapshotError,
   });
 }
 
 /**
- * Create the administrator goodwill refund router.
+ * Create the protected W-38 administrator refund router.
  *
- * Refund processing remains unavailable until the trusted
- * payments contract can establish and enforce refundable funds.
- *
- * @param {{db?: object}} [options] Optional database dependency.
+ * @param {{db?: object, paymentDeps?: object}} [options]
+ * Trusted application dependencies.
  * @returns {import('express').Router}
  */
-export function createGoodwillRouter({ db } = {}) {
+export function createGoodwillRouter({ db, paymentDeps } = {}) {
   const router = Router();
 
   router.get(
@@ -120,33 +99,80 @@ export function createGoodwillRouter({ db } = {}) {
     requirePortal('STAFF'),
     requireRole('GARAGE_ADMIN'),
     async (req, res) => {
-      // Recheck current booking eligibility on every submission.
-      const booking = await getGoodwillBooking(req.params.bookingId, req.user, { db });
+      const { bookingId } = req.params;
+
+      // Recheck booking eligibility before processing form data.
+      const booking = await getGoodwillBooking(bookingId, req.user, { db });
 
       const input = {
         refundPercent: req.body?.refundPercent,
         reason: req.body?.reason,
+        expectedRefundablePence: req.body?.expectedRefundablePence,
       };
 
-      const result = goodwillRefundSchema.safeParse(input);
+      let result;
 
-      if (!result.success) {
+      try {
+        // T-64 performs the final financial comparison under
+        // its own booking lock and owns gateway communication.
+        result = await recordGoodwillRefund(bookingId, input, req.user, {
+          requestId: req.id,
+          deps: paymentDeps,
+        });
+      } catch (error) {
+        if (!(error instanceof ValidationError)) {
+          throw error;
+        }
+
+        // Refresh the account after validation failures.
+        // Do not display submitted financial amounts.
+        const account = await getGoodwillFinancials(bookingId, req.user, { db });
+
+        const errors = {};
+
+        for (const field of ['refundPercent', 'reason']) {
+          if (error.fields?.[field]) {
+            errors[field] = error.fields[field];
+          }
+        }
+
+        const snapshotError = error.fields?.expectedRefundablePence
+          ? 'Refund information is invalid. Review the current balance and try again.'
+          : null;
+
         return renderGoodwill(res, booking, {
           status: 400,
           values: retainedValues(input),
-          errors: validationErrors(result.error),
+          errors,
+          account,
+          snapshotError,
         });
       }
 
-      // Never manufacture financial information or report a refund
-      // as successful without an authoritative payment result.
-      return renderGoodwill(res, booking, {
-        status: 503,
-        values: {
-          refundPercent: String(result.data.refundPercent),
-          reason: result.data.reason,
-        },
-      });
+      // Never automatically retry a pending financial operation.
+      if (result.outcome === 'PENDING') {
+        setFlash(
+          req,
+          'warning',
+          'Refund pending. Do not submit the same refund again. The outstanding refund will be reviewed.',
+        );
+      } else if (result.outcome === 'REFUNDED') {
+        setFlash(
+          req,
+          'success',
+          `Goodwill refund completed. ${formatPence(result.amountPence)} refunded to the original payment card.`,
+        );
+      } else {
+        // An unexpected result must never be represented as success.
+        setFlash(
+          req,
+          'warning',
+          'Refund status could not be confirmed. Do not submit the refund again. Review the payment records.',
+        );
+      }
+
+      // Post/Redirect/Get prevents form resubmission on refresh.
+      return res.redirect(303, '/admin/bookings/' + encodeURIComponent(bookingId));
     },
   );
 

@@ -23,6 +23,12 @@
 
   {{ errorSummary(errors) }}
 
+  {% if snapshotError %}
+    <div class="goodwill-notice" role="alert">
+      <p>{{ snapshotError }}</p>
+    </div>
+  {% endif %}
+
   <section
     class="goodwill-summary"
     aria-labelledby="goodwill-booking-heading"
