@@ -3,3 +3,5 @@
 export { createDashboardRouter, createDayScheduleRouter } from './routes.js';
 
 export { createCancellationRouter } from './cancellation-routes.js';
+// T-58.3 / W-32: Administrator reassignment and rescheduling.
+export { createReassignmentRouter } from './reassignment-routes.js';

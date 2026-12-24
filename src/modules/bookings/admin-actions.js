@@ -318,11 +318,10 @@ export async function cancelAsAdmin(bookingId, input, actor, options = {}) {
  * (holds count, BR-04). The booking being moved is left out of its own way.
  */
 async function technicianFree(db, { technicianId, startAt, endAt, excludeBookingId }) {
-  const [technicians, active, unavailability] = await Promise.all([
-    staff.listActiveTechnicians({ db }),
-    repo.activeBookingsBetween(startAt, endAt, db),
-    garage.listUnavailability(startAt, endAt, { db }),
-  ]);
+  // T-58.3: sequence reads on the shared PostgreSQL transaction client.
+  const technicians = await staff.listActiveTechnicians({ db });
+  const active = await repo.activeBookingsBetween(startAt, endAt, db);
+  const unavailability = await garage.listUnavailability(startAt, endAt, { db });
   return (
     technicians.some((t) => t.id === technicianId) &&
     !unavailability.some((u) => u.technicianId === technicianId) &&

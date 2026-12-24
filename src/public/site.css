@@ -251,6 +251,81 @@ body {
   font-size: 1.6rem;
 }
 
+/* US-BK-09, W-26/27: fuel information stays prominent and readable without colour alone. */
+.technician-jobs {
+  max-width: 75rem;
+}
+
+.job-filters {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.job-filters .form-field {
+  margin-bottom: 0;
+}
+
+.job-table {
+  overflow-x: auto;
+}
+
+.job-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.job-table caption {
+  text-align: left;
+  padding-bottom: 0.5rem;
+  font-weight: 700;
+}
+
+.job-table th,
+.job-table td {
+  padding: 0.75rem;
+  border: 1px solid #b1b4b6;
+  text-align: left;
+  vertical-align: top;
+}
+
+.job-table th {
+  background: #f3f2f1;
+}
+
+.job-fuel {
+  margin: 0.5rem 0;
+  padding: 0.75rem;
+  border-left: 0.3rem solid #b25e00;
+  background: #fff4e5;
+  color: #0b0c0c;
+}
+
+.job-fuel-missing {
+  border-color: #b10e1e;
+}
+
+.job-admin-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-bottom: 0;
+}
+
+.job-status {
+  text-transform: capitalize;
+}
+
+.job-details dt {
+  margin-top: 0.75rem;
+  font-weight: 700;
+}
+
+.job-details dd {
+  margin: 0.25rem 0;
+}
+
 /* Text the customer or garage typed over several lines (W-16). */
 .multiline {
   white-space: pre-line;
@@ -272,6 +347,16 @@ body {
   box-sizing: border-box;
   color: var(--cancel-navy);
   font-family: Arial, Helvetica, sans-serif;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* T-58.3 / W-32: Booking reassignment and rescheduling. */
+
+.reassignment-page {
+  max-width: 76rem;
+  margin: 0 auto;
+  color: #162e3b;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -383,6 +468,104 @@ body {
   font-weight: 700;
 }
 
+.reassignment-page *,
+.reassignment-page *::before,
+.reassignment-page *::after {
+  box-sizing: border-box;
+}
+
+.reassignment-page .reassignment-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+  margin-bottom: 1.5rem;
+}
+
+.reassignment-page a {
+  color: #005a70;
+  text-decoration: underline;
+  text-underline-offset: 0.2rem;
+}
+
+.reassignment-page a:hover {
+  text-decoration-thickness: 0.15rem;
+}
+
+.reassignment-page .reassignment-header {
+  margin-bottom: 1.75rem;
+}
+
+.reassignment-page h1 {
+  margin: 0 0 0.5rem;
+  font-size: clamp(1.65rem, 4vw, 2.3rem);
+  line-height: 1.2;
+}
+
+.reassignment-page h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.35rem;
+  line-height: 1.3;
+}
+
+.reassignment-page h3 {
+  margin: 0 0 0.75rem;
+  font-size: 1.1rem;
+}
+
+.reassignment-page .reassignment-header p {
+  color: #47616c;
+  margin: 0;
+  max-width: 48rem;
+}
+
+.reassignment-page .reassignment-card {
+  min-width: 0;
+  padding: 1.5rem;
+  background: #fff;
+  border: 1px solid #dae3e6;
+  border-radius: 0.5rem;
+}
+
+.reassignment-page .booking-summary {
+  margin-bottom: 1.5rem;
+  border-top: 0.3rem solid #162e3b;
+}
+
+.reassignment-page .booking-summary-grid,
+.reassignment-page .alternative-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+  gap: 1rem;
+  margin: 1rem 0 0;
+}
+
+.reassignment-page .booking-summary-grid > div,
+.reassignment-page .alternative-summary > div {
+  min-width: 0;
+  padding: 0.85rem;
+  background: #f3f6f7;
+  border-radius: 0.35rem;
+}
+
+.reassignment-page dt {
+  color: #47616c;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.reassignment-page dd {
+  margin: 0.25rem 0 0;
+  font-weight: 600;
+}
+
+.reassignment-page .booking-status {
+  display: inline-block;
+  padding: 0.25rem 0.6rem;
+  border-radius: 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
 .cancellation-status-confirmed {
   background: #dff4e8;
   color: #14532d;
@@ -396,6 +579,23 @@ body {
 .cancellation-columns {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 1.5rem;
+}
+
+.reassignment-page .booking-status-confirmed {
+  background: #d9f2e6;
+  color: #005a30;
+}
+
+.reassignment-page .booking-status-flagged {
+  background: #fff1cf;
+  color: #704600;
+}
+
+.reassignment-page .reassignment-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: 1.5rem;
 }
@@ -471,6 +671,145 @@ body {
 .cancellation-error {
   color: #a51d2d;
   font-weight: 600;
+  margin: 0;
+  font-size: 0.925rem;
+}
+
+.reassignment-page .reassignment-form {
+  display: grid;
+  gap: 1.25rem;
+  margin-top: 1.25rem;
+  min-width: 0;
+}
+
+.reassignment-page .reassignment-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.reassignment-page label {
+  font-weight: 600;
+}
+
+.reassignment-page .field-hint {
+  margin: 0;
+  color: #47616c;
+  font-size: 0.925rem;
+}
+
+.reassignment-page select,
+.reassignment-page textarea,
+.reassignment-page input[type='date'],
+.reassignment-page input[type='time'] {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.85rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid #627d88;
+  border-radius: 0.35rem;
+  background: #fff;
+  color: #162e3b;
+  font: inherit;
+}
+
+.reassignment-page textarea {
+  min-height: 8rem;
+  resize: vertical;
+}
+
+.reassignment-page .appointment-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.reassignment-page .reassignment-primary,
+.reassignment-page .reassignment-secondary {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 2.85rem;
+  padding: 0.75rem 1rem;
+  border: 2px solid #162e3b;
+  border-radius: 0.35rem;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.reassignment-page .reassignment-primary {
+  background: #162e3b;
+  color: #fff;
+}
+
+.reassignment-page .reassignment-primary:hover {
+  background: #254c5e;
+  border-color: #254c5e;
+}
+
+.reassignment-page .reassignment-secondary {
+  background: #fff;
+  color: #162e3b;
+}
+
+.reassignment-page .reassignment-secondary:hover {
+  background: #e8f0f3;
+}
+
+.reassignment-page button:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.reassignment-page :focus-visible {
+  outline: 3px solid #005a70;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px #ffdd00;
+}
+
+.reassignment-page .alternative-preview {
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid #dae3e6;
+}
+
+.reassignment-page .availability-warning,
+.reassignment-page .availability-success {
+  margin: 1rem 0;
+  padding: 1rem;
+  border-left: 0.3rem solid;
+  border-radius: 0.25rem;
+}
+
+.reassignment-page .availability-warning {
+  background: #fff7e6;
+  border-color: #b36b00;
+  color: #704600;
+}
+
+.reassignment-page .availability-success {
+  background: #e5f5ed;
+  border-color: #00703c;
+  color: #005a30;
+}
+
+.reassignment-page .error-summary {
+  margin-bottom: 1.5rem;
+  padding: 1.25rem;
+  border: 3px solid #b10e1e;
+  background: #fff5f5;
+  border-radius: 0.35rem;
+}
+
+.reassignment-page .error-summary a,
+.reassignment-page .field-error {
+  color: #b10e1e;
+  font-weight: 600;
+}
+
+.reassignment-page .field-error {
   margin: 0;
   font-size: 0.925rem;
 }
@@ -598,6 +937,23 @@ body {
   }
 }
 
+.reassignment-page [aria-invalid='true'] {
+  border: 2px solid #b10e1e;
+}
+
+.reassignment-page .reassignment-footer {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid #dae3e6;
+  color: #47616c;
+}
+
+@media (max-width: 56rem) {
+  .reassignment-page .reassignment-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 540px) {
   .cancellation-page {
     margin: 1rem auto;
@@ -662,4 +1018,65 @@ body {
 
 .day-schedule .schedule-flash .flash-message {
   margin: 0;
+}
+
+@media (max-width: 36rem) {
+  .reassignment-page .reassignment-card {
+    padding: 1rem;
+  }
+
+  .reassignment-page .appointment-fields,
+  .reassignment-page .booking-summary-grid,
+  .reassignment-page .alternative-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .reassignment-page .reassignment-primary,
+  .reassignment-page .reassignment-secondary {
+    width: 100%;
+  }
+}
+
+/* T-58.3: W-32 booking summary refinements. */
+
+.reassignment-page .booking-summary-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.reassignment-page .booking-summary-grid > div {
+  padding: 1rem;
+}
+
+.reassignment-page .booking-summary-grid dt {
+  margin-bottom: 0.35rem;
+}
+
+.reassignment-page .booking-summary-grid dd {
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.reassignment-page .appointment-fields .reassignment-field {
+  display: flex;
+  flex-direction: column;
+}
+
+.reassignment-page .appointment-fields input {
+  margin-top: auto;
+}
+
+.reassignment-page .reassignment-navigation a {
+  font-weight: 600;
+}
+
+@media (max-width: 65rem) {
+  .reassignment-page .booking-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 36rem) {
+  .reassignment-page .booking-summary-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

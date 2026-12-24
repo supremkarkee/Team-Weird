@@ -97,7 +97,7 @@ import * as repo from './repository.js';
  * Filters are validated (unknown ones refused, 400) and passed as parameters (US-GAD-01 AC3).
  * @param {BookingFilters} filters Search criteria; use {} for all permitted records.
  * @param {Actor} actor Trusted session identity; service must enforce GARAGE_ADMIN.
- * @param {ReadOptions} [options] Optional shared database connection.
+ * @param {ReadOptions & {activeOnly?: boolean}} [options] Optional database connection and active booking restriction (T-58.3).
  * @returns {Promise<BookingSummary[]>} Matching bookings, or [] when none match.
  */
 export async function find(filters, actor, options = {}) {

@@ -58,6 +58,14 @@
                           Cancel booking
                         </a>
                       {% endif %}
+                      {% if cell.booking.canReassign %}
+                        <p>
+                          <a href="/admin/bookings/{{ cell.booking.id }}/reassign"
+                             aria-label="Reassign or reschedule {{ cell.booking.service }} at {{ cell.booking.startLabel }} with {{ cell.booking.technician }}">
+                            Reassign or reschedule
+                          </a>
+                        </p>
+                      {% endif %}
                     </article>
                   {% else %}<span class="schedule-empty" aria-hidden="true">—</span>{% endif %}
                 </td>

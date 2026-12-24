@@ -1,0 +1,13 @@
+{# US-BK-09: one escaped safety presentation for the list and the read-only job view. #}
+{% macro fuelInformation(job) %}
+  {% if job.fuelType %}
+    <p class="job-fuel"><strong>Fuel type: {{ job.fuelType }}</strong></p>
+  {% elif job.adminNote %}
+    <section class="job-fuel" aria-label="Vehicle and fuel information from admin note">
+      <strong>Vehicle and fuel information — admin note</strong>
+      <p class="job-admin-note">{{ job.adminNote }}</p>
+    </section>
+  {% else %}
+    <p class="job-fuel job-fuel-missing"><strong>Fuel type unavailable</strong></p>
+  {% endif %}
+{% endmacro %}
