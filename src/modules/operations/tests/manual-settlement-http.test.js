@@ -891,3 +891,252 @@ describe('T-68.4 settlement confirmation and recovery', () => {
     assert.equal((await readInvoices(id)).length, 2);
   });
 });
+
+describe('T-68.4 duplicate HTTP settlement protection', () => {
+  test('BR-39: rejects a repeated settlement submission', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    await submit({
+      externalReference: 'ORIGINAL-107',
+    }).expect(303);
+
+    await submit({
+      externalReference: 'DUPLICATE-107',
+    }).expect(409);
+
+    const payments = await readSettlements(id);
+
+    assert.equal(payments.length, 1);
+    assert.equal(payments[0].external_reference, 'ORIGINAL-107');
+    assert.equal((await readBooking(id)).balance_status, 'SETTLED');
+  });
+
+  test('replaying an identical request preserves the original transaction', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    const values = {
+      externalReference: 'REPLAY-107',
+    };
+
+    await submit(values).expect(303);
+
+    const original = await readSettlements(id);
+
+    await submit(values).expect(409);
+
+    assert.deepEqual(await readSettlements(id), original);
+  });
+
+  test('duplicate submission preserves the complete booking record', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    await submit({
+      externalReference: 'BOOKING-107',
+    }).expect(303);
+
+    const original = await readBooking(id);
+
+    await submit({
+      externalReference: 'SECOND-107',
+    }).expect(409);
+
+    assert.deepEqual(await readBooking(id), original);
+  });
+
+  test('duplicate submission preserves existing invoices', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    await submit({
+      externalReference: 'INVOICE-107',
+    }).expect(303);
+
+    const original = await readInvoices(id);
+
+    assert.equal(original.length, 2);
+
+    await submit({
+      externalReference: 'DUPLICATE-INVOICE-107',
+    }).expect(409);
+
+    assert.deepEqual(await readInvoices(id), original);
+  });
+
+  test('duplicate submission creates no additional settlement audit event', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    await submit({
+      externalReference: 'AUDIT-107',
+    }).expect(303);
+
+    const original = await readSettlementAudit(id);
+
+    assert.equal(original.length, 1);
+
+    await submit({
+      externalReference: 'DUPLICATE-AUDIT-107',
+    }).expect(409);
+
+    assert.deepEqual(await readSettlementAudit(id), original);
+  });
+});
+
+async function prepareCompetingAdministrators() {
+  const id = await outstandingBooking();
+
+  const secondAdmin = {
+    id: randomUUID(),
+    role: 'GARAGE_ADMIN',
+  };
+
+  await pool.query(
+    `INSERT INTO app_user(id, email, role, status)
+     VALUES ($1, $2, $3, 'ACTIVE')`,
+    [secondAdmin.id, `${secondAdmin.id}@test.invalid`, secondAdmin.role],
+  );
+
+  await pool.query(
+    `INSERT INTO staff_profile(user_id, full_name)
+     VALUES ($1, $2)`,
+    [secondAdmin.id, 'Second Settlement Administrator'],
+  );
+
+  const actors = [admin, secondAdmin];
+
+  const clients = await Promise.all(actors.map((actor) => agent(actor)));
+
+  const url = settlementUrl(id);
+
+  const pages = await Promise.all(
+    clients.map((client) => client.get(url).set('Host', host).expect(200)),
+  );
+
+  const tokens = pages.map((page) => extractToken(extractSettlementForm(page.text)));
+
+  assert.notEqual(tokens[0], tokens[1]);
+
+  const references = ['ADMIN-A-107', 'ADMIN-B-107'];
+
+  function send(index) {
+    return clients[index].post(url).set('Host', host).type('form').send({
+      _csrf: tokens[index],
+      externalReference: references[index],
+    });
+  }
+
+  return {
+    id,
+    actors,
+    references,
+    send,
+  };
+}
+
+async function raceSettlementRequests() {
+  const context = await prepareCompetingAdministrators();
+
+  const responses = await Promise.all([context.send(0), context.send(1)]);
+
+  const statuses = responses.map((response) => response.status).sort((a, b) => a - b);
+
+  assert.deepEqual(statuses, [303, 409]);
+
+  const winnerIndex = responses.findIndex((response) => response.status === 303);
+
+  return {
+    ...context,
+    responses,
+    winnerIndex,
+  };
+}
+
+describe('T-68.4 concurrent administrator HTTP settlement', () => {
+  test('two simultaneous administrators produce one success and one conflict', async () => {
+    const { id, responses, winnerIndex } = await raceSettlementRequests();
+
+    assert.equal(responses[winnerIndex].headers.location, `${path}/${id}`);
+
+    assert.equal((await readBooking(id)).balance_status, 'SETTLED');
+  });
+
+  test('concurrent requests create exactly one successful transaction', async () => {
+    const { id } = await raceSettlementRequests();
+
+    const payments = await readSettlements(id);
+
+    assert.equal(payments.length, 1);
+    assert.equal(payments[0].status, 'SUCCEEDED');
+    assert.equal(payments[0].amount_pence, 5400);
+  });
+
+  test('records only the winning administrator payment reference', async () => {
+    const { id, references, winnerIndex } = await raceSettlementRequests();
+
+    const payments = await readSettlements(id);
+
+    assert.equal(payments.length, 1);
+
+    assert.equal(payments[0].external_reference, references[winnerIndex]);
+
+    assert.notEqual(payments[0].external_reference, references[1 - winnerIndex]);
+  });
+
+  test('attributes the transaction to the winning authenticated administrator', async () => {
+    const { id, actors, winnerIndex } = await raceSettlementRequests();
+
+    const [payment] = await readSettlements(id);
+
+    assert.equal(payment.processed_by, actors[winnerIndex].id);
+  });
+
+  test('concurrent requests create exactly one balance invoice', async () => {
+    const { id } = await raceSettlementRequests();
+
+    const [payment] = await readSettlements(id);
+    const invoices = await readInvoices(id);
+
+    assert.equal(invoices.length, 2);
+
+    const balanceInvoices = invoices.filter((invoice) => invoice.transaction_id === payment.id);
+
+    assert.equal(balanceInvoices.length, 1);
+    assert.equal(balanceInvoices[0].amount_pence, 5400);
+
+    assert.ok(
+      invoices.some(
+        (invoice) => invoice.invoice_number === 'INV-000123' && invoice.amount_pence === 600,
+      ),
+    );
+  });
+
+  test('concurrent requests create one correctly attributed audit event', async () => {
+    const { id, actors, winnerIndex } = await raceSettlementRequests();
+
+    const events = await readSettlementAudit(id);
+
+    assert.equal(events.length, 1);
+    assert.equal(events[0].actor_user_id, actors[winnerIndex].id);
+    assert.equal(events[0].actor_role_snapshot, 'GARAGE_ADMIN');
+    assert.equal(events[0].from_state, 'OUTSTANDING');
+    assert.equal(events[0].to_state, 'SETTLED');
+  });
+
+  test('rejects a stale confirmation form opened before another administrator settled', async () => {
+    const { id, send, actors } = await prepareCompetingAdministrators();
+
+    await send(0).expect(303);
+
+    const bookingBefore = await readBooking(id);
+    const paymentsBefore = await readSettlements(id);
+    const invoicesBefore = await readInvoices(id);
+    const auditBefore = await readSettlementAudit(id);
+
+    await send(1).expect(409);
+
+    assert.deepEqual(await readBooking(id), bookingBefore);
+    assert.deepEqual(await readSettlements(id), paymentsBefore);
+    assert.deepEqual(await readInvoices(id), invoicesBefore);
+    assert.deepEqual(await readSettlementAudit(id), auditBefore);
+
+    assert.equal(paymentsBefore[0].processed_by, actors[0].id);
+  });
+});
