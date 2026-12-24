@@ -29,7 +29,7 @@ T-21.1 keeps `createGatewayClient`, `createIdempotencyKey`, `GatewayError` and
 local `gateway-client.js` and `crypto.js` files directly; these helpers must not be
 re-exported from `index.js` or imported by other application modules. T-41 publishes
 the deposit and deposit refund (below); T-57.3 publishes the balance operation and
-T-64 will publish reconciliation when implemented. Pass shared
+T-64 the garage admin's money actions. Pass shared
 config to the internal factories; imports remain configuration-free.
 Only `gateway-client.js` may make gateway HTTP
 requests. It follows `gateway/README.md`, signs requests, never retries money calls
@@ -79,6 +79,18 @@ T-96 publishes read-only money lists for other pairs' screens (US-GAD-02), in
 W-28's counts are the lengths of the two queues. The queues read the booking's start,
 registration and balance, never change it. No list returns a card token or a customer's
 name, address or contact details: a screen that needs those asks bookings.
+
+T-64 publishes the money actions for Pair 3's screens, in `admin-service.js`. Each checks the
+role itself and owns its transactions, so callers must not wrap them in one:
+
+- `goodwillAccount(bookingId, actor)` and `refundGoodwill(bookingId, { refundPercent, reason,
+expectedRefundablePence }, actor)`: W-38, US-BK-14, F/C-2.3. The cap is checked under the
+  booking's row lock. PENDING refunds, and FAILED ones nothing replaces yet, count against it.
+  One SERVICE_REFUND row per charge, balance first, keyed booking + SERVICE_REFUND + sequence.
+  `expectedRefundablePence` is compared only; it stops a double-click refunding twice (BR-17).
+- `settleManually(bookingId, { externalReference }, actor)`: US-BK-15, F/C-4.1. The one place
+  this module changes a booking: `balance_status` OUTSTANDING to SETTLED, never `status`.
+- `gatewayStatus(actor)`: W-42, US-STF-06. TECH_ADMIN only.
 
 ## Rules and testing
 

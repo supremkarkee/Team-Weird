@@ -209,17 +209,23 @@ export async function findDepositRefund(bookingId, db) {
   return r && { ...toTransaction(r), creditNoteNumber: r.invoice_number };
 }
 
-/** One transaction by ID, with the charge reference of the transaction it refunds. */
+/**
+ * One transaction by ID, with the charge reference of the transaction it refunds, and the
+ * sequence in its key if it has one (BR-17: booking + type + sequence).
+ */
 export async function findTransaction(transactionId, db) {
   const { rows } = await db.query(
-    `SELECT ${TRANSACTION_COLUMNS}, o.gateway_tx_ref AS refunds_charge_ref
+    `SELECT ${TRANSACTION_COLUMNS}, o.gateway_tx_ref AS refunds_charge_ref,
+            nullif(split_part(t.idempotency_key, ':', 3), '')::int AS key_sequence
      FROM payment_transaction t
      LEFT JOIN payment_transaction o ON o.id = t.refunds_transaction_id
      WHERE t.id = $1`,
     [transactionId],
   );
   const r = rows[0];
-  return r && { ...toTransaction(r), refundsChargeRef: r.refunds_charge_ref };
+  return (
+    r && { ...toTransaction(r), refundsChargeRef: r.refunds_charge_ref, sequence: r.key_sequence }
+  );
 }
 
 // ---------------------------------------------------------------------------
