@@ -17,6 +17,7 @@ const tables = [
   'payment_transaction',
   'invoice',
   'audit_event',
+  'calendar_day',
 ];
 const own = await createOwnSchema('admin_bookings', tables);
 export const { pool } = await import('../../../../shared/db.js');

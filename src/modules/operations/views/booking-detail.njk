@@ -1,8 +1,11 @@
 {# W-31 · US-GAD-01 / US-GAD-03 #}
 {% extends "layouts/staff.njk" %}
+{% from "partials/flash.njk" import flashMessage %}
 {% block title %}Booking detail{% endblock %}
 {% block content %}
 <div class="ops-bookings">
+  {% for item in messages %}{{ flashMessage(item.message) }}{% endfor %}
+  {% if warning %}{{ flashMessage(warning, 'alert') }}{% endif %}
   <a href="/admin/bookings">Back to booking search</a>
   <h1>{{ booking.serviceNameSnapshot }} · {{ booking.registrationSnapshot or 'Garage booking' }}</h1>
   <p>Booking {{ booking.id }}</p>
@@ -28,7 +31,13 @@
   <div class="ops-actions">
     {% if canMove %}<a href="/admin/bookings/{{ booking.id }}/reassign">Reassign or reschedule</a>{% endif %}
     {% if canCancel %}<a href="/admin/bookings/{{ booking.id }}/cancel">Cancel booking</a>{% endif %}
-    {% if showNoShow %}<button type="button" disabled>Mark no-show</button>{% endif %}
+    {% if showNoShow %}
+      <form method="post" action="/admin/bookings/{{ booking.id }}/no-show">
+        <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+        <button type="submit" data-disable-on-submit {% if not noShowDue %}disabled{% endif %}>Mark no-show</button>
+        {% if not noShowDue %}Available {{ noShowGraceMinutes }} minutes after the start.{% endif %}
+      </form>
+    {% endif %}
     {% if showGoodwill %}<button type="button" disabled>Goodwill refund</button> <span>Refund processing is not available here yet.</span>{% endif %}
   </div>
   <h2>Invoices and credit notes</h2>

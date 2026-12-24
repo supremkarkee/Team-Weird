@@ -2,7 +2,8 @@ import { ForbiddenError } from '../../shared/errors.js';
 import * as bookings from '../bookings/index.js';
 import * as payments from '../payments/index.js';
 import * as staff from '../staff/index.js';
-import { historyForBooking, hasStarted } from './booking-detail-repository.js';
+import { historyForBooking, appointmentTiming } from './booking-detail-repository.js';
+import { getSettings } from '../garage/index.js';
 
 const london = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/London',
@@ -15,12 +16,14 @@ const label = (value) => value?.replaceAll('_', ' ').toLowerCase() || '—';
 export async function bookingDetail(id, actor, db) {
   if (!actor?.id || actor.role !== 'GARAGE_ADMIN') throw new ForbiddenError('wrong_role');
   const booking = await bookings.get(id, actor, { db });
-  const [invoices, events, technicians, started] = await Promise.all([
+  const [invoices, events, technicians, settings] = await Promise.all([
     payments.listInvoicesForBooking(booking.id, actor, { db }),
     historyForBooking(booking.id, db),
     staff.listActiveTechnicians({ db }),
-    hasStarted(booking.startAt, db),
+    getSettings({ db }),
   ]);
+  const { noShowGraceMinutes } = settings;
+  const { started, due } = await appointmentTiming(booking.startAt, noShowGraceMinutes, db);
   const active = ['CONFIRMED', 'REASSIGNMENT_REQUIRED'].includes(booking.status);
   return {
     booking,
@@ -33,6 +36,8 @@ export async function bookingDetail(id, actor, db) {
     canMove: active && !started,
     canCancel: active,
     showNoShow: booking.status === 'CONFIRMED',
+    noShowDue: due,
+    noShowGraceMinutes,
     showGoodwill: ['COMPLETED', 'NO_SHOW', 'UNRESOLVED'].includes(booking.status),
     invoices: invoices.map((i) => ({
       number: i.number,
@@ -53,4 +58,10 @@ export async function bookingDetail(id, actor, db) {
       reason: e.reason,
     })),
   };
+}
+
+/** US-BK-16: the public T-94 action owns all locks, timing, state changes and audit. */
+export async function markAbsent(id, actor) {
+  if (!actor?.id || actor.role !== 'GARAGE_ADMIN') throw new ForbiddenError('wrong_role');
+  await bookings.markNoShow(id, actor);
 }

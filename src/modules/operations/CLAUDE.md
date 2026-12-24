@@ -45,6 +45,10 @@ exposing IDs or widening the staff interface. This limitation is documented for 
 
 ## Rules and testing
 
+T-60.3 (#98): W-31 posts to /admin/bookings/:bookingId/no-show with CSRF protection.
+Show the control only for CONFIRMED and enable it at start + CFG-15 by the DB clock.
+Only bookings.markNoShow may perform TR-07. See [T-60.3](../../../docs/development/T-60.3-no-show.md).
+
 W-31 (#100) opens from W-30 via GET /admin/bookings/:bookingId. Use bookings.get
 (including the T-95 vehicle projection) and payments.listInvoicesForBooking. Read only
 BOOKING audit events for the authorised ID; never query security logs or expose raw

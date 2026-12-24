@@ -11,8 +11,12 @@ export async function historyForBooking(id, db) {
   return rows;
 }
 
-/** T-94 refuses moves once the appointment has begun (BR-36, BR-45). */
-export async function hasStarted(startAt, db) {
-  const { rows } = await db.query('SELECT now() >= $1::timestamptz AS started', [startAt]);
-  return rows[0].started;
+/** BR-36/40/45: one database instant for both controls. T-94 checks again under lock. */
+export async function appointmentTiming(startAt, graceMinutes, db) {
+  const { rows } = await db.query(
+    `SELECT now() >= $1::timestamptz AS started,
+            now() >= $1::timestamptz + make_interval(mins => $2::int) AS due`,
+    [startAt, graceMinutes],
+  );
+  return rows[0];
 }
