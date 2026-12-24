@@ -764,3 +764,242 @@ describe('T-67.4 financial record preservation', () => {
     assert.equal((await readPayments(otherId)).length, 0);
   });
 });
+
+/**
+ * T-67.4 invoice and audit integrity.
+ * Rejected and unavailable goodwill submissions must preserve
+ * existing financial documents and booking history.
+ */
+describe('T-67.4 invoice and audit integrity', () => {
+  async function prepareHistory(status = 'COMPLETED') {
+    const context = await prepareGoodwill(status);
+
+    await addHistory(context.id);
+
+    return context;
+  }
+
+  async function readInvoices(id) {
+    const result = await pool.query(
+      `SELECT *
+       FROM invoice
+       WHERE booking_id = $1
+       ORDER BY invoice_number`,
+      [id],
+    );
+
+    return result.rows;
+  }
+
+  async function readAudit(id) {
+    const result = await pool.query(
+      `SELECT *
+       FROM audit_event
+       WHERE entity_id = $1
+         AND entity_type = 'BOOKING'
+       ORDER BY occurred_at, action`,
+      [id],
+    );
+
+    return result.rows;
+  }
+
+  async function unavailable(context, extra = {}) {
+    return context
+      .submit({
+        refundPercent: '50',
+        reason: validReason,
+        ...extra,
+      })
+      .expect(503);
+  }
+
+  for (const status of ['COMPLETED', 'NO_SHOW', 'UNRESOLVED']) {
+    test(`preserves the original deposit invoice for ${status}`, async () => {
+      const context = await prepareHistory(status);
+
+      const before = await readInvoices(context.id);
+
+      assert.equal(before.length, 1);
+      assert.equal(before[0].invoice_number, 'INV-000123');
+      assert.equal(before[0].document_type, 'INVOICE');
+      assert.equal(before[0].amount_pence, 600);
+
+      await unavailable(context);
+
+      assert.deepEqual(await readInvoices(context.id), before);
+    });
+
+    test(`preserves booking audit history for ${status}`, async () => {
+      const context = await prepareHistory(status);
+
+      const before = await readAudit(context.id);
+
+      assert.equal(before.length, 2);
+
+      assert.deepEqual(
+        before.map((event) => event.action),
+        ['BOOKING_CONFIRMED', 'BOOKING_REASSIGNED'],
+      );
+
+      await unavailable(context);
+
+      assert.deepEqual(await readAudit(context.id), before);
+    });
+  }
+
+  test('unavailable full refund creates no credit note', async () => {
+    const context = await prepareHistory();
+
+    await unavailable(context, {
+      refundPercent: '100',
+    });
+
+    const documents = await readInvoices(context.id);
+
+    assert.equal(documents.length, 1);
+
+    assert.equal(
+      documents.some((document) => document.document_type === 'CREDIT_NOTE'),
+      false,
+    );
+  });
+
+  test('preserves invoice association with the original deposit', async () => {
+    const context = await prepareHistory();
+
+    await unavailable(context);
+
+    const result = await pool.query(
+      `SELECT
+         i.invoice_number,
+         i.amount_pence AS invoice_amount,
+         p.amount_pence AS payment_amount,
+         p.type,
+         p.status
+       FROM invoice i
+       JOIN payment_transaction p
+         ON p.id = i.transaction_id
+       WHERE i.booking_id = $1
+         AND p.booking_id = $1`,
+      [context.id],
+    );
+
+    assert.equal(result.rowCount, 1);
+
+    const record = result.rows[0];
+
+    assert.equal(record.invoice_number, 'INV-000123');
+    assert.equal(record.invoice_amount, 600);
+    assert.equal(record.payment_amount, 600);
+    assert.equal(record.type, 'DEPOSIT');
+    assert.equal(record.status, 'SUCCEEDED');
+  });
+
+  test('invalid percentage preserves invoice and audit records', async () => {
+    const context = await prepareHistory();
+
+    const invoices = await readInvoices(context.id);
+    const audit = await readAudit(context.id);
+
+    await context
+      .submit({
+        refundPercent: '101',
+        reason: validReason,
+      })
+      .expect(400);
+
+    assert.deepEqual(await readInvoices(context.id), invoices);
+    assert.deepEqual(await readAudit(context.id), audit);
+  });
+
+  test('missing reason preserves invoice and audit records', async () => {
+    const context = await prepareHistory();
+
+    const invoices = await readInvoices(context.id);
+    const audit = await readAudit(context.id);
+
+    await context
+      .submit({
+        refundPercent: '50',
+        reason: '',
+      })
+      .expect(400);
+
+    assert.deepEqual(await readInvoices(context.id), invoices);
+    assert.deepEqual(await readAudit(context.id), audit);
+  });
+
+  test('CSRF rejection creates no financial documents or booking events', async () => {
+    const context = await prepareHistory();
+
+    const invoices = await readInvoices(context.id);
+    const audit = await readAudit(context.id);
+
+    await context
+      .submit({
+        _csrf: 'invalid-test-token',
+        refundPercent: '100',
+        reason: validReason,
+      })
+      .expect(403);
+
+    assert.deepEqual(await readInvoices(context.id), invoices);
+    assert.deepEqual(await readAudit(context.id), audit);
+  });
+
+  test('repeated unavailable requests create no duplicate documents or events', async () => {
+    const context = await prepareHistory();
+
+    const invoices = await readInvoices(context.id);
+    const audit = await readAudit(context.id);
+
+    await unavailable(context);
+    await unavailable(context);
+    await unavailable(context);
+
+    assert.deepEqual(await readInvoices(context.id), invoices);
+    assert.deepEqual(await readAudit(context.id), audit);
+  });
+
+  test('submitted audit overrides cannot rewrite existing booking history', async () => {
+    const context = await prepareHistory();
+
+    const before = await readAudit(context.id);
+
+    await unavailable(context, {
+      actorId: tech.id,
+      actorRole: 'SUPER_ADMIN',
+      auditAction: 'GOODWILL_REFUND_COMPLETED',
+      fromState: 'CONFIRMED',
+      toState: 'REFUNDED',
+    });
+
+    assert.deepEqual(await readAudit(context.id), before);
+  });
+
+  test('submitted invoice overrides cannot modify existing documents', async () => {
+    const context = await prepareHistory();
+
+    const before = await readInvoices(context.id);
+
+    await unavailable(context, {
+      invoiceNumber: 'REPLACEMENT-106',
+      documentType: 'CREDIT_NOTE',
+      amountPence: '999999',
+    });
+
+    assert.deepEqual(await readInvoices(context.id), before);
+  });
+
+  test('unavailable response excludes private invoice information', async () => {
+    const context = await prepareHistory();
+
+    const response = await unavailable(context);
+
+    assert.ok(!response.text.includes('Private customer'));
+    assert.ok(!response.text.includes('Private address'));
+    assert.ok(!response.text.includes('private-token'));
+    assert.ok(!response.text.includes('private-gateway'));
+  });
+});
