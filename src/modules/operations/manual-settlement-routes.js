@@ -55,7 +55,9 @@ function renderSettlement(res, settlement, { status = 200, values = {}, errors =
     settlement,
     bookingUrl,
     settlementUrl: bookingUrl + '/manual-settlement',
-    paymentsUrl: '/admin/payments',
+    // T-69.4 owns the payment dashboard. Use booking navigation
+    // until its administrator route is registered.
+    paymentsUrl: null,
     processingAvailable: true,
     values,
     errors,

@@ -16,7 +16,9 @@
     aria-label="Settlement navigation"
   >
     <a href="/">Garage admin dashboard</a>
-    <a href="{{ paymentsUrl }}">Payments and queues</a>
+    {% if paymentsUrl %}
+      <a href="{{ paymentsUrl }}">Payments and queues</a>
+    {% endif %}
     <a href="{{ bookingUrl }}">Booking details</a>
   </nav>
 
@@ -199,12 +201,21 @@
           Confirm manual settlement
         </button>
 
-        <a
-          href="{{ paymentsUrl }}"
-          class="manual-settlement-return"
-        >
-          Cancel and return to payments
-        </a>
+        {% if paymentsUrl %}
+          <a
+            href="{{ paymentsUrl }}"
+            class="manual-settlement-return"
+          >
+            Cancel and return to payments
+          </a>
+        {% else %}
+          <a
+            href="{{ bookingUrl }}"
+            class="manual-settlement-return"
+          >
+            Cancel and return to booking
+          </a>
+        {% endif %}
       </form>
     </section>
 

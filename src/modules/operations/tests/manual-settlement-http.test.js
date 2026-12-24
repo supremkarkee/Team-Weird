@@ -1291,3 +1291,71 @@ describe('T-68.4 W-31 settlement navigation', () => {
     assert.deepEqual(await readSettlementAudit(id), originalAudit);
   });
 });
+
+describe('T-68.4 payment dashboard fallback', () => {
+  test('does not expose an unavailable payment dashboard link', async () => {
+    const { page } = await prepareSettlement();
+
+    assert.doesNotMatch(page.text, /href="\/admin\/payments"/);
+
+    assert.doesNotMatch(page.text, /Payments and queues/);
+  });
+
+  test('provides a booking-specific cancellation destination', async () => {
+    const { id, page } = await prepareSettlement();
+
+    const link = page.text.match(
+      /<a\s+href="([^"]+)"\s+class="manual-settlement-return"\s*>\s*Cancel and return to booking\s*<\/a>/,
+    );
+
+    assert.ok(link);
+
+    assert.equal(link[1], `${path}/${id}`);
+  });
+
+  test('returns to the original booking without settling its balance', async () => {
+    const { id, client, page } = await prepareSettlement();
+
+    const original = await readBooking(id);
+
+    const link = page.text.match(/<a\s+href="([^"]+)"\s+class="manual-settlement-return"/);
+
+    assert.ok(link);
+
+    const response = await client.get(link[1]).set('Host', host).expect(200);
+
+    assert.ok(response.text.includes(id));
+
+    assert.deepEqual(await readBooking(id), original);
+    assert.equal((await readSettlements(id)).length, 0);
+    assert.equal((await readSettlementAudit(id)).length, 0);
+  });
+
+  test('cancelling settlement preserves the original deposit invoice', async () => {
+    const { id, client, page } = await prepareSettlement();
+
+    const invoices = await readInvoices(id);
+
+    const link = page.text.match(/<a\s+href="([^"]+)"\s+class="manual-settlement-return"/);
+
+    assert.ok(link);
+
+    await client.get(link[1]).set('Host', host).expect(200);
+
+    assert.deepEqual(await readInvoices(id), invoices);
+  });
+
+  test('retains safe booking navigation after validation errors', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    const response = await submit({
+      externalReference: '',
+    }).expect(400);
+
+    assert.match(response.text, /Cancel and return to booking/);
+
+    assert.ok(response.text.includes(`href="${path}/${id}"`));
+
+    assert.doesNotMatch(response.text, /href="\/admin\/payments"/);
+  });
+});

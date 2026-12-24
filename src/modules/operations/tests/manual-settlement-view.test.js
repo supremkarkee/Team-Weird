@@ -88,7 +88,7 @@ describe('T-68.4 manual settlement interface', () => {
     assert.match(form, /method="post"/);
   });
 
-  test('provides navigation to the payment queue', () => {
+  test('provides payment queue navigation when the dashboard URL is supplied', () => {
     const html = render();
 
     assert.match(html, /href="\/admin\/payments"/);
