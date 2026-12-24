@@ -160,11 +160,13 @@ export async function reschedule(bookingId, input, actor) {
  * @param {string} bookingId Booking UUID.
  * @param {{refundPercent: number, reason: string}} input Deposit refund percentage and reason.
  * @param {Actor} actor Trusted GARAGE_ADMIN identity.
+ * @param {{paymentDeps?: object}} [options] Trusted payment dependencies for isolated tests.
  * @returns {Promise<void>} Cancellation committed and refund outcome recorded for follow-up.
  */
-export async function cancelAsAdmin(bookingId, input, actor) {
+export async function cancelAsAdmin(bookingId, input, actor, { paymentDeps } = {}) {
   const actions = await import('./admin-actions.js');
-  await actions.cancelAsAdmin(bookingId, input, actor);
+
+  await actions.cancelAsAdmin(bookingId, input, actor, { paymentDeps });
 }
 
 /**

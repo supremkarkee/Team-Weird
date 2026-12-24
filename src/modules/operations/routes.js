@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { consumeFlash } from '../../shared/flash.js';
 import { requireRole } from '../../shared/auth.js';
 import { requirePortal } from '../../shared/portal.js';
 import { ValidationError } from '../../shared/errors.js';
@@ -33,7 +34,9 @@ export function createDayScheduleRouter({ db } = {}) {
   router.get('/', async (req, res) => {
     try {
       const schedule = await loadDaySchedule(req.query, req.user, { db });
+      res.set('Cache-Control', 'private, no-store');
       return res.render('operations/views/day-schedule.njk', {
+        flashMessages: consumeFlash(req),
         schedule,
         values: { day: schedule.day },
         errors: {},

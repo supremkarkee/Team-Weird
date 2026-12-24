@@ -30,6 +30,7 @@ import { accountDeletedPage, createDeleteAccountRouter } from './modules/account
 import {
   createDashboardRouter,
   createDayScheduleRouter,
+  createCancellationRouter,
   createReassignmentRouter,
 } from './modules/operations/index.js';
 import { router as garageRouter, listActiveServices, getSettings } from './modules/garage/index.js';
@@ -313,6 +314,8 @@ export function createApp({
     createDayScheduleRouter({ db }),
   );
 
+  // T-59.3 / US-BK-13: W-33 administrator booking cancellation.
+  app.use(createCancellationRouter({ db, paymentDeps }));
   // T-58.3 / W-32: Staff booking reassignment and rescheduling.
   // The router enforces staff portal and garage administrator access.
   app.use('/admin/bookings', createReassignmentRouter({ db }));

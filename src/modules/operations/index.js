@@ -2,5 +2,6 @@
 // W-28 remains the garage-admin staff home; W-29 uses /schedule.
 export { createDashboardRouter, createDayScheduleRouter } from './routes.js';
 
+export { createCancellationRouter } from './cancellation-routes.js';
 // T-58.3 / W-32: Administrator reassignment and rescheduling.
 export { createReassignmentRouter } from './reassignment-routes.js';
