@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { agent, booking, path, pool, host } from './helpers/admin-bookings.js';
+import {
+  agent,
+  booking,
+  path,
+  pool,
+  host,
+  tech,
+  admin,
+  customerHost,
+} from './helpers/admin-bookings.js';
 
 /**
  * T-67.4 / US-BK-14 / W-38
@@ -296,5 +305,223 @@ describe('T-67.4 valid input with unavailable payment processing', () => {
 
     assert.ok(form);
     assert.match(form[0], /<button\b[^>]*\bdisabled\b[^>]*>/);
+  });
+});
+
+/**
+ * T-67.4 POST security enforcement.
+ * Verify CSRF, role restrictions and booking-state rechecks
+ * through the complete application middleware pipeline.
+ */
+describe('T-67.4 POST security enforcement', () => {
+  async function bookingRecord(id) {
+    const result = await pool.query('SELECT * FROM booking WHERE id = $1', [id]);
+
+    return result.rows[0];
+  }
+
+  async function sessionToken(client) {
+    const page = await client.get('/').set('Host', host).expect(200);
+
+    const match = page.text.match(/name="_csrf"\s+value="([^"]+)"/);
+
+    assert.ok(match);
+    assert.ok(match[1]);
+
+    return match[1];
+  }
+
+  function postRefund(client, url, values = {}) {
+    return client
+      .post(url)
+      .set('Host', host)
+      .type('form')
+      .send({
+        refundPercent: '50',
+        reason: validReason,
+        ...values,
+      });
+  }
+
+  test('NFR-SEC-08: rejects a missing CSRF token', async () => {
+    const { client, url } = await prepareGoodwill();
+
+    await postRefund(client, url).expect(403);
+  });
+
+  test('NFR-SEC-08: rejects an empty CSRF token', async () => {
+    const { client, url } = await prepareGoodwill();
+
+    await postRefund(client, url, {
+      _csrf: '',
+    }).expect(403);
+  });
+
+  test('NFR-SEC-08: rejects an invalid CSRF token', async () => {
+    const { client, url } = await prepareGoodwill();
+
+    await postRefund(client, url, {
+      _csrf: 'invalid-test-token',
+    }).expect(403);
+  });
+
+  test('NFR-SEC-08: rejects a CSRF token from another session', async () => {
+    const { client, url } = await prepareGoodwill();
+
+    const otherSession = await agent();
+    const otherToken = await sessionToken(otherSession);
+
+    await postRefund(client, url, {
+      _csrf: otherToken,
+    }).expect(403);
+  });
+
+  test('CSRF rejection preserves the complete booking record', async () => {
+    const { id, client, url } = await prepareGoodwill();
+
+    const before = await bookingRecord(id);
+
+    await postRefund(client, url, {
+      _csrf: 'invalid-test-token',
+    }).expect(403);
+
+    assert.deepEqual(await bookingRecord(id), before);
+  });
+
+  test('MS-BK-09: rejects a technician with a valid session token', async () => {
+    const { url } = await prepareGoodwill();
+
+    const technician = await agent(tech);
+    const token = await sessionToken(technician);
+
+    await postRefund(technician, url, {
+      _csrf: token,
+    }).expect(403);
+  });
+
+  test('rejects administrator identity supplied by a technician', async () => {
+    const { url } = await prepareGoodwill();
+
+    const technician = await agent(tech);
+    const token = await sessionToken(technician);
+
+    await postRefund(technician, url, {
+      _csrf: token,
+      role: 'GARAGE_ADMIN',
+      actorId: admin.id,
+      administratorId: admin.id,
+    }).expect(403);
+  });
+
+  test('technician rejection preserves the original booking', async () => {
+    const { id, url } = await prepareGoodwill();
+
+    const before = await bookingRecord(id);
+
+    const technician = await agent(tech);
+    const token = await sessionToken(technician);
+
+    await postRefund(technician, url, {
+      _csrf: token,
+    }).expect(403);
+
+    assert.deepEqual(await bookingRecord(id), before);
+  });
+
+  test('rejects submission to the customer portal without a valid customer portal token', async () => {
+    const { client, url } = await prepareGoodwill();
+
+    await client
+      .post(url)
+      .set('Host', customerHost)
+      .type('form')
+      .send({
+        refundPercent: '50',
+        reason: validReason,
+      })
+      .expect(403);
+  });
+
+  test('authorisation occurs before refund field validation', async () => {
+    const { url } = await prepareGoodwill();
+
+    const technician = await agent(tech);
+    const token = await sessionToken(technician);
+
+    await postRefund(technician, url, {
+      _csrf: token,
+      refundPercent: '101',
+      reason: '',
+    }).expect(403);
+  });
+
+  test('rejects a malformed booking identifier with valid CSRF', async () => {
+    const { client } = await prepareGoodwill();
+
+    const token = await sessionToken(client);
+
+    await postRefund(client, `${path}/invalid-booking/goodwill-refund`, { _csrf: token }).expect(
+      404,
+    );
+  });
+
+  test('rejects an unknown booking identifier with valid CSRF', async () => {
+    const { client } = await prepareGoodwill();
+
+    const token = await sessionToken(client);
+
+    await postRefund(client, `${path}/11111111-1111-4111-8111-111111111111/goodwill-refund`, {
+      _csrf: token,
+    }).expect(404);
+  });
+
+  for (const status of [
+    'CONFIRMED',
+    'REASSIGNMENT_REQUIRED',
+    'CANCELLED_ADMIN',
+    'CUSTOMER_CANCELLED',
+    'EXPIRED',
+  ]) {
+    test(`BR-27: rechecks ${status} after the refund page was opened`, async () => {
+      const { id, submit } = await prepareGoodwill();
+
+      await pool.query('UPDATE booking SET status = $1 WHERE id = $2', [status, id]);
+
+      const before = await bookingRecord(id);
+
+      await submit({
+        refundPercent: '50',
+        reason: validReason,
+      }).expect(409);
+
+      assert.deepEqual(await bookingRecord(id), before);
+    });
+  }
+
+  test('ignores a submitted eligible state when the database state has changed', async () => {
+    const { id, submit } = await prepareGoodwill();
+
+    await pool.query("UPDATE booking SET status = 'CONFIRMED' WHERE id = $1", [id]);
+
+    await submit({
+      refundPercent: '50',
+      reason: validReason,
+      status: 'COMPLETED',
+      bookingStatus: 'COMPLETED',
+      eligible: 'true',
+    }).expect(409);
+
+    assert.equal((await bookingRecord(id)).status, 'CONFIRMED');
+  });
+
+  test('rejects an ineligible booking before processing invalid form fields', async () => {
+    const { id, submit } = await prepareGoodwill();
+
+    await pool.query("UPDATE booking SET status = 'CONFIRMED' WHERE id = $1", [id]);
+
+    await submit({
+      refundPercent: '101',
+      reason: '',
+    }).expect(409);
   });
 });
