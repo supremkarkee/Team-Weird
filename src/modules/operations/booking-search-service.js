@@ -24,6 +24,7 @@ export async function searchBookings(query, actor, db) {
     const matches = await bookings.find(filters, actor, { db });
     const names = new Map(technicians.map((t) => [t.id, t.fullName]));
     const rows = matches.map((b) => ({
+      id: b.id,
       day: b.day,
       time: clock.format(new Date(b.startAt)),
       registration: b.registrationSnapshot ?? '—',

@@ -13,6 +13,10 @@ const tables = [
   'garage_config',
   'bay',
   'booking',
+  'vehicle',
+  'payment_transaction',
+  'invoice',
+  'audit_event',
 ];
 const own = await createOwnSchema('admin_bookings', tables);
 export const { pool } = await import('../../../../shared/db.js');
@@ -67,6 +71,11 @@ export async function booking({
  SELECT $1,$2,$3,$2,$4,$5,60,6000,600,5400,$6,$7,t,t+interval '1 hour',$9,$10,$11,'DEPOSIT_PAID'
  FROM (SELECT ($7::date+make_time($8,0,0)) AT TIME ZONE 'Europe/London' AS t) slot`,
     [id, randomUUID(), randomUUID(), randomUUID(), service, reg, day, hour, bay, tech.id, status],
+  );
+  await pool.query(
+    `INSERT INTO vehicle(id,owner_id,registration_number,make,model,manufacture_year,fuel_type,transmission,last_known_mileage,vin)
+    SELECT vehicle_id,customer_id,registration_snapshot,'Ford','Focus',2019,'PETROL','MANUAL',42000,'TEST1234567890123' FROM booking WHERE id=$1`,
+    [id],
   );
   return id;
 }

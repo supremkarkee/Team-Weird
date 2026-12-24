@@ -1128,3 +1128,37 @@ body {
   border: 1px solid #ced9dc;
   border-radius: 0.5rem;
 }
+
+.ops-detail,
+.ops-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+.ops-detail > div {
+  flex: 1 1 23rem;
+  padding: 0 1.25rem;
+  background: #e7f2f2;
+  border-radius: 0.5rem;
+}
+.ops-actions {
+  margin-top: 1rem;
+}
+.ops-actions button:disabled {
+  color: #465961;
+  background: #e6ebed;
+}
+.ops-history {
+  list-style: none;
+  padding: 0;
+}
+.ops-history li {
+  border-left: 4px solid #07564f;
+  padding: 0.6rem 1rem;
+  margin-bottom: 0.7rem;
+  background: #f1f5f6;
+}
+.ops-bookings {
+  overflow-wrap: anywhere;
+}

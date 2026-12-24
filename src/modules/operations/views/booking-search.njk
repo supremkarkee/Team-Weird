@@ -34,7 +34,7 @@
           <caption>Flagged bookings first · London time</caption>
           <thead><tr>{% for label in ['Date','Time','Registration','Service','Technician','Bay','Status','Balance'] %}<th scope="col">{{ label }}</th>{% endfor %}</tr></thead>
           <tbody>{% for row in rows %}
-            <tr><td>{{ row.day }}</td><td>{{ row.time }}</td><td>{{ row.registration }}</td><td>{{ row.service }}</td><td>{{ row.technician }}</td><td>{{ row.bay }}</td><td>{{ row.status | lower | capitalize }}</td><td>{{ row.balance | lower | capitalize }}</td></tr>
+            <tr><td><a href="/admin/bookings/{{ row.id }}" aria-label="View {{ row.service }} on {{ row.day }} at {{ row.time }}">{{ row.day }}</a></td><td>{{ row.time }}</td><td>{{ row.registration }}</td><td>{{ row.service }}</td><td>{{ row.technician }}</td><td>{{ row.bay }}</td><td>{{ row.status | lower | capitalize }}</td><td>{{ row.balance | lower | capitalize }}</td></tr>
           {% endfor %}</tbody>
         </table>
       </div>

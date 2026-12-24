@@ -45,6 +45,11 @@ exposing IDs or widening the staff interface. This limitation is documented for 
 
 ## Rules and testing
 
+W-31 (#100) opens from W-30 via GET /admin/bookings/:bookingId. Use bookings.get
+(including the T-95 vehicle projection) and payments.listInvoicesForBooking. Read only
+BOOKING audit events for the authorised ID; never query security logs or expose raw
+audit details. See [T-62.3](../../../docs/development/T-62.3-admin-booking-detail.md).
+
 W-30 (#99): staff GARAGE_ADMIN only at GET /admin/bookings. Validate the query and use
 bookings.find with the trusted actor. Never interpolate filters into SQL or expose raw rows.
 See [T-61.3](../../../docs/development/T-61.3-booking-search.md).
