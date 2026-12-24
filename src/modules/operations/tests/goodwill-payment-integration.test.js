@@ -665,3 +665,381 @@ describe('T-67.4 rejected and pending refund integrity', () => {
     assert.equal(gateway.calls.length, 1);
   });
 });
+
+async function competingRefunds() {
+  const booking = await createBooking();
+
+  const gateway = createGateway();
+
+  const actors = [admin, secondAdmin];
+
+  const requestIds = [randomUUID(), randomUUID()];
+
+  const results = await Promise.allSettled(
+    actors.map((actor, index) =>
+      executeRefund(booking.id, {
+        percent: 60,
+        expected: 6000,
+        actor,
+        gateway,
+        requestId: requestIds[index],
+        reason: `Administrator ${index + 1} adjustment`,
+      }),
+    ),
+  );
+
+  const successful = results.filter((result) => result.status === 'fulfilled');
+
+  const rejected = results.filter((result) => result.status === 'rejected');
+
+  assert.equal(successful.length, 1);
+  assert.equal(rejected.length, 1);
+  assert.ok(rejected[0].reason instanceof ConflictError);
+
+  const winnerIndex = results.findIndex((result) => result.status === 'fulfilled');
+
+  return {
+    booking,
+    gateway,
+    actors,
+    requestIds,
+    winnerIndex,
+    result: successful[0].value,
+  };
+}
+
+describe('T-67.4 concurrent administrator refunds', () => {
+  test('EC-15: competing administrators produce one successful refund', async () => {
+    const { result } = await competingRefunds();
+
+    assert.equal(result.outcome, 'REFUNDED');
+    assert.equal(result.amountPence, 3600);
+  });
+
+  test('competing refund requests contact the gateway only once', async () => {
+    const { gateway, booking } = await competingRefunds();
+
+    assert.equal(gateway.calls.length, 1);
+    assert.equal(gateway.calls[0].amountPence, 3600);
+    assert.equal(gateway.calls[0].chargeRef, booking.balanceRef);
+  });
+
+  test('concurrent refund requests preserve the financial cap', async () => {
+    const { booking } = await competingRefunds();
+
+    const account = await getGoodwillFinancials(booking.id, admin);
+
+    assert.deepEqual(account, {
+      collectedPence: 6000,
+      refundedPence: 3600,
+      refundPendingPence: 0,
+      refundablePence: 2400,
+    });
+  });
+
+  test('concurrent requests create one refund transaction', async () => {
+    const { booking } = await competingRefunds();
+
+    const refunds = await readRefunds(booking.id);
+
+    assert.equal(refunds.length, 1);
+    assert.equal(refunds[0].status, 'SUCCEEDED');
+    assert.equal(refunds[0].amount_pence, 3600);
+  });
+
+  test('attributes the refund to the winning administrator', async () => {
+    const { booking, actors, winnerIndex } = await competingRefunds();
+
+    const [refund] = await readRefunds(booking.id);
+
+    assert.equal(refund.processed_by, actors[winnerIndex].id);
+
+    assert.equal(refund.reason, `Administrator ${winnerIndex + 1} adjustment`);
+  });
+
+  test('concurrent requests generate a single credit note', async () => {
+    const { booking } = await competingRefunds();
+
+    const notes = await readDocuments(booking.id, 'CREDIT_NOTE');
+
+    assert.equal(notes.length, 1);
+    assert.equal(notes[0].amount_pence, 3600);
+  });
+
+  test('concurrent requests preserve winning audit attribution', async () => {
+    const { actors, requestIds, winnerIndex } = await competingRefunds();
+
+    const events = await readStartedEvents();
+
+    assert.equal(events.length, 1);
+
+    assert.equal(events[0].actor_user_id, actors[winnerIndex].id);
+
+    assert.equal(events[0].request_id, requestIds[winnerIndex]);
+  });
+});
+
+function createTimeoutGateway() {
+  const calls = [];
+
+  return {
+    calls,
+
+    async refund(input) {
+      calls.push({ ...input });
+
+      const error = new Error('Synthetic gateway timeout');
+
+      error.code = 'ETIMEDOUT';
+
+      throw error;
+    },
+  };
+}
+
+describe('T-67.4 unknown gateway outcome protection', () => {
+  test('reports an unknown gateway outcome as pending', async () => {
+    const booking = await createBooking();
+
+    const gateway = createTimeoutGateway();
+
+    const result = await executeRefund(booking.id, {
+      gateway,
+    });
+
+    assert.equal(result.outcome, 'PENDING');
+    assert.equal(result.refunds[0].outcome, 'UNKNOWN');
+    assert.equal(gateway.calls.length, 1);
+  });
+
+  test('retains a pending database transaction after gateway timeout', async () => {
+    const booking = await createBooking();
+
+    await executeRefund(booking.id, {
+      gateway: createTimeoutGateway(),
+    });
+
+    const refunds = await readRefunds(booking.id);
+
+    assert.equal(refunds.length, 1);
+    assert.equal(refunds[0].status, 'PENDING');
+    assert.equal(refunds[0].amount_pence, 3000);
+  });
+
+  test('unknown refunds remain reserved against available funds', async () => {
+    const booking = await createBooking();
+
+    await executeRefund(booking.id, {
+      gateway: createTimeoutGateway(),
+    });
+
+    const account = await getGoodwillFinancials(booking.id, admin);
+
+    assert.deepEqual(account, {
+      collectedPence: 6000,
+      refundedPence: 0,
+      refundPendingPence: 3000,
+      refundablePence: 3000,
+    });
+  });
+
+  test('unknown refunds do not generate premature credit notes', async () => {
+    const booking = await createBooking();
+
+    const result = await executeRefund(booking.id, {
+      gateway: createTimeoutGateway(),
+    });
+
+    assert.equal(result.refunds[0].creditNoteNumber, null);
+
+    assert.equal((await readDocuments(booking.id, 'CREDIT_NOTE')).length, 0);
+  });
+
+  test('BR-17: stale resubmission does not resend an unknown refund', async () => {
+    const booking = await createBooking();
+
+    const gateway = createTimeoutGateway();
+
+    await executeRefund(booking.id, { gateway });
+
+    await assert.rejects(executeRefund(booking.id, { gateway }), ConflictError);
+
+    assert.equal(gateway.calls.length, 1);
+    assert.equal((await readRefunds(booking.id)).length, 1);
+  });
+
+  test('reading the financial account never resends pending refunds', async () => {
+    const booking = await createBooking();
+
+    const gateway = createTimeoutGateway();
+
+    await executeRefund(booking.id, { gateway });
+
+    await getGoodwillFinancials(booking.id, admin);
+    await getGoodwillFinancials(booking.id, admin);
+    await getGoodwillFinancials(booking.id, admin);
+
+    assert.equal(gateway.calls.length, 1);
+
+    const [refund] = await readRefunds(booking.id);
+
+    assert.equal(refund.status, 'PENDING');
+  });
+
+  test('unknown refunds preserve original payment transactions', async () => {
+    const booking = await createBooking();
+
+    const original = await readCharges(booking.id);
+
+    await executeRefund(booking.id, {
+      gateway: createTimeoutGateway(),
+    });
+
+    assert.deepEqual(await readCharges(booking.id), original);
+  });
+
+  test('unknown refunds preserve existing invoices', async () => {
+    const booking = await createBooking();
+
+    const original = await readDocuments(booking.id, 'INVOICE');
+
+    await executeRefund(booking.id, {
+      gateway: createTimeoutGateway(),
+    });
+
+    assert.deepEqual(await readDocuments(booking.id, 'INVOICE'), original);
+  });
+
+  test('a subsequent valid refund uses a distinct idempotency key', async () => {
+    const booking = await createBooking();
+
+    const timeoutGateway = createTimeoutGateway();
+
+    await executeRefund(booking.id, {
+      gateway: timeoutGateway,
+    });
+
+    const successGateway = createGateway();
+
+    await executeRefund(booking.id, {
+      gateway: successGateway,
+      percent: 10,
+      expected: 3000,
+    });
+
+    const refunds = await readRefunds(booking.id);
+
+    assert.equal(refunds.length, 2);
+
+    assert.notEqual(refunds[0].idempotency_key, refunds[1].idempotency_key);
+
+    assert.equal(refunds[0].status, 'PENDING');
+    assert.equal(refunds[1].status, 'SUCCEEDED');
+
+    assert.equal(timeoutGateway.calls.length, 1);
+    assert.equal(successGateway.calls.length, 1);
+  });
+});
+
+async function partiallySuccessfulRefund() {
+  const booking = await createBooking();
+
+  const calls = [];
+
+  const gateway = {
+    async refund(input) {
+      calls.push({ ...input });
+
+      if (input.chargeRef === booking.balanceRef) {
+        return {
+          status: 'FAILED',
+          failureCode: 'refund_failed',
+        };
+      }
+
+      return {
+        status: 'SUCCEEDED',
+        refundRef: `rf_${randomUUID().slice(0, 12)}`,
+      };
+    },
+  };
+
+  const result = await executeRefund(booking.id, {
+    percent: 100,
+    gateway,
+  });
+
+  return {
+    booking,
+    result,
+    calls,
+  };
+}
+
+describe('T-67.4 partially successful split refunds', () => {
+  test('reports pending when only one refund component succeeds', async () => {
+    const { result, calls } = await partiallySuccessfulRefund();
+
+    assert.equal(result.outcome, 'PENDING');
+    assert.equal(calls.length, 2);
+
+    assert.deepEqual(
+      result.refunds.map((refund) => refund.outcome),
+      ['FAILED', 'SUCCEEDED'],
+    );
+  });
+
+  test('preserves the financial allocation of partially successful refunds', async () => {
+    const { booking } = await partiallySuccessfulRefund();
+
+    const account = await getGoodwillFinancials(booking.id, admin);
+
+    assert.deepEqual(account, {
+      collectedPence: 6000,
+      refundedPence: 600,
+      refundPendingPence: 5400,
+      refundablePence: 0,
+    });
+  });
+
+  test('creates a credit note only for the successful component', async () => {
+    const { booking, result } = await partiallySuccessfulRefund();
+
+    const notes = await readDocuments(booking.id, 'CREDIT_NOTE');
+
+    assert.equal(notes.length, 1);
+    assert.equal(notes[0].amount_pence, 600);
+
+    assert.equal(result.refunds[0].creditNoteNumber, null);
+
+    assert.equal(notes[0].invoice_number, result.refunds[1].creditNoteNumber);
+  });
+
+  test('BR-28: exposes the failed component through the payment queue', async () => {
+    await partiallySuccessfulRefund();
+
+    const queue = await payments.listFailedRefunds(admin);
+
+    assert.equal(queue.length, 1);
+    assert.equal(queue[0].type, 'SERVICE_REFUND');
+    assert.equal(queue[0].amountPence, 5400);
+  });
+
+  test('prevents additional refunds while all funds are allocated', async () => {
+    const { booking } = await partiallySuccessfulRefund();
+
+    const gateway = createGateway();
+
+    await assert.rejects(
+      executeRefund(booking.id, {
+        percent: 1,
+        expected: 0,
+        gateway,
+      }),
+      ValidationError,
+    );
+
+    assert.equal(gateway.calls.length, 0);
+    assert.equal((await readRefunds(booking.id)).length, 2);
+  });
+});
