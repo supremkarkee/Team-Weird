@@ -12,6 +12,7 @@ import { before, describe, test } from 'node:test';
 import request from 'supertest';
 
 import {
+  admin,
   agent,
   booking,
   path,
@@ -479,5 +480,414 @@ describe('T-68.4 authenticated settlement validation', () => {
 
     assert.ok(extractToken(form));
     assert.doesNotMatch(form, /\bdisabled\b/);
+  });
+});
+
+describe('T-68.4 successful HTTP settlement', () => {
+  test('US-BK-15: redirects after successful settlement', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    const response = await submit({
+      externalReference: 'COUNTER-107',
+    }).expect(303);
+
+    assert.equal(response.headers.location, `${path}/${id}`);
+  });
+
+  test('prevents caching of successful settlement responses', async () => {
+    const { submit } = await prepareSettlement();
+
+    const response = await submit({
+      externalReference: 'RECEIPT-107',
+    }).expect(303);
+
+    assert.match(response.headers['cache-control'], /no-store/i);
+  });
+
+  test('BR-39: changes the outstanding balance to settled', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    assert.equal((await readBooking(id)).balance_status, 'OUTSTANDING');
+
+    await submit({
+      externalReference: 'CASH-107',
+    }).expect(303);
+
+    assert.equal((await readBooking(id)).balance_status, 'SETTLED');
+  });
+
+  test('preserves the completed booking status', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    await submit({
+      externalReference: 'COUNTER-107',
+    }).expect(303);
+
+    assert.equal((await readBooking(id)).status, 'COMPLETED');
+  });
+
+  test('creates exactly one successful manual transaction', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    await submit({
+      externalReference: 'COUNTER-107',
+    }).expect(303);
+
+    const payments = await readSettlements(id);
+
+    assert.equal(payments.length, 1);
+    assert.equal(payments[0].status, 'SUCCEEDED');
+    assert.equal(payments[0].type, 'MANUAL_SETTLEMENT');
+  });
+
+  test('records the authoritative outstanding amount in pence', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    await submit({
+      externalReference: 'COUNTER-107',
+    }).expect(303);
+
+    const [payment] = await readSettlements(id);
+
+    assert.equal(payment.amount_pence, 5400);
+  });
+
+  test('stores the normalised external reference', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    await submit({
+      externalReference: '  RECEIPT-107  ',
+    }).expect(303);
+
+    const [payment] = await readSettlements(id);
+
+    assert.equal(payment.external_reference, 'RECEIPT-107');
+  });
+
+  test('accepts the maximum 100-character reference', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    const reference = 'R'.repeat(100);
+
+    await submit({
+      externalReference: reference,
+    }).expect(303);
+
+    const [payment] = await readSettlements(id);
+
+    assert.equal(payment.external_reference, reference);
+  });
+
+  test('records the authenticated administrator identity', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    await submit({
+      externalReference: 'COUNTER-107',
+    }).expect(303);
+
+    const [payment] = await readSettlements(id);
+
+    assert.equal(payment.processed_by, admin.id);
+  });
+
+  test('does not create a gateway transaction reference', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    await submit({
+      externalReference: 'COUNTER-107',
+    }).expect(303);
+
+    const [payment] = await readSettlements(id);
+
+    assert.equal(payment.gateway_tx_ref, null);
+    assert.equal(payment.idempotency_key, null);
+  });
+
+  test('does not associate a gateway payment token with settlement', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    await submit({
+      externalReference: 'COUNTER-107',
+    }).expect(303);
+
+    const [payment] = await readSettlements(id);
+
+    assert.equal(payment.gateway_payment_token_encrypted, null);
+  });
+
+  test('ignores submitted financial amount overrides', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    await submit({
+      externalReference: 'COUNTER-107',
+      amountPence: '1',
+      balancePence: '999999',
+      depositPence: '0',
+      balanceStatus: 'SETTLED',
+    }).expect(303);
+
+    const [payment] = await readSettlements(id);
+
+    assert.equal(payment.amount_pence, 5400);
+    assert.equal(payment.status, 'SUCCEEDED');
+  });
+
+  test('ignores submitted administrator identity overrides', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    await submit({
+      externalReference: 'COUNTER-107',
+      processedBy: tech.id,
+      administratorId: tech.id,
+      actorId: tech.id,
+      role: 'TECHNICIAN',
+    }).expect(303);
+
+    const [payment] = await readSettlements(id);
+
+    assert.equal(payment.processed_by, admin.id);
+  });
+});
+
+describe('T-68.4 HTTP balance invoice generation', () => {
+  test('creates exactly one additional invoice', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    const before = await readInvoices(id);
+
+    assert.equal(before.length, 1);
+
+    await submit({
+      externalReference: 'INVOICE-107',
+    }).expect(303);
+
+    const after = await readInvoices(id);
+
+    assert.equal(after.length, 2);
+  });
+
+  test('preserves the original deposit invoice', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    const [original] = await readInvoices(id);
+
+    await submit({
+      externalReference: 'INVOICE-107',
+    }).expect(303);
+
+    const invoices = await readInvoices(id);
+
+    const deposit = invoices.find((invoice) => invoice.invoice_number === original.invoice_number);
+
+    assert.deepEqual(deposit, original);
+  });
+
+  test('associates the balance invoice with the settlement transaction', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    await submit({
+      externalReference: 'INVOICE-107',
+    }).expect(303);
+
+    const [payment] = await readSettlements(id);
+    const invoices = await readInvoices(id);
+
+    const balance = invoices.find((invoice) => invoice.transaction_id === payment.id);
+
+    assert.ok(balance);
+    assert.equal(balance.booking_id, id);
+    assert.equal(balance.document_type, 'INVOICE');
+    assert.equal(balance.amount_pence, 5400);
+  });
+
+  test('does not issue a credit note for manual settlement', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    await submit({
+      externalReference: 'INVOICE-107',
+    }).expect(303);
+
+    const invoices = await readInvoices(id);
+
+    assert.equal(invoices.length, 2);
+
+    assert.equal(invoices.filter((invoice) => invoice.document_type === 'CREDIT_NOTE').length, 0);
+  });
+
+  test('ignores a submitted invoice number', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    await submit({
+      externalReference: 'INVOICE-107',
+      invoiceNumber: 'FORGED-INVOICE-107',
+    }).expect(303);
+
+    const invoices = await readInvoices(id);
+
+    assert.equal(invoices.length, 2);
+
+    assert.ok(invoices.every((invoice) => invoice.invoice_number !== 'FORGED-INVOICE-107'));
+  });
+});
+
+describe('T-68.4 HTTP settlement audit attribution', () => {
+  test('BR-44: records exactly one manual settlement event', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    await submit({
+      externalReference: 'AUDIT-107',
+    }).expect(303);
+
+    const events = await readSettlementAudit(id);
+
+    assert.equal(events.length, 1);
+    assert.equal(events[0].entity_id, id);
+  });
+
+  test('records the authenticated administrator role and identity', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    await submit({
+      externalReference: 'AUDIT-107',
+    }).expect(303);
+
+    const [event] = await readSettlementAudit(id);
+
+    assert.equal(event.actor_user_id, admin.id);
+    assert.equal(event.actor_role_snapshot, 'GARAGE_ADMIN');
+  });
+
+  test('records the outstanding to settled balance transition', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    await submit({
+      externalReference: 'AUDIT-107',
+    }).expect(303);
+
+    const [event] = await readSettlementAudit(id);
+
+    assert.equal(event.from_state, 'OUTSTANDING');
+    assert.equal(event.to_state, 'SETTLED');
+  });
+
+  test('excludes forged audit attribution and request identifiers', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    const forgedRequestId = randomUUID();
+
+    await submit({
+      externalReference: 'AUDIT-107',
+      requestId: forgedRequestId,
+      actorUserId: tech.id,
+      actorRoleSnapshot: 'TECHNICIAN',
+      fromState: 'REFUNDED',
+      toState: 'CANCELLED',
+    }).expect(303);
+
+    const [event] = await readSettlementAudit(id);
+
+    assert.ok(event.request_id);
+    assert.notEqual(event.request_id, forgedRequestId);
+    assert.equal(event.actor_user_id, admin.id);
+    assert.equal(event.from_state, 'OUTSTANDING');
+    assert.equal(event.to_state, 'SETTLED');
+  });
+});
+
+describe('T-68.4 settlement confirmation and recovery', () => {
+  test('returns to booking details with a success confirmation', async () => {
+    const { client, submit } = await prepareSettlement();
+
+    const response = await submit({
+      externalReference: 'CONFIRM-107',
+    }).expect(303);
+
+    const detail = await client.get(response.headers.location).set('Host', host).expect(200);
+
+    assert.match(
+      detail.text,
+      /<div class="flash-message" role="status">\s*Manual settlement recorded\./i,
+    );
+    assert.match(detail.text, /\u00a354\.00/);
+  });
+
+  test('includes the generated balance invoice in confirmation', async () => {
+    const { id, client, submit } = await prepareSettlement();
+
+    const response = await submit({
+      externalReference: 'CONFIRM-107',
+    }).expect(303);
+
+    const [payment] = await readSettlements(id);
+
+    const balance = (await readInvoices(id)).find(
+      (invoice) => invoice.transaction_id === payment.id,
+    );
+
+    assert.ok(balance);
+
+    const detail = await client.get(response.headers.location).set('Host', host).expect(200);
+
+    assert.ok(detail.text.includes(`Balance invoice ${balance.invoice_number} issued.`));
+  });
+
+  test('displays the settlement confirmation only once', async () => {
+    const { client, submit } = await prepareSettlement();
+
+    const response = await submit({
+      externalReference: 'CONFIRM-107',
+    }).expect(303);
+
+    const first = await client.get(response.headers.location).set('Host', host).expect(200);
+
+    assert.match(
+      first.text,
+      /<div class="flash-message" role="status">\s*Manual settlement recorded\./i,
+    );
+
+    const second = await client.get(response.headers.location).set('Host', host).expect(200);
+
+    assert.doesNotMatch(
+      second.text,
+      /<div class="flash-message" role="status">\s*Manual settlement recorded\./i,
+    );
+
+    // The permanent audit history must remain visible.
+    assert.match(second.text, /<strong>Manual settlement recorded<\/strong>/i);
+  });
+
+  test('permits correction and successful retry after validation failure', async () => {
+    const { id, submit } = await prepareSettlement();
+
+    const invalid = await submit({
+      externalReference: '',
+    }).expect(400);
+
+    assert.equal((await readSettlements(id)).length, 0);
+    assert.equal((await readBooking(id)).balance_status, 'OUTSTANDING');
+
+    const correctedToken = extractToken(extractSettlementForm(invalid.text));
+
+    await submit({
+      _csrf: correctedToken,
+      externalReference: 'CORRECTED-107',
+    }).expect(303);
+
+    assert.equal((await readBooking(id)).balance_status, 'SETTLED');
+    assert.equal((await readSettlements(id)).length, 1);
+    assert.equal((await readSettlementAudit(id)).length, 1);
+  });
+
+  test('rejects reopening settlement for an already settled booking', async () => {
+    const { id, client, url, submit } = await prepareSettlement();
+
+    await submit({
+      externalReference: 'CONFIRM-107',
+    }).expect(303);
+
+    await client.get(url).set('Host', host).expect(409);
+
+    assert.equal((await readSettlements(id)).length, 1);
+    assert.equal((await readInvoices(id)).length, 2);
   });
 });
