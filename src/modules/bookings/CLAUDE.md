@@ -100,7 +100,7 @@ becomes EXPIRED (TR-03, reason LATE_PAYMENT_NO_SLOT), `payments.startDepositRefu
 a full refund in the same transaction, and `payments.sendDepositRefund` sends it after the
 commit (BR-18). No invoice is issued, so there is no credit note. A booking that had
 already expired is never brought back (EC-41): it is refunded. W-13 shows the `refunded`
-view. The hold sweep (BR-20) is still to come.
+view. The hold sweep (BR-20) is implemented by T-65.4 below.
 
 T-43.2 is the vehicle locking agreement with vehicles (BR-43, the reference feature).
 Booking creation calls `vehicles.lockForBooking(customerId, vehicleId, { db })` in its
@@ -162,6 +162,17 @@ after commit, then its outcome, balance state and invoice are recorded together 
 new transaction (BR-18/38). A failed charge leaves the work COMPLETED and OUTSTANDING;
 an unknown outcome stays PENDING for F/C-8 and is never automatically retried.
 See `docs/development/T-57.3-completion-balance.md`.
+
+T-65.4 adds the SYSTEM scheduled sweep (F/C-6.1), exposed as `runScheduledSweep()`.
+`src/jobs/scheduled-sweep.js` runs it every minute from server startup, without
+overlapping runs in one process. The service reads PostgreSQL's clock, locks due
+bookings with `FOR UPDATE SKIP LOCKED`, then checks the deposit through
+`payments.depositState` in a fresh statement. A PENDING deposit is left for F/C-8.
+Lapsed holds become EXPIRED (TR-03, clearing expires_at); overdue flagged bookings
+become UNRESOLVED (TR-11), without an automatic refund or a balance-status change.
+Each transition and SYSTEM audit event commits together. Tests inject a clock and
+control timer ticks; the production public entry point accepts no clock override.
+See `docs/development/T-65.4-scheduled-sweep.md`.
 
 ## Rules and testing
 

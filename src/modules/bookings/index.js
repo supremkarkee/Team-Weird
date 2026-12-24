@@ -12,6 +12,16 @@ import { isInTransaction } from '../../shared/transaction-context.js';
 import * as repo from './repository.js';
 
 /**
+ * T-65.4 / F/C-6.1: SYSTEM-only background work; no HTTP route or caller-supplied clock.
+ * Expires lapsed holds without a PENDING deposit and marks overdue flags UNRESOLVED.
+ * Owns its transaction and audit events; imports no configuration until called.
+ * @returns {Promise<{expired: number, unresolved: number, skippedPayments: number}>}
+ */
+export async function runScheduledSweep() {
+  return (await import('./sweep-service.js')).runScheduledSweep();
+}
+
+/**
  * Trusted identity from req.user, never from form data (NFR-SEC-01/02).
  * @typedef {object} Actor
  * @property {string} id User UUID.
