@@ -1,0 +1,321 @@
+{# T-67.4 / US-BK-14 / W-38 / BR-27 #}
+{% extends "layouts/staff.njk" %}
+{% from "partials/errors.njk" import errorSummary %}
+
+{% block title %}Goodwill refund{% endblock %}
+
+{% block content %}
+<div class="goodwill-page">
+
+  <nav class="goodwill-navigation" aria-label="Booking navigation">
+    <a href="/">Garage admin dashboard</a>
+    <a href="/admin/bookings">Booking search</a>
+    <a href="{{ bookingUrl }}">Booking details</a>
+  </nav>
+
+  <header class="goodwill-heading">
+    <h1>Goodwill refund</h1>
+    <p>
+      Review the booking and available funds before issuing
+      a goodwill refund to the original payment card.
+    </p>
+  </header>
+
+  {{ errorSummary(errors) }}
+
+  <section
+    class="goodwill-summary"
+    aria-labelledby="goodwill-booking-heading"
+  >
+    <h2 id="goodwill-booking-heading">Booking summary</h2>
+
+    <dl class="goodwill-summary-grid">
+
+      <div>
+        <dt>Service</dt>
+        <dd>{{ booking.serviceName }}</dd>
+      </div>
+
+      <div>
+        <dt>Appointment date</dt>
+        <dd>
+          <time datetime="{{ booking.day }}">
+            {{ booking.appointmentDate }}
+          </time>
+        </dd>
+      </div>
+
+      <div>
+        <dt>Appointment time</dt>
+        <dd>
+          {{ booking.startTime }} &ndash; {{ booking.endTime }}
+          (London time)
+        </dd>
+      </div>
+
+      <div>
+        <dt>Service duration</dt>
+        <dd>{{ booking.durationMinutes }} minutes</dd>
+      </div>
+
+      <div>
+        <dt>Service bay</dt>
+        <dd>Bay {{ booking.bayNumber }}</dd>
+      </div>
+
+      <div>
+        <dt>Booking status</dt>
+        <dd>
+          <span class="goodwill-status">
+            {{ booking.statusLabel }}
+          </span>
+        </dd>
+      </div>
+
+    </dl>
+  </section>
+
+  <section
+    class="goodwill-financial-summary"
+    aria-labelledby="goodwill-financial-heading"
+  >
+    <h2 id="goodwill-financial-heading">Refund information</h2>
+
+    {% if financials.available %}
+
+      <dl class="goodwill-financial-grid">
+
+        <div>
+          <dt>Already refunded</dt>
+          <dd>{{ financials.refundedAmount }}</dd>
+        </div>
+
+        <div>
+          <dt>Remaining refundable amount</dt>
+          <dd>{{ financials.refundableAmount }}</dd>
+        </div>
+
+      </dl>
+
+    {% endif %}
+
+    {% if financials.message %}
+      <div class="goodwill-notice" role="status">
+        <p>{{ financials.message }}</p>
+      </div>
+    {% endif %}
+
+  </section>
+
+  <div class="goodwill-layout">
+
+    <section
+      class="goodwill-form-panel"
+      aria-labelledby="goodwill-form-heading"
+    >
+      <h2 id="goodwill-form-heading">Refund details</h2>
+
+      <p>
+        Both the refund percentage and administrator reason
+        are required.
+      </p>
+
+      <form
+        method="post"
+        action="{{ goodwillUrl }}"
+        class="goodwill-form"
+      >
+        <input
+          type="hidden"
+          name="_csrf"
+          value="{{ csrfToken }}"
+        >
+
+        <div class="goodwill-field">
+
+          <label for="field-refundPercent">
+            Refund percentage
+          </label>
+
+          <p id="goodwill-percentage-hint" class="goodwill-hint">
+            Enter a whole number between 1 and 100.
+            The percentage applies to the amount originally
+            collected through the payment gateway.
+          </p>
+
+          {% if errors.refundPercent %}
+            <p
+              id="goodwill-percentage-error"
+              class="goodwill-error"
+            >
+              {{ errors.refundPercent }}
+            </p>
+          {% endif %}
+
+          <div class="goodwill-percentage-control">
+
+            <input
+              id="field-refundPercent"
+              name="refundPercent"
+              type="number"
+              inputmode="numeric"
+              min="1"
+              max="100"
+              step="1"
+              required
+              value="{{ values.refundPercent | default('') }}"
+              aria-describedby="goodwill-percentage-hint{% if errors.refundPercent %} goodwill-percentage-error{% endif %}"
+              {% if errors.refundPercent %}
+                aria-invalid="true"
+              {% endif %}
+              {% if not financials.available or not financials.canRefund %}
+                disabled
+              {% endif %}
+            >
+
+            <span aria-hidden="true">%</span>
+
+          </div>
+
+        </div>
+
+        <div class="goodwill-field">
+
+          <label for="field-reason">
+            Reason for goodwill refund
+          </label>
+
+          <p id="goodwill-reason-hint" class="goodwill-hint">
+            Explain why the refund is being issued.
+            Maximum 500 characters. Do not include payment card
+            details or other sensitive information.
+          </p>
+
+          {% if errors.reason %}
+            <p
+              id="goodwill-reason-error"
+              class="goodwill-error"
+            >
+              {{ errors.reason }}
+            </p>
+          {% endif %}
+
+          <textarea
+            id="field-reason"
+            name="reason"
+            rows="5"
+            maxlength="500"
+            required
+            aria-describedby="goodwill-reason-hint{% if errors.reason %} goodwill-reason-error{% endif %}"
+            {% if errors.reason %}
+              aria-invalid="true"
+            {% endif %}
+            {% if not financials.available or not financials.canRefund %}
+              disabled
+            {% endif %}
+          >{{ values.reason | default('') }}</textarea>
+
+        </div>
+
+        <div
+          class="goodwill-warning"
+          id="goodwill-confirmation-warning"
+        >
+          <h3>Before you confirm</h3>
+
+          <p>
+            The refund will be requested against the original
+            payment card. The booking status will remain unchanged.
+          </p>
+
+          <p>
+            Check the percentage and reason carefully before
+            submitting this request.
+          </p>
+        </div>
+
+        <button
+          type="submit"
+          class="goodwill-submit"
+          data-disable-on-submit
+          aria-describedby="goodwill-confirmation-warning"
+          {% if not financials.available or not financials.canRefund or not csrfToken %}
+            disabled
+          {% endif %}
+        >
+          Confirm goodwill refund
+        </button>
+
+        <a class="goodwill-return" href="{{ bookingUrl }}">
+          Return to booking without refunding
+        </a>
+
+      </form>
+
+    </section>
+
+    <aside
+      class="goodwill-guidance"
+      aria-labelledby="goodwill-guidance-heading"
+    >
+
+      <h2 id="goodwill-guidance-heading">Refund guidance</h2>
+
+      <div class="goodwill-guidance-item">
+        <h3>Refund limits</h3>
+        <p>
+          The total of all refunds cannot exceed the amount
+          originally collected through the payment gateway.
+        </p>
+      </div>
+
+      <div class="goodwill-guidance-item">
+        <h3>Previous refunds</h3>
+        <p>
+          A booking may receive multiple goodwill refunds while
+          refundable funds remain available.
+        </p>
+      </div>
+
+      <div class="goodwill-guidance-item">
+        <h3>Payment allocation</h3>
+        <p>
+          Refunds are allocated against the balance payment first,
+          followed by the deposit where necessary.
+        </p>
+      </div>
+
+      <div class="goodwill-guidance-item">
+        <h3>Original payment card</h3>
+        <p>
+          Refunds can only be returned to the original payment
+          card. An alternative payment destination cannot be supplied.
+        </p>
+      </div>
+
+      <div class="goodwill-guidance-item">
+        <h3>External payments</h3>
+        <p>
+          Payments collected outside the gateway must be refunded
+          through the appropriate external process.
+        </p>
+      </div>
+
+      <div class="goodwill-guidance-item">
+        <h3>Audit and credit notes</h3>
+        <p>
+          Refund activity is recorded for accountability.
+          Successful refunds generate corresponding credit notes.
+        </p>
+      </div>
+
+    </aside>
+
+  </div>
+
+  <footer class="goodwill-footer">
+    <a href="/admin/bookings">Return to booking search</a>
+  </footer>
+
+</div>
+{% endblock %}
