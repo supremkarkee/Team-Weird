@@ -67,3 +67,12 @@ booking state locally. Audit events follow ERD Section 7.
 Tests must cover US-GAD-01/03, the listed booking-admin stories, filters and SQL injection,
 ownership and role denial, guarded transitions, audit logging, CSRF, escaped output and generic
 errors. Cross-pair review and CI are required. AI assistance must be declared.
+
+## T-69.4 · W-37 payments (US-GAD-02, read only)
+
+The dashboard router guards GET /admin/payments with STAFF and GARAGE_ADMIN.
+payments-service.js checks the actor again and uses only the public payments
+listTransactions, listInvoicesForBooking, listOutstandingBalances and listFailedRefunds
+interfaces. Keep the display projection explicit: never forward raw transaction objects.
+Document links show a booking-scoped summary. Mark settled and Record external refund
+remain unavailable pending Pair B write interfaces. No payment writes or migrations.
