@@ -2,6 +2,9 @@
 // W-28 remains the garage-admin staff home; W-29 uses /schedule.
 export { createDashboardRouter, createDayScheduleRouter } from './routes.js';
 
+// T-68.4 / W-37: administrator manual settlement.
+export { createManualSettlementRouter } from './manual-settlement-routes.js';
+
 export { createCancellationRouter } from './cancellation-routes.js';
 // T-58.3 / W-32: Administrator reassignment and rescheduling.
 export { createReassignmentRouter } from './reassignment-routes.js';
