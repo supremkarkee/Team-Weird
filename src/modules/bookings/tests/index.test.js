@@ -19,6 +19,7 @@ test('T-22.1 / T-65.4: publishes the booking interfaces and scheduled sweep', ()
       'hasActiveBookingsAffecting',
       'customerBlockers',
       'runScheduledSweep',
+      'reconcilePayments',
     ].sort(),
   );
 });

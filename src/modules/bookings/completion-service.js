@@ -12,11 +12,10 @@ function requireAssignedIdentity(bookingId, actor) {
   if (!technicianActorSchema.safeParse(actor).success) throw new ForbiddenError('wrong_role');
   if (!technicianJobIdSchema.safeParse(bookingId).success) throw new ForbiddenError('not_assigned');
 }
-const actorFields = (actor) => ({
-  actorType: 'USER',
-  actorUserId: actor.id,
-  actorRoleSnapshot: actor.role,
-});
+const actorFields = (actor) =>
+  actor
+    ? { actorType: 'USER', actorUserId: actor.id, actorRoleSnapshot: actor.role }
+    : { actorType: 'SYSTEM' };
 
 /**
  * US-BK-10, BR-37/38, F/C-4: commit the work, then send the single balance attempt,
@@ -71,6 +70,19 @@ export async function completeTechnicianJob(
   // BR-18: no open database transaction here. No automatic retry after an unknown result.
   const result = await prepared.send({ deps: paymentDeps });
   if (result.outcome === 'UNKNOWN') return { outcome: 'PENDING' };
+  return recordBalanceResult(bookingId, result, { actor, requestId });
+}
+
+/**
+ * F/C-4 step 3: record a definite answer for the balance, SUCCEEDED or FAILED, with the booking's
+ * balance_status. Used right after the charge, and by T-66 when that answer was lost (F/C-8).
+ * @param {string} bookingId
+ * @param {{ record: Function }} result from payments
+ * @param {{ actor?: { id: string, role: string }, requestId?: string }} context without `actor`,
+ *   the audit event is the system's
+ * @returns {Promise<{ outcome: 'PAID' | 'OUTSTANDING' | 'PENDING' }>}
+ */
+export async function recordBalanceResult(bookingId, result, { actor, requestId } = {}) {
   return withTransaction(async (db) => {
     if (!(await repo.lockCompletionResult(bookingId, db))) throw new ConflictError('job_changed');
     const status = await result.record(db);

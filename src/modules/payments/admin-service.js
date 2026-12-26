@@ -17,7 +17,12 @@ import * as adminRepo from './admin-repository.js';
 import { createIdempotencyKey, GatewayError } from './gateway-client.js';
 import * as repo from './repository.js';
 import { actorFields, dependencies, issueInvoice, sendRefund } from './service.js';
-import { bookingIdSchema, goodwillRefundSchema, manualSettlementSchema } from './validation.js';
+import {
+  bookingIdSchema,
+  externalReferenceInputSchema,
+  goodwillRefundSchema,
+  transactionIdSchema,
+} from './validation.js';
 
 const GOODWILL_STATUSES = ['COMPLETED', 'NO_SHOW', 'UNRESOLVED'];
 
@@ -147,7 +152,7 @@ export async function refundGoodwill(bookingId, input, actor, { requestId, deps 
 export async function settleManually(bookingId, input, actor, { requestId } = {}) {
   requireRole(actor, 'GARAGE_ADMIN');
   const id = requireBookingId(bookingId);
-  const { externalReference } = validate(manualSettlementSchema, input);
+  const { externalReference } = validate(externalReferenceInputSchema, input);
 
   return withTransaction(async (db) => {
     const booking = await adminRepo.findBooking(id, db, { lock: true });
@@ -184,6 +189,48 @@ export async function settleManually(bookingId, input, actor, { requestId } = {}
       requestId,
     });
     return { amountPence, invoiceNumber };
+  });
+}
+
+/**
+ * F/C-8, BR-28: the garage refunded a FAILED refund outside the system.
+ * @see index.js for the contract
+ */
+export async function recordExternalRefund(transactionId, input, actor, { requestId } = {}) {
+  requireRole(actor, 'GARAGE_ADMIN');
+  const id = transactionIdSchema.safeParse(transactionId);
+  if (!id.success) throw new NotFoundError();
+  const { externalReference } = validate(externalReferenceInputSchema, input);
+
+  return withTransaction(async (db) => {
+    const failed = await adminRepo.lockRefund(id.data, db);
+    if (!failed) throw new NotFoundError();
+    // ERD G-3: only a FAILED refund, and only once.
+    if (failed.status !== 'FAILED' || failed.replaced) throw new ConflictError('not_in_queue');
+
+    const replacementId = await adminRepo.insertExternalRefund(
+      { failedId: failed.id, externalReference, processedBy: actor.id },
+      db,
+    );
+    await audit.record(
+      {
+        ...actorFields(actor),
+        action: 'EXTERNAL_REFUND_RECORDED',
+        entityType: 'PAYMENT_TRANSACTION',
+        entityId: replacementId,
+        toState: 'SUCCEEDED',
+        reason: failed.reason,
+        details: { type: failed.type, amountPence: failed.amountPence, replaces: failed.id },
+        requestId,
+      },
+      db,
+    );
+    // A late payment that was refunded never had an invoice, so it has no credit note (EC-41).
+    const snapshot = await repo.findInvoiceForTransaction(failed.chargeId, db);
+    const note =
+      snapshot &&
+      (await issueInvoice('CREDIT_NOTE', replacementId, snapshot, { db, actor, requestId }));
+    return { amountPence: failed.amountPence, creditNoteNumber: note?.invoiceNumber ?? null };
   });
 }
 

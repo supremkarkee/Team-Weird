@@ -31,7 +31,7 @@ const actorFields = (actor) =>
       }
     : { actorType: 'SYSTEM' };
 
-function outcomeRecorder(transaction, outcome, invoice, actor, requestId) {
+export function outcomeRecorder(transaction, outcome, invoice, actor, requestId) {
   return async (db) => {
     requireTransaction(db);
     if (!(await balanceRepo.recordBalance(transaction.id, outcome, db))) {

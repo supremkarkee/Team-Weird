@@ -6,6 +6,7 @@ export const customerIdSchema = z.uuid();
 // T-64: input from Pair 3's screens. The booking comes from the route, the admin from the
 // session, and every amount from the database.
 export const bookingIdSchema = z.uuid();
+export const transactionIdSchema = z.uuid();
 
 const WHOLE_PERCENT = 'Enter a whole refund percentage from 1 to 100.';
 
@@ -25,8 +26,8 @@ export const goodwillRefundSchema = z.object({
   expectedRefundablePence: z.number('Reload the page and try again.').int().min(0),
 });
 
-// US-BK-15, BR-39.
-export const manualSettlementSchema = z.object({
+// US-BK-15, BR-39; also F/C-8's refund made outside the system.
+export const externalReferenceInputSchema = z.object({
   externalReference: z
     .string('Enter the payment reference.')
     .trim()

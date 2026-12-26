@@ -803,3 +803,10 @@ export async function customerBookingDetail(
     }
   );
 }
+
+/** T-66: whose booking is it? Null for an admin booking (BR-46). */
+export async function findCustomerId(bookingId, db) {
+  db ??= (await import('../../shared/db.js')).pool;
+  const { rows } = await db.query('SELECT customer_id FROM booking WHERE id = $1', [bookingId]);
+  return rows[0]?.customer_id ?? null;
+}
