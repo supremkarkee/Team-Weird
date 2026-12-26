@@ -93,3 +93,45 @@ export async function settleBalance(bookingId, db) {
   );
   return rowCount === 1;
 }
+
+/**
+ * F/C-8: a refund row under its lock, and whether a refund made outside the system already
+ * replaces it (ERD G-3). The second read comes after the lock, so it sees one just committed.
+ */
+export async function lockRefund(transactionId, db) {
+  const { rows } = await db.query(
+    `SELECT id, type, status, amount_pence, reason, refunds_transaction_id
+     FROM payment_transaction
+     WHERE id = $1 AND type IN ('DEPOSIT_REFUND', 'SERVICE_REFUND') FOR UPDATE`,
+    [transactionId],
+  );
+  const r = rows[0];
+  if (!r) return undefined;
+  const replacement = await db.query(
+    `SELECT 1 FROM payment_transaction WHERE replaces_transaction_id = $1`,
+    [transactionId],
+  );
+  return {
+    id: r.id,
+    type: r.type,
+    status: r.status,
+    amountPence: r.amount_pence,
+    reason: r.reason,
+    chargeId: r.refunds_transaction_id,
+    replaced: replacement.rowCount > 0,
+  };
+}
+
+/** F/C-8, ERD G-3: the row that replaces a FAILED refund. No key and no gateway reference. */
+export async function insertExternalRefund({ failedId, externalReference, processedBy }, db) {
+  const { rows } = await db.query(
+    `INSERT INTO payment_transaction (booking_id, type, status, amount_pence,
+       refunds_transaction_id, replaces_transaction_id, reason, external_reference, processed_by,
+       completed_at)
+     SELECT booking_id, type, 'SUCCEEDED', amount_pence, refunds_transaction_id, id, reason, $2, $3,
+            now()
+     FROM payment_transaction WHERE id = $1 RETURNING id`,
+    [failedId, externalReference, processedBy],
+  );
+  return rows[0].id;
+}

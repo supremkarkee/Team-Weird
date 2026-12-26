@@ -5,8 +5,8 @@ import * as payments from '../src/modules/payments/index.js';
 
 test('T-21.1: the public payments interface keeps gateway and token crypto internal', () => {
   // T-41 adds the deposit and deposit-refund functions, T-96 the money lists, T-53 the refund's
-  // state for W-17, T-55 a booking's account for W-16, T-64 the garage admin's money actions; the
-  // gateway client and token crypto stay internal.
+  // state for W-17, T-55 a booking's account for W-16, T-64 the garage admin's money actions, T-66
+  // reconciliation and external refunds; the gateway client and token crypto stay internal.
   assert.deepEqual(Object.keys(payments).sort(), [
     'bookingAccount',
     'depositRefundState',
@@ -17,9 +17,12 @@ test('T-21.1: the public payments interface keeps gateway and token crypto inter
     'listInvoicesForBooking',
     'listOutstandingBalances',
     'listTransactions',
+    'listUnresolvedPayments',
+    'lookUpPayment',
     'openDepositCheckout',
     'purgeTokensForCustomer',
     'readDepositReturn',
+    'recordExternalRefund',
     'refundGoodwill',
     'sendDepositRefund',
     'settleManually',

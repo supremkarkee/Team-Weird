@@ -22,6 +22,20 @@ export async function runScheduledSweep() {
 }
 
 /**
+ * T-66 / F/C-8: SYSTEM-only background work, like runScheduledSweep; no HTTP route. Finds out
+ * from the gateway what happened to payments PENDING longer than CFG-16 and applies the answer:
+ * a deposit confirms, expires or refunds its booking (F/C-1, F/C-6.2), a balance becomes SETTLED
+ * or OUTSTANDING (F/C-4), a refund succeeds or joins the failed refunds queue. It only looks
+ * payments up; it never charges or refunds a second time. Owns its transactions.
+ * @param {{ paymentDeps?: object }} [options] for tests only
+ * @returns {Promise<{ resolved: number, waiting: number, failed: number }>} `waiting` stay
+ *   PENDING for the next run; `failed` hit an error, which was logged
+ */
+export async function reconcilePayments(options) {
+  return (await import('./reconcile-service.js')).reconcilePayments(options);
+}
+
+/**
  * Trusted identity from req.user, never from form data (NFR-SEC-01/02).
  * @typedef {object} Actor
  * @property {string} id User UUID.
