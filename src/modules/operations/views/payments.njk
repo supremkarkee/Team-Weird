@@ -50,7 +50,7 @@
                     {% if queue.settlement %}<td><a href="/admin/bookings/{{ row.booking }}/manual-settlement">Mark settled</a></td>
                     {% else %}
                       <td>
-                        <form method="post" action="/admin/payments/{{ row.id }}/external-refund">
+                        <form class="external-refund" method="post" action="/admin/payments/{{ row.id }}/external-refund">
                           <input type="hidden" name="_csrf" value="{{ csrfToken }}">
                           {% if invalidRefund == row.id %}<p role="alert">Enter a reference of 1 to 100 characters.</p>{% endif %}
                           <label>External reference <input name="externalReference" maxlength="100" required autocomplete="off"></label>
