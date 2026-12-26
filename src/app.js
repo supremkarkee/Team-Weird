@@ -30,6 +30,7 @@ import { accountDeletedPage, createDeleteAccountRouter } from './modules/account
 import {
   createDashboardRouter,
   createDayScheduleRouter,
+  createBookingSearchRouter,
   createCancellationRouter,
   createReassignmentRouter,
 } from './modules/operations/index.js';
@@ -173,7 +174,10 @@ export function createApp({
     res.locals.signedIn = Boolean(req.user); // layouts show Sign out only when signed in
     res.locals.staffNavigation =
       req.user?.role === 'GARAGE_ADMIN'
-        ? [{ href: '/schedule', label: 'Day schedule' }]
+        ? [
+            { href: '/schedule', label: 'Day schedule' },
+            { href: '/admin/bookings', label: 'Booking search' },
+          ]
         : req.user?.role === 'TECHNICIAN'
           ? [{ href: '/jobs', label: 'My jobs' }]
           : [];
@@ -314,6 +318,12 @@ export function createApp({
     createDayScheduleRouter({ db }),
   );
 
+  app.use(
+    '/admin/bookings',
+    requirePortal('STAFF'),
+    requireRole('GARAGE_ADMIN'),
+    createBookingSearchRouter({ db }),
+  );
   // T-59.3 / US-BK-13: W-33 administrator booking cancellation.
   app.use(createCancellationRouter({ db, paymentDeps }));
   // T-58.3 / W-32: Staff booking reassignment and rescheduling.

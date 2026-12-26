@@ -4,7 +4,7 @@ import * as bookings from '../index.js';
 
 const VEHICLE_ID = '6f1d1c1e-2b7a-4c55-9a1e-1b2c3d4e5f60';
 
-test('T-22.1 publishes the ten booking interfaces, replacing the single T-93 export', () => {
+test('T-22.1 / T-65.4: publishes the booking interfaces and scheduled sweep', () => {
   assert.deepEqual(
     Object.keys(bookings).sort(),
     [
@@ -18,6 +18,7 @@ test('T-22.1 publishes the ten booking interfaces, replacing the single T-93 exp
       'hasActiveBookingForVehicle',
       'hasActiveBookingsAffecting',
       'customerBlockers',
+      'runScheduledSweep',
     ].sort(),
   );
 });

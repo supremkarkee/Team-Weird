@@ -5,12 +5,14 @@ import * as payments from '../src/modules/payments/index.js';
 
 test('T-21.1: the public payments interface keeps gateway and token crypto internal', () => {
   // T-41 adds the deposit and deposit-refund functions, T-96 the money lists, T-53 the refund's
-  // state for W-17, T-55 a booking's account for W-16; the gateway client and token crypto stay
-  // internal.
+  // state for W-17, T-55 a booking's account for W-16, T-64 the garage admin's money actions; the
+  // gateway client and token crypto stay internal.
   assert.deepEqual(Object.keys(payments).sort(), [
     'bookingAccount',
     'depositRefundState',
     'depositState',
+    'gatewayStatus',
+    'goodwillAccount',
     'listFailedRefunds',
     'listInvoicesForBooking',
     'listOutstandingBalances',
@@ -18,7 +20,9 @@ test('T-21.1: the public payments interface keeps gateway and token crypto inter
     'openDepositCheckout',
     'purgeTokensForCustomer',
     'readDepositReturn',
+    'refundGoodwill',
     'sendDepositRefund',
+    'settleManually',
     'startBalance',
     'startDeposit',
     'startDepositRefund',
@@ -32,13 +36,13 @@ test('T-22.1: every published function imports without app configuration or depe
     import {
       find, get, reassign, reschedule, cancelAsAdmin, markNoShow,
       flagForReassignment, hasActiveBookingForVehicle,
-      hasActiveBookingsAffecting, customerBlockers,
+      hasActiveBookingsAffecting, customerBlockers, runScheduledSweep,
     } from ${JSON.stringify(bookingUrl)};
     import { purgeTokensForCustomer } from ${JSON.stringify(paymentUrl)};
     for (const fn of [
       find, get, reassign, reschedule, cancelAsAdmin, markNoShow,
       flagForReassignment, hasActiveBookingForVehicle,
-      hasActiveBookingsAffecting, customerBlockers, purgeTokensForCustomer,
+      hasActiveBookingsAffecting, customerBlockers, runScheduledSweep, purgeTokensForCustomer,
     ]) {
       if (typeof fn !== 'function') throw new Error('Missing public function');
     }

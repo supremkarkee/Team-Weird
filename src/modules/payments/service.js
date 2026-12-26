@@ -18,7 +18,7 @@ import { customerIdSchema } from './validation.js';
 
 let defaults;
 /** The real gateway and token crypto from config, made on first use; tests pass their own. */
-function dependencies(deps) {
+export function dependencies(deps) {
   if (deps) return deps;
   defaults ??= { gateway: createGatewayClient(config), tokenCrypto: createTokenCrypto(config) };
   return defaults;
@@ -44,7 +44,7 @@ export async function purgeTokensForCustomer(customerId, { db }) {
   await repo.purgeCustomerTokens(id, db);
 }
 
-const actorFields = (actor) =>
+export const actorFields = (actor) =>
   actor
     ? { actorType: 'USER', actorUserId: actor.id, actorRoleSnapshot: actor.role }
     : { actorType: 'SYSTEM' };
@@ -225,7 +225,12 @@ export async function bookingAccount(bookingId, { db } = {}) {
  * ERD §5: an invoice or credit note for a successful transaction, numbered and audited.
  * @param {'INVOICE' | 'CREDIT_NOTE'} documentType
  */
-async function issueInvoice(documentType, transactionId, snapshot, { db, actor, requestId }) {
+export async function issueInvoice(
+  documentType,
+  transactionId,
+  snapshot,
+  { db, actor, requestId },
+) {
   const issued = await repo.insertInvoice(documentType, transactionId, snapshot, db);
   await audit.record(
     {
@@ -306,11 +311,22 @@ export async function startDepositRefund(
  * @returns {Promise<{ outcome: 'SUCCEEDED' | 'FAILED' | 'UNKNOWN', creditNoteNumber?: string }>}
  */
 export async function sendDepositRefund({ transactionId, actor, requestId }, { deps } = {}) {
+  return sendRefund({ transactionId, actor, requestId, type: 'DEPOSIT_REFUND' }, { deps });
+}
+
+/**
+ * The same for any one refund row. T-64's goodwill refund sends its SERVICE_REFUND rows with
+ * it, each against its own charge (ERD G-1) and with the sequence in its key (BR-17).
+ */
+export async function sendRefund(
+  { transactionId, actor, requestId, type = 'SERVICE_REFUND' },
+  { deps } = {},
+) {
   if (isInTransaction()) throw new GatewayError('GATEWAY_IN_TRANSACTION');
   const shared = await import('../../shared/db.js');
   const refund = await repo.findTransaction(transactionId, shared.pool);
-  if (!refund || refund.type !== 'DEPOSIT_REFUND') {
-    throw new TypeError('payments.sendDepositRefund needs a DEPOSIT_REFUND transaction');
+  if (!refund || refund.type !== type) {
+    throw new TypeError(`This needs a ${type} transaction`);
   }
   if (refund.status !== 'PENDING') {
     return { outcome: refund.status };
@@ -321,7 +337,8 @@ export async function sendDepositRefund({ transactionId, actor, requestId }, { d
   try {
     result = await gateway.refund({
       bookingId: refund.bookingId,
-      type: 'DEPOSIT_REFUND',
+      type,
+      ...(refund.sequence && { sequence: refund.sequence }),
       chargeRef: refund.refundsChargeRef,
       amountPence: refund.amountPence,
     });
@@ -357,7 +374,7 @@ export async function sendDepositRefund({ transactionId, actor, requestId }, { d
     if (!(await repo.markRefundSucceeded(refund.id, result.refundRef, db))) {
       return { outcome: (await repo.findTransaction(refund.id, db)).status };
     }
-    await audit.record(event('TRANSACTION_SUCCEEDED', 'SUCCEEDED', 'DEPOSIT_REFUND'), db);
+    await audit.record(event('TRANSACTION_SUCCEEDED', 'SUCCEEDED', type), db);
     const snapshot = await repo.findInvoiceForTransaction(refund.refundsTransactionId, db);
     if (!snapshot) return { outcome: 'SUCCEEDED' };
     const { invoiceNumber } = await issueInvoice('CREDIT_NOTE', refund.id, snapshot, {

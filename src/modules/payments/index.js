@@ -181,6 +181,83 @@ export async function listFailedRefunds(actor, options) {
   return (await listings()).listFailedRefunds(actor, options);
 }
 
+// ---------------------------------------------------------------------------
+// T-64: money actions for Pair 3's screens. Each checks the role itself and owns its
+// transactions: never call one inside withTransaction() (BR-18).
+
+const adminService = () => import('./admin-service.js');
+
+/**
+ * W-38 (US-BK-14, BR-27): what can still be refunded on a COMPLETED, NO_SHOW or UNRESOLVED
+ * booking. A refund in progress, or failed and waiting in the queue, is `refundPendingPence`
+ * and already counts against `refundablePence`. Money settled outside the gateway is left out.
+ * Put `refundablePence` in the form and pass it back to refundGoodwill.
+ * @param {string} bookingId
+ * @param {{ id: string, role: string }} actor req.user, GARAGE_ADMIN
+ * @param {{ db?: object }} [options]
+ * @returns {Promise<{ collectedPence: number, refundedPence: number,
+ *   refundPendingPence: number, refundablePence: number }>}
+ * @throws ForbiddenError (403) another role; NotFoundError (404) no such booking;
+ *   ConflictError (409) the booking's status does not allow it
+ */
+export async function goodwillAccount(bookingId, actor, options) {
+  return (await adminService()).goodwillAccount(bookingId, actor, options);
+}
+
+/**
+ * US-BK-14, F/C-2.3: a goodwill refund of `refundPercent` of everything the gateway collected,
+ * back to the original card (MS-BK-08), split per charge, balance first (ERD G-1). The booking's
+ * status never changes.
+ *
+ * `expectedRefundablePence` is the goodwillAccount figure the admin was looking at. It is only
+ * compared, never used as an amount: if anything was refunded since, the answer is 409 and
+ * nothing moves. This is what stops a double-click refunding twice (BR-17).
+ *
+ * outcome REFUNDED: every part went through. PENDING: at least one part failed (now in the
+ * failed refunds queue) or is unknown (F/C-8 looks it up). Show "Refund pending"; never resend.
+ * @param {string} bookingId
+ * @param {{ refundPercent: number, reason: string, expectedRefundablePence: number }} input
+ * @param {{ id: string, role: string }} actor req.user, GARAGE_ADMIN
+ * @param {{ requestId?: string, deps?: object }} [options]
+ * @returns {Promise<{ outcome: 'REFUNDED' | 'PENDING', amountPence: number, refunds:
+ *   { amountPence: number, outcome: 'SUCCEEDED' | 'FAILED' | 'UNKNOWN',
+ *     creditNoteNumber: string | null }[] }>}
+ * @throws ForbiddenError (403) another role; ValidationError (400) no reason, not a whole
+ *   1 to 100, or over the refundable amount; NotFoundError (404); ConflictError (409) wrong
+ *   status, or refunded since the page was opened
+ */
+export async function refundGoodwill(bookingId, input, actor, options) {
+  return (await adminService()).refundGoodwill(bookingId, input, actor, options);
+}
+
+/**
+ * US-BK-15, F/C-4.1, BR-39: record an OUTSTANDING balance collected outside the system. It
+ * saves the settlement with the reference and the admin, sets the balance to SETTLED and issues
+ * the balance invoice, all in one transaction. The amount is always the booking's own balance.
+ * @param {string} bookingId
+ * @param {{ externalReference: string }} input 1 to 100 characters
+ * @param {{ id: string, role: string }} actor req.user, GARAGE_ADMIN
+ * @param {{ requestId?: string }} [options]
+ * @returns {Promise<{ amountPence: number, invoiceNumber: string }>}
+ * @throws ForbiddenError (403) another role; ValidationError (400) no reference;
+ *   NotFoundError (404); ConflictError (409) nothing outstanding, or already settled
+ */
+export async function settleManually(bookingId, input, actor, options) {
+  return (await adminService()).settleManually(bookingId, input, actor, options);
+}
+
+/**
+ * US-STF-06 AC1, W-42: can the payment gateway be reached right now? Waits at most five
+ * seconds. The answer never includes the gateway's address or keys (US-STF-06 AC2).
+ * @param {{ id: string, role: string }} actor req.user, TECH_ADMIN
+ * @param {{ deps?: object }} [options]
+ * @returns {Promise<{ reachable: boolean }>}
+ * @throws ForbiddenError (403) another role
+ */
+export async function gatewayStatus(actor, options) {
+  return (await adminService()).gatewayStatus(actor, options);
+}
+
 /**
  * Purge a customer's stored payment tokens (US-ACC-03 AC2, ERD Sections 2/5).
  * Accounts must first authorise the customer, reauthenticate and check BR-41

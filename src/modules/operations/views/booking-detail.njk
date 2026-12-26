@@ -1,0 +1,56 @@
+{# W-31 · US-GAD-01 / US-GAD-03 #}
+{% extends "layouts/staff.njk" %}
+{% from "partials/flash.njk" import flashMessage %}
+{% block title %}Booking detail{% endblock %}
+{% block content %}
+<div class="ops-bookings">
+  {% for item in messages %}{{ flashMessage(item.message) }}{% endfor %}
+  {% if warning %}{{ flashMessage(warning, 'alert') }}{% endif %}
+  <a href="/admin/bookings">Back to booking search</a>
+  <h1>{{ booking.serviceNameSnapshot }} · {{ booking.registrationSnapshot or 'Garage booking' }}</h1>
+  <p>Booking {{ booking.id }}</p>
+  <section class="ops-detail">
+    <div>
+      <h2>Appointment</h2>
+      <p>{{ start }} – {{ end }} (London)</p>
+      <p>{{ technician }} · Bay {{ booking.bayNumber }}</p>
+      <p>Status: <strong>{{ status | capitalize }}</strong> · Balance: <strong>{{ balance | capitalize }}</strong></p>
+    </div>
+    <div>
+      {% if booking.adminNote %}
+        <h2>Garage note</h2><p>{{ booking.adminNote }}</p>
+      {% elif booking.vehicle %}
+        {% set car = booking.vehicle %}
+        <h2>Vehicle</h2>
+        <p>{{ car.make }} {{ car.model }} · {{ car.manufactureYear }} · {{ car.registrationNumber or 'Registration unavailable' }}</p>
+        <p>{{ car.fuelType | capitalize }} · {{ car.transmission or 'Transmission unknown' }} · Mileage: {{ car.mileage if car.mileage != null else 'Unknown' }}</p>
+        <p>VIN: {{ car.vin or 'Not recorded' }}</p>
+      {% else %}<p>Vehicle details unavailable.</p>{% endif %}
+    </div>
+  </section>
+  <div class="ops-actions">
+    {% if canMove %}<a href="/admin/bookings/{{ booking.id }}/reassign">Reassign or reschedule</a>{% endif %}
+    {% if canCancel %}<a href="/admin/bookings/{{ booking.id }}/cancel">Cancel booking</a>{% endif %}
+    {% if showNoShow %}
+      <form method="post" action="/admin/bookings/{{ booking.id }}/no-show">
+        <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+        <button type="submit" data-disable-on-submit {% if not noShowDue %}disabled{% endif %}>Mark no-show</button>
+        {% if not noShowDue %}Available {{ noShowGraceMinutes }} minutes after the start.{% endif %}
+      </form>
+    {% endif %}
+    {% if showGoodwill %}<button type="button" disabled>Goodwill refund</button> <span>Refund processing is not available here yet.</span>{% endif %}
+  </div>
+  <h2>Invoices and credit notes</h2>
+  {% for invoice in invoices %}
+    <p>{{ invoice.number }} · {{ invoice.type | capitalize }} · {{ invoice.payment | capitalize }} · {{ invoice.amount | pence }} · {{ invoice.issued }}</p>
+  {% else %}<p>No invoices or credit notes.</p>{% endfor %}
+  <h2>Booking history</h2>
+  <ol class="ops-history">
+    {% for event in events %}
+      <li><strong>{{ event.action | capitalize }}</strong> · {{ event.when }} · {{ event.who }}
+        <div>{{ event.from | capitalize }} → {{ event.to | capitalize }}{% if event.reason %} · {{ event.reason }}{% endif %}</div>
+      </li>
+    {% else %}<li>No booking history recorded.</li>{% endfor %}
+  </ol>
+</div>
+{% endblock %}
