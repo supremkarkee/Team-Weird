@@ -1306,7 +1306,7 @@ describe('T-68.4 payment dashboard integration', () => {
     const link = after.text.match(/href="([^"]+)">Invoice /);
     assert.ok(link);
     const detail = await client
-      .get('/admin/payments' + link[1].replaceAll('&amp;', '&').split('#')[0])
+      .get(link[1].replaceAll('&amp;', '&').split('#')[0])
       .set('Host', host)
       .expect(200);
     assert.match(detail.text, /Invoice summary/);

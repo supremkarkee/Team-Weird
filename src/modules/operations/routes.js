@@ -4,7 +4,7 @@ import { recordExternalRefund } from '../payments/index.js';
 import { consumeFlash, setFlash } from '../../shared/flash.js';
 import { requireRole } from '../../shared/auth.js';
 import { requirePortal } from '../../shared/portal.js';
-import { ValidationError } from '../../shared/errors.js';
+import { ConflictError, ValidationError } from '../../shared/errors.js';
 import { getDashboard, loadDaySchedule } from './service.js';
 
 /** W-28: leave other roles and the customer portal to their existing home handlers. */
@@ -46,21 +46,34 @@ export function createDashboardRouter(db) {
     requireRole('GARAGE_ADMIN'),
     async (req, res) => {
       res.set('Cache-Control', 'private, no-store');
+      let refund;
       try {
-        await recordExternalRefund(
+        refund = await recordExternalRefund(
           req.params.transactionId,
           { externalReference: req.body?.externalReference },
           req.user,
           { requestId: req.id },
         );
       } catch (error) {
+        if (error instanceof ConflictError) {
+          return res.status(409).render('operations/views/payments.njk', {
+            ...(await getPayments({}, req.user, db)),
+            refundConflict: true,
+          });
+        }
         if (!(error instanceof ValidationError)) throw error;
         return res.status(400).render('operations/views/payments.njk', {
           ...(await getPayments({}, req.user, db)),
           invalidRefund: req.params.transactionId,
         });
       }
-      setFlash(req, 'success', 'External refund recorded.');
+      setFlash(
+        req,
+        'success',
+        refund.creditNoteNumber === null
+          ? 'External refund recorded.'
+          : `External refund recorded. Credit note: ${refund.creditNoteNumber}.`,
+      );
       return res.redirect(303, '/admin/payments');
     },
   );

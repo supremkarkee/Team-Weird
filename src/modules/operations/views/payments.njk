@@ -5,6 +5,9 @@
 <div class="garage-dashboard">
   <header><h1>Payments and queues</h1><a href="/">Garage dashboard</a></header>
   {% for message in flashMessages %}{{ flashMessage(message.message) }}{% endfor %}
+  {% if refundConflict %}
+    {{ flashMessage('This refund is no longer eligible or has already been recorded.', 'alert') }}
+  {% endif %}
   {% if invalid %}
     <p role="alert">Invalid page or document selection. <a href="/admin/payments">Return to payments</a></p>
   {% else %}
@@ -13,7 +16,7 @@
       <section id="document" tabindex="-1">
         <h2>{{ summary.type }} summary · {{ summary.number }}</h2>
         <p>{{ summary.purpose }} · {{ summary.amount }} · Issued {{ summary.issued }} · Booking {{ summary.booking }}</p>
-        <p><a href="?page={{ page }}">Close summary</a></p>
+        <p><a href="/admin/payments?page={{ page }}">Close summary</a></p>
       </section>
     {% endif %}
     <section aria-labelledby="transactions">
@@ -25,7 +28,7 @@
             <tbody>
               {% for row in transactions %}
                 <tr><td>{{ row.date }}</td><td>{{ row.booking }}</td><td>{{ row.type }}</td><td>{{ row.status }}</td><td>{{ row.amount }}</td>
-                  <td>{% if row.document %}<a href="?page={{ page }}&amp;booking={{ row.booking }}&amp;document={{ row.document.id }}#document">{{ row.document.type }} {{ row.document.number }}</a>{% else %}Not issued{% endif %}</td>
+                  <td>{% if row.document %}<a href="/admin/payments?page={{ page }}&amp;booking={{ row.booking }}&amp;document={{ row.document.id }}#document">{{ row.document.type }} {{ row.document.number }}</a>{% else %}Not issued{% endif %}</td>
                 </tr>
               {% endfor %}
             </tbody>
@@ -33,7 +36,7 @@
         </div>
       {% else %}<p>No transactions on this page.</p>{% endif %}
       {% if previous or next %}
-        <p>{% if previous %}<a href="?page={{ previous }}">Previous</a>{% endif %} Page {{ page }} {% if next %}<a href="?page={{ next }}">Next</a>{% endif %}</p>
+        <p>{% if previous %}<a href="/admin/payments?page={{ previous }}">Previous</a>{% endif %} Page {{ page }} {% if next %}<a href="/admin/payments?page={{ next }}">Next</a>{% endif %}</p>
       {% endif %}
     </section>
     {% for queue in [{title:"Outstanding balances",rows:balances,settlement:true,date:"Appointment",empty:"No outstanding balances."},

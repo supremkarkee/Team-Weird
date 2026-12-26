@@ -78,7 +78,7 @@ async function booking(
 }
 
 const path = '/admin/payments';
-async function populated() {
+async function populated({ withInvoice = true } = {}) {
   const past = await booking(-1, 10, 'EX69 DUE', 'Full service', 'COMPLETED', 'OUTSTANDING');
   const deposit = randomUUID();
   await pool.query(
@@ -96,6 +96,7 @@ async function populated() {
     [past.id, randomUUID(), deposit],
   );
 
+  if (!withInvoice) return { bookingId: past.id };
   const { rows } = await pool.query(
     "INSERT INTO invoice(invoice_number,document_type,transaction_id,booking_id,customer_name_snapshot,billing_address_snapshot,registration_snapshot,service_name_snapshot,amount_pence) VALUES ('INV-000123','INVOICE',$1,$2,'private-name','private-address','EX69 DUE','Full service',600) RETURNING id",
     [deposit, past.id],
@@ -135,17 +136,11 @@ test('US-GAD-02: real queues, transaction order, linked invoice and no payment s
     .match(/href="([^"]+)">Invoice INV-000123/)[1]
     .replaceAll('&amp;', '&')
     .split('#')[0];
-  assert.equal(link, '?page=1&booking=' + bookingId + '&document=' + document);
-  const detail = await agent
-    .get(path + link)
-    .set('Host', staff)
-    .expect(200);
+  assert.equal(link, path + '?page=1&booking=' + bookingId + '&document=' + document);
+  const detail = await agent.get(link).set('Host', staff).expect(200);
   assert.match(detail.text, /Invoice summary · INV-000123/);
   assert.doesNotMatch(text + detail.text, /private-|gateway_payment_token|idempotency_key/);
-  await agent
-    .get(path + link.replace(bookingId, randomUUID()))
-    .set('Host', staff)
-    .expect(404);
+  await agent.get(link.replace(bookingId, randomUUID())).set('Host', staff).expect(404);
 });
 
 test('W-37: reject guests, non-admin staff and the customer portal', async () => {
@@ -201,10 +196,7 @@ test('W-37: a credit note opens the correct summary; older transactions remain r
     .match(/href="([^"]+)">Credit note CN-000123/)[1]
     .replaceAll('&amp;', '&')
     .split('#')[0];
-  const detail = await agent
-    .get(path + link)
-    .set('Host', staff)
-    .expect(200);
+  const detail = await agent.get(link).set('Host', staff).expect(200);
   assert.match(detail.text, /Credit note summary · CN-000123/);
   assert.match(detail.text, /No failed refunds/);
   assert.doesNotMatch(detail.text, /private-/);
@@ -213,7 +205,7 @@ test('W-37: a credit note opens the correct summary; older transactions remain r
     [bookingId],
   );
   const recent = await agent.get(path).set('Host', staff).expect(200);
-  assert.match(recent.text, /href="\?page=2">Next/);
+  assert.match(recent.text, /href="\/admin\/payments\?page=2">Next/);
   assert.doesNotMatch(recent.text, /CN-000123|private-/);
   const older = await agent
     .get(path + '?page=2')
@@ -248,20 +240,29 @@ test('W-37: only a CSRF-protected admin can replace a failed refund and open its
     .expect(303)
     .expect('Location', path);
   const updated = await agent.get(path).set('Host', staff).expect(200);
-  assert.match(updated.text, /External refund recorded/);
+  const [, creditNoteNumber] = updated.text.match(/>Credit note (CN-\d{6})<\/a>/);
+  assert.ok(
+    updated.text.includes(
+      `role="status">External refund recorded. Credit note: ${creditNoteNumber}.</div>`,
+    ),
+  );
   assert.match(updated.text, /No failed refunds/);
   assert.doesNotMatch(updated.text, /private-|Record external refund/);
   const link = updated.text
     .match(/href="([^"]+)">Credit note /)[1]
     .replaceAll('&amp;', '&')
     .split('#')[0];
-  const note = await agent
-    .get(path + link)
-    .set('Host', staff)
-    .expect(200);
+  const note = await agent.get(link).set('Host', staff).expect(200);
   assert.match(note.text, /Credit note summary/);
   assert.doesNotMatch(note.text, /private-/);
-  await post({ _csrf, externalReference }).expect(409);
+  const conflict = await post({ _csrf, externalReference }).expect(409);
+  assert.match(
+    conflict.text,
+    /role="alert">This refund is no longer eligible or has already been recorded\.<\/div>/,
+  );
+  assert.match(conflict.text, /No failed refunds/);
+  assert.ok(conflict.text.includes(`href="${link.replaceAll('&', '&amp;')}#document"`));
+  assert.doesNotMatch(conflict.text, /private-|not_in_queue|Record external refund/);
   assert.equal(
     (
       await pool.query('SELECT amount_pence FROM payment_transaction WHERE external_reference=$1', [
@@ -270,4 +271,23 @@ test('W-37: only a CSRF-protected admin can replace a failed refund and open its
     ).rows[0].amount_pence,
     600,
   );
+});
+
+test('W-37: an external refund without a credit note gets a generic confirmation', async () => {
+  await populated({ withInvoice: false });
+  const agent = await signedIn();
+  const { text } = await agent.get(path).set('Host', staff).expect(200);
+  const [, url] = text.match(/action="([^"]+external-refund)"/);
+  const [, _csrf] = text.match(/name="_csrf" value="([^"]+)"/);
+  await agent
+    .post(url)
+    .set('Host', staff)
+    .type('form')
+    .send({ _csrf, externalReference: 'private-offline-no-invoice' })
+    .expect(303)
+    .expect('Location', path);
+  const updated = await agent.get(path).set('Host', staff).expect(200);
+  assert.match(updated.text, /role="status">External refund recorded\.<\/div>/);
+  assert.match(updated.text, /No failed refunds/);
+  assert.doesNotMatch(updated.text, /Credit note|private-|Record external refund/);
 });
