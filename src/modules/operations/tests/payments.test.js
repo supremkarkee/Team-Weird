@@ -9,6 +9,7 @@ import { ensureGarageConfig } from '../../../../tests/helpers/garage-config.js';
 const own = await createOwnSchema('t69_payments', [
   'app_user',
   'session',
+  'audit_event',
   'security_event',
   'booking',
   'payment_transaction',
@@ -18,6 +19,8 @@ const own = await createOwnSchema('t69_payments', [
 const { pool } = await import('../../../shared/db.js');
 const { createApp } = await import('../../../app.js');
 const { getPayments } = await import('../payments-service.js');
+await pool.query('CREATE SEQUENCE IF NOT EXISTS invoice_number_seq');
+await pool.query('CREATE SEQUENCE IF NOT EXISTS credit_note_number_seq');
 const app = createApp();
 const staff = new URL(process.env.STAFF_BASE_URL).host;
 const customer = new URL(process.env.APP_BASE_URL).host;
@@ -33,7 +36,7 @@ beforeEach(async () => {
     own.schema,
   );
   await pool.query(
-    'TRUNCATE app_user, session, security_event, booking, invoice, payment_transaction',
+    'TRUNCATE audit_event, app_user, session, security_event, booking, invoice, payment_transaction',
   );
   await ensureGarageConfig(pool.query.bind(pool));
 });
@@ -106,15 +109,9 @@ test('W-37: empty lists are explicit and no payment action is offered', async ()
     .set('Host', staff)
     .expect(200)
     .expect('Cache-Control', /no-store/);
-  for (const message of [
-    'No transactions',
-    'No outstanding balances',
-    'No failed refunds',
-    'Mark settled',
-    'Record external refund',
-  ])
+  for (const message of ['No transactions', 'No outstanding balances', 'No failed refunds'])
     assert.ok(text.includes(message));
-  assert.equal(text.match(/unavailable in this read-only view/g).length, 2);
+  assert.doesNotMatch(text, /Mark settled|Record external refund/);
   assert.doesNotMatch(text, /action="\/admin\/payments/);
 });
 
@@ -130,6 +127,10 @@ test('US-GAD-02: real queues, transaction order, linked invoice and no payment s
     text,
     /Outstanding balances[\s\S]*£54.00[\s\S]*Failed refunds[\s\S]*Deposit refund[\s\S]*£6.00/,
   );
+  assert.ok(
+    text.includes(`href="/admin/bookings/${bookingId}/manual-settlement">Mark settled</a>`),
+  );
+  assert.match(text, /Record external refund/);
   const link = text
     .match(/href="([^"]+)">Invoice INV-000123/)[1]
     .replaceAll('&amp;', '&')
@@ -219,4 +220,54 @@ test('W-37: a credit note opens the correct summary; older transactions remain r
     .set('Host', staff)
     .expect(200);
   assert.match(older.text, /CN-000123[\s\S]*INV-000123[\s\S]*Previous/);
+});
+
+test('W-37: only a CSRF-protected admin can replace a failed refund and open its credit note', async () => {
+  await populated();
+  const agent = await signedIn();
+  const { text } = await agent.get(path).set('Host', staff).expect(200);
+  const url = text.match(/action="([^"]+external-refund)"/)[1];
+  const _csrf = text.match(/name="_csrf" value="([^"]+)"/)[1];
+  const post = (body) => agent.post(url).set('Host', staff).type('form').send(body);
+  const externalReference = 'private-offline';
+  await post({ externalReference }).expect(403);
+  await post({ _csrf: 'wrong', externalReference }).expect(403);
+  const tech = await signedIn('TECHNICIAN');
+  const page = await tech.get('/').set('Host', staff);
+  const token = page.text.match(/name="_csrf" value="([^"]+)"/)[1];
+  await tech
+    .post(url)
+    .set('Host', staff)
+    .type('form')
+    .send({ _csrf: token, externalReference })
+    .expect(403);
+  await post({ _csrf, externalReference: ' ' })
+    .expect(400)
+    .expect(/Enter a reference/);
+  await post({ _csrf, externalReference, amountPence: 1, role: 'CUSTOMER' })
+    .expect(303)
+    .expect('Location', path);
+  const updated = await agent.get(path).set('Host', staff).expect(200);
+  assert.match(updated.text, /External refund recorded/);
+  assert.match(updated.text, /No failed refunds/);
+  assert.doesNotMatch(updated.text, /private-|Record external refund/);
+  const link = updated.text
+    .match(/href="([^"]+)">Credit note /)[1]
+    .replaceAll('&amp;', '&')
+    .split('#')[0];
+  const note = await agent
+    .get(path + link)
+    .set('Host', staff)
+    .expect(200);
+  assert.match(note.text, /Credit note summary/);
+  assert.doesNotMatch(note.text, /private-/);
+  await post({ _csrf, externalReference }).expect(409);
+  assert.equal(
+    (
+      await pool.query('SELECT amount_pence FROM payment_transaction WHERE external_reference=$1', [
+        externalReference,
+      ])
+    ).rows[0].amount_pence,
+    600,
+  );
 });

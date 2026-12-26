@@ -1,12 +1,14 @@
 {% extends "layouts/staff.njk" %}
+{% from "partials/flash.njk" import flashMessage %}
 {% block title %}Payments and queues{% endblock %}
 {% block content %}
 <div class="garage-dashboard">
   <header><h1>Payments and queues</h1><a href="/">Garage dashboard</a></header>
+  {% for message in flashMessages %}{{ flashMessage(message.message) }}{% endfor %}
   {% if invalid %}
     <p role="alert">Invalid page or document selection. <a href="/admin/payments">Return to payments</a></p>
   {% else %}
-    <p>Read only · All times in London</p>
+    <p>All times in London</p>
     {% if summary %}
       <section id="document" tabindex="-1">
         <h2>{{ summary.type }} summary · {{ summary.number }}</h2>
@@ -34,23 +36,34 @@
         <p>{% if previous %}<a href="?page={{ previous }}">Previous</a>{% endif %} Page {{ page }} {% if next %}<a href="?page={{ next }}">Next</a>{% endif %}</p>
       {% endif %}
     </section>
-    {% for queue in [{title:"Outstanding balances",rows:balances,action:"Mark settled",date:"Appointment",empty:"No outstanding balances."},
-                     {title:"Failed refunds",rows:refunds,action:"Record external refund",date:"Requested",empty:"No failed refunds."}] %}
+    {% for queue in [{title:"Outstanding balances",rows:balances,settlement:true,date:"Appointment",empty:"No outstanding balances."},
+                     {title:"Failed refunds",rows:refunds,settlement:false,date:"Requested",empty:"No failed refunds."}] %}
       <section>
         <h2>{{ queue.title }} <span>{{ queue.rows.length }}</span></h2>
         {% if queue.rows.length %}
           <div class="dashboard-table" tabindex="0" role="region" aria-label="{{ queue.title }}">
             <table>
-              <thead><tr><th>{{ queue.date }}</th><th>Booking</th>{% if loop.last %}<th>Type</th>{% endif %}<th>Amount</th></tr></thead>
+              <thead><tr><th>{{ queue.date }}</th><th>Booking</th>{% if loop.last %}<th>Type</th>{% endif %}<th>Amount</th><th>Action</th></tr></thead>
               <tbody>
                 {% for row in queue.rows %}
-                  <tr><td>{{ row.date }}</td><td>{{ row.booking }}</td>{% if row.type %}<td>{{ row.type }}</td>{% endif %}<td>{{ row.amount }}</td></tr>
+                  <tr><td>{{ row.date }}</td><td>{{ row.booking }}</td>{% if row.type %}<td>{{ row.type }}</td>{% endif %}<td>{{ row.amount }}</td>
+                    {% if queue.settlement %}<td><a href="/admin/bookings/{{ row.booking }}/manual-settlement">Mark settled</a></td>
+                    {% else %}
+                      <td>
+                        <form method="post" action="/admin/payments/{{ row.id }}/external-refund">
+                          <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                          {% if invalidRefund == row.id %}<p role="alert">Enter a reference of 1 to 100 characters.</p>{% endif %}
+                          <label>External reference <input name="externalReference" maxlength="100" required autocomplete="off"></label>
+                          <button type="submit" data-disable-on-submit>Record external refund</button>
+                        </form>
+                      </td>
+                    {% endif %}
+                  </tr>
                 {% endfor %}
               </tbody>
             </table>
           </div>
         {% else %}<p>{{ queue.empty }}</p>{% endif %}
-        <p><strong>{{ queue.action }}</strong> — unavailable in this read-only view.</p>
       </section>
     {% endfor %}
   {% endif %}

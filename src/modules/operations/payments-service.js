@@ -73,6 +73,7 @@ export async function getPayments(query, actor, db) {
       amount: formatPence(row.balancePence),
     })),
     refunds: refunds.map((row) => ({
+      id: row.id,
       booking: row.bookingId,
       date: date(row.createdAt),
       type: label(row.type),
