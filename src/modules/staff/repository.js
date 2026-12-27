@@ -117,79 +117,39 @@ export async function setAccountRole(id, role, db) {
 // ---------------------------------------------------------------------------
 // T-71.4: W-41 Logs (US-STF-05, ERD §7). SELECT only: nothing here, or anywhere in the app,
 // changes or removes a log row (US-STF-05 AC2), and the tables refuse it anyway (append-only
-// trigger). attempted_identifier_hash is never selected: it means nothing to a reader.
+// trigger). attempted_identifier_hash is never selected: it means nothing to a reader. The
+// type lists are SECURITY_EVENT_TYPES (shared/securityLog.js) and AUDIT_ACTIONS (shared/audit.js).
 
-/** SECURITY_EVENT.event_type, as allowed by migrations/1796863950572_logging.sql (ERD §7). */
-export const SECURITY_EVENT_TYPES = Object.freeze([
-  'LOGIN_SUCCESS',
-  'LOGIN_FAILED',
-  'LOCKOUT',
-  'MFA_FAILED',
-  'PASSWORD_CHANGED',
-  'EMAIL_CHANGED',
-  'SESSION_REVOKED',
-  'ACCESS_DENIED',
-  'RATE_LIMITED',
-  'BREAK_GLASS_LOGIN',
-  'PASSWORD_RESET_SENT',
-  'REAUTH_FAILED',
-]);
-
-/** AUDIT_EVENT.action, as allowed by migrations/1796863950572_logging.sql (ERD §7). */
-export const AUDIT_ACTIONS = Object.freeze([
-  'BOOKING_HELD',
-  'BOOKING_CONFIRMED',
-  'BOOKING_EXPIRED',
-  'BOOKING_FLAGGED',
-  'BOOKING_RESOLVED',
-  'BOOKING_COMPLETED',
-  'BOOKING_NO_SHOW',
-  'BOOKING_CANCELLED_BY_CUSTOMER',
-  'BOOKING_CANCELLED_BY_ADMIN',
-  'BOOKING_UNRESOLVED',
-  'BOOKING_TECHNICIAN_MOVED',
-  'BOOKING_REASSIGNED',
-  'BOOKING_RESCHEDULED',
-  'BOOKING_REALLOCATED',
-  'TRANSITION_CONFLICT',
-  'TRANSACTION_STARTED',
-  'TRANSACTION_SUCCEEDED',
-  'TRANSACTION_FAILED',
-  'MANUAL_SETTLEMENT_RECORDED',
-  'EXTERNAL_REFUND_RECORDED',
-  'BALANCE_OUTSTANDING',
-  'INVOICE_ISSUED',
-  'CONFIG_CHANGED',
-  'SERVICE_CREATED',
-  'SERVICE_CHANGED',
-  'BAY_RETIRED',
-  'BAY_REACTIVATED',
-  'DAY_CLOSED',
-  'DAY_REOPENED',
-  'UNAVAILABILITY_RECORDED',
-  'UNAVAILABILITY_REMOVED',
-  'STAFF_CREATED',
-  'STAFF_DISABLED',
-  'STAFF_ENABLED',
-  'STAFF_ROLE_CHANGED',
-  'PASSWORD_RESET_SENT',
-]);
+/**
+ * EC-50: the account with this email, matched in full and ignoring case, for the W-41 user
+ * filter. Its ID, or null if no account has it.
+ *
+ * @param {string} email already trimmed and in lower case
+ * @param {Pick<import('pg').PoolClient, 'query'>} [db]
+ * @returns {Promise<string|null>}
+ */
+export async function findAccountIdByEmail(email, db = pool) {
+  const { rows } = await db.query('SELECT id FROM app_user WHERE lower(email) = $1', [email]);
+  return rows[0]?.id ?? null;
+}
 
 // Shared by both log reads. $1 is the garage time zone (CFG-01): the filter days are garage
-// days, both included (EC-50). The user is matched by email, lower case on both sides.
-// Newest first, then by ID, so paging is stable when two events share a time.
-const LOG_FILTERS = (typeColumn) => `
+// days, both included; the end is before midnight at the start of the next day (EC-50).
+// $3 is the account ID from the user filter. Newest first, then by ID, so no row repeats or
+// goes missing between pages when two events share a time. Both columns are fixed here,
+// never taken from the request.
+const LOG_FILTERS = (typeColumn, userCondition) => `
   WHERE ($2::text IS NULL OR ${typeColumn} = $2)
-    AND ($3::text IS NULL OR lower(u.email) = $3)
+    AND ($3::uuid IS NULL OR ${userCondition})
     AND ($4::date IS NULL OR e.occurred_at >= ($4::date)::timestamp AT TIME ZONE $1)
     AND ($5::date IS NULL OR e.occurred_at < ($5::date + 1)::timestamp AT TIME ZONE $1)
   ORDER BY e.occurred_at DESC, e.id DESC
   LIMIT $6 OFFSET $7`;
 
-const logParameters = ({ timeZone, type, email, fromDay, toDay, limit, offset }) => [
+const logParameters = ({ timeZone, type, userId, fromDay, toDay, limit, offset }) => [
   timeZone,
   type,
-  email,
+  userId,
   fromDay,
   toDay,
   limit,
@@ -197,9 +157,10 @@ const logParameters = ({ timeZone, type, email, fromDay, toDay, limit, offset })
 ];
 
 /**
- * US-STF-05 AC1: security events matching the filters, newest first.
+ * US-STF-05 AC1: security events matching the filters, newest first. The user is the
+ * account concerned (user_id). The email shown is the account's current one.
  *
- * @param {{ timeZone: string, type: string|null, email: string|null, fromDay: string|null,
+ * @param {{ timeZone: string, type: string|null, userId: string|null, fromDay: string|null,
  *   toDay: string|null, limit: number, offset: number }} criteria
  * @param {Pick<import('pg').PoolClient, 'query'>} [db]
  */
@@ -209,7 +170,7 @@ export async function findSecurityEvents(criteria, db = pool) {
             e.event_type, u.email, e.portal, e.ip_address, e.user_agent
      FROM security_event AS e
      LEFT JOIN app_user AS u ON u.id = e.user_id
-     ${LOG_FILTERS('e.event_type')}`,
+     ${LOG_FILTERS('e.event_type', 'e.user_id = $3')}`,
     logParameters(criteria),
   );
   return rows.map((row) => ({
@@ -224,9 +185,10 @@ export async function findSecurityEvents(criteria, db = pool) {
 }
 
 /**
- * US-STF-05 AC1: audit events matching the filters, newest first. The user is the actor.
+ * US-STF-05 AC1: audit events matching the filters, newest first. The user either did it
+ * (the actor) or it was done to them (EC-50).
  *
- * @param {{ timeZone: string, type: string|null, email: string|null, fromDay: string|null,
+ * @param {{ timeZone: string, type: string|null, userId: string|null, fromDay: string|null,
  *   toDay: string|null, limit: number, offset: number }} criteria
  * @param {Pick<import('pg').PoolClient, 'query'>} [db]
  */
@@ -237,7 +199,10 @@ export async function findAuditEvents(criteria, db = pool) {
             e.entity_type, e.entity_id, e.from_state, e.to_state, e.reason, e.details
      FROM audit_event AS e
      LEFT JOIN app_user AS u ON u.id = e.actor_user_id
-     ${LOG_FILTERS('e.action')}`,
+     ${LOG_FILTERS(
+       'e.action',
+       "(e.actor_user_id = $3 OR (e.entity_type = 'USER' AND e.entity_id = $3))",
+     )}`,
     logParameters(criteria),
   );
   return rows.map((row) => ({

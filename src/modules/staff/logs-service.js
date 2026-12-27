@@ -5,12 +5,9 @@
 import * as garage from '../garage/index.js';
 import { ForbiddenError, ValidationError } from '../../shared/errors.js';
 import { validate } from '../../shared/validate.js';
-import {
-  AUDIT_ACTIONS,
-  SECURITY_EVENT_TYPES,
-  findAuditEvents,
-  findSecurityEvents,
-} from './repository.js';
+import { AUDIT_ACTIONS } from '../../shared/audit.js';
+import { SECURITY_EVENT_TYPES } from '../../shared/securityLog.js';
+import { findAccountIdByEmail, findAuditEvents, findSecurityEvents } from './repository.js';
 import { LOG_FILTER_KEYS, auditLogSchema, securityLogSchema } from './validation.js';
 
 /** EC-50: newest first, 50 events to a page. */
@@ -94,13 +91,21 @@ export async function viewLogs(query, actor, { db } = {}) {
     return { ...base, values, errors: error.fields };
   }
 
-  const { timeZone } = await garage.getSettings({ db }); // CFG-01
+  const { timeZone } = await garage.getSettings({ db }); // CFG-01, never hard-coded
   const page = filters.page ?? 1;
+
+  // EC-50: an email that matches no account is said so, with no results. The filter is never
+  // dropped, so it can never fall back to showing everything.
+  const userId = filters.user ? await findAccountIdByEmail(filters.user, db) : null;
+  if (filters.user && !userId) {
+    return { ...base, timeZone, values: filters, rows: [], page, noAccount: true };
+  }
+
   const found = await find(
     {
       timeZone,
       type: filters.type ?? null,
-      email: filters.user ?? null,
+      userId,
       fromDay: filters.fromDay ?? null,
       toDay: filters.toDay ?? null,
       limit: PAGE_SIZE + 1, // one more, to know whether an older page exists

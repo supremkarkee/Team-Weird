@@ -32,7 +32,9 @@
   </form>
 
   {% if not errors %}
-    {% if rows | length %}
+    {% if noAccount %}
+      <p>No results. No account has the email {{ values.user }}.</p>
+    {% elif rows | length %}
       <div class="dashboard-table" role="region" aria-label="Log entries" tabindex="0">
         <table>
           {% if tab == 'audit' %}

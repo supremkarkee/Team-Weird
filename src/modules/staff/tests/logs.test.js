@@ -87,6 +87,7 @@ async function auditEvent({
   at,
   action = 'STAFF_DISABLED',
   actor = techAdmin,
+  entityId = technician.id,
   reason = null,
   details = null,
   fromState = null,
@@ -102,7 +103,7 @@ async function auditEvent({
       actor?.id ?? null,
       actor?.role ?? null,
       action,
-      technician.id,
+      entityId,
       fromState,
       toState,
       reason,
@@ -165,8 +166,8 @@ test('US-STF-05 AC1: security events filter by the account email, in any case', 
   assert.doesNotMatch(text, /ua-ga/);
 
   const none = await client.get(`${LOGS}?user=nobody%40test.invalid`).expect(200);
-  assert.match(none.text, /No results/);
-  assert.equal(rowCount(none.text), 0);
+  assert.match(none.text, /No results\. No account has the email nobody@test\.invalid\./);
+  assert.equal(rowCount(none.text), 0, 'the filter is never dropped');
 });
 
 test('US-STF-05 AC1, CFG-01: dates are garage days in London time, both days included', async () => {
@@ -207,6 +208,27 @@ test('US-STF-05 AC1: audit events filter by action, the actor and date, newest f
   assertInOrder(text, ['reason-newer', 'reason-older']);
   assert.doesNotMatch(text, /reason-enable|reason-ga|reason-november/);
   assert.match(text, /TECH_ADMIN/);
+});
+
+test('US-STF-05 AC1, EC-50: the audit user filter matches what they did and what was done to them', async () => {
+  await auditEvent({ at: '2026-12-01T10:00:00Z', actor: technician, reason: 'reason-did' });
+  await auditEvent({
+    at: '2026-12-01T11:00:00Z',
+    actor: techAdmin,
+    entityId: technician.id,
+    reason: 'reason-done-to',
+  });
+  await auditEvent({
+    at: '2026-12-01T12:00:00Z',
+    actor: techAdmin,
+    entityId: garageAdmin.id,
+    reason: 'reason-other',
+  });
+  const client = await signedIn();
+  const user = encodeURIComponent(emailOf(technician));
+  const { text } = await client.get(`${LOGS}?tab=audit&user=${user}`).expect(200);
+  assertInOrder(text, ['reason-done-to', 'reason-did']);
+  assert.doesNotMatch(text, /reason-other/);
 });
 
 test('US-STF-05 AC1: an audit entry shows its change and details, and the scheduler as System', async () => {

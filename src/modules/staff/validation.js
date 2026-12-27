@@ -4,7 +4,9 @@
 // with a 403, which is logged (US-STF-01 AC2, US-STF-03 AC3). Any other role is a 400.
 import { z } from 'zod';
 import { EMAIL_PATTERN, optional } from '../../shared/validate.js';
-import { AUDIT_ACTIONS, MANAGED_ROLES, SECURITY_EVENT_TYPES } from './repository.js';
+import { AUDIT_ACTIONS } from '../../shared/audit.js';
+import { SECURITY_EVENT_TYPES } from '../../shared/securityLog.js';
+import { MANAGED_ROLES } from './repository.js';
 
 // An enum, not a refine, so the role error shows alongside the name and email errors
 const role = z.enum([...MANAGED_ROLES, 'SUPER_ADMIN', 'SUPPORT'], {
