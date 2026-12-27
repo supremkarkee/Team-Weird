@@ -62,9 +62,11 @@ Implemented on T-71.4 (log viewer, US-STF-05, W-41, ERD §7, EC-50):
   newest first, in the garage time zone from `garage.getSettings` (CFG-01).
 - `validation.js`: `securityLogSchema` and `auditLogSchema` (type, user email, from and to
   days, page). An unknown or repeated key is a 400, as on W-30.
-- `repository.js`: `findSecurityEvents` and `findAuditEvents`, SELECT only, and the
-  `SECURITY_EVENT_TYPES` and `AUDIT_ACTIONS` lists copied from the logging migration (keep them
-  in step if a migration adds a type). `attempted_identifier_hash` is never selected.
+- `repository.js`: `findAccountIdByEmail`, `findSecurityEvents` and `findAuditEvents`, SELECT
+  only. The user filter is an account ID: `user_id` for security events; the actor or the
+  target (`entity_type = 'USER'`) for audit events. `attempted_identifier_hash` is never
+  selected. The type lists are `SECURITY_EVENT_TYPES` and `AUDIT_ACTIONS` from `src/shared`.
+- An email with no account shows "No account has the email …" and no results (EC-50).
 - The tech admin's staff navigation now links Staff accounts and Logs.
 
 ## Rules and testing
