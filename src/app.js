@@ -54,6 +54,7 @@ import { createMyBookingsRouter } from './modules/bookings/my-bookings-routes.js
 // T-51.3: from routes.js, not index.js, so bookings and garage can import the staff
 // module's index (listActiveTechnicians) without loading identity and mail.
 import { createStaffAccountsRouter } from './modules/staff/routes.js';
+import { createPaymentsMonitorRouter } from './modules/staff/payments-monitor-routes.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -180,7 +181,12 @@ export function createApp({
           ]
         : req.user?.role === 'TECHNICIAN'
           ? [{ href: '/jobs', label: 'My jobs' }]
-          : [];
+          : req.user?.role === 'TECH_ADMIN'
+            ? [
+                { href: '/staff-accounts', label: 'Staff accounts' },
+                { href: '/payments-monitor', label: 'Payments monitor' },
+              ]
+            : [];
     next();
   });
 
@@ -305,6 +311,14 @@ export function createApp({
     requirePortal('STAFF'),
     requireRole('TECH_ADMIN'),
     createStaffAccountsRouter({ sendMail }),
+  );
+
+  // T-72.4: W-42 payments monitor (US-STF-06, AD-06), tech admin only (NFR-SEC-01), GET only
+  app.use(
+    '/payments-monitor',
+    requirePortal('STAFF'),
+    requireRole('TECH_ADMIN'),
+    createPaymentsMonitorRouter({ db, paymentDeps }),
   );
 
   // US-BK-17: Garage settings are restricted to garage administrators on the staff portal.
