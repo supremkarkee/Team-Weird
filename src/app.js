@@ -74,8 +74,9 @@ export function createApp({
     now: sessionNow,
   });
 
-  // 'trust proxy' stays OFF: the app is never behind a proxy, so client-supplied
-  // X-Forwarded-* headers must never be believed.
+  // NFR-SEC-09: only the configured Caddy peer may report HTTPS and the client IP.
+  // Caddy replaces client-supplied X-Forwarded-* headers; direct runs trust no proxy.
+  app.set('trust proxy', config.trustedProxyIp ?? false);
 
   // 0. A request ID for logs (SECURITY_EVENT.request_id, AUDIT_EVENT.request_id)
   app.use((req, res, next) => {

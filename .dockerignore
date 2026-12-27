@@ -1,5 +1,13 @@
 node_modules
 npm-debug.log
 .env
+.env.*
+**/*.key
+**/*.pem
+**/*.crt
+**/*.cer
+**/*.der
+**/*.pfx
+**/*.p12
 .git
 coverage

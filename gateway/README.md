@@ -6,15 +6,15 @@ This file is the contract the app's gateway client (T-21) codes against.
 
 ## Environment
 
-| Variable                         | Used by         | Example                                              |
-| -------------------------------- | --------------- | ---------------------------------------------------- |
-| `GATEWAY_SECRET`                 | gateway and app | 32+ random characters, never committed               |
-| `GATEWAY_URL`                    | app             | `http://gateway:4000` (inside Docker)                |
-| `GATEWAY_PUBLIC_URL`             | gateway and app | `http://pay.localhost:4000` (what the browser opens) |
-| `APP_BASE_URL`, `STAFF_BASE_URL` | gateway         | the only places the browser may be sent back to      |
-| `GATEWAY_SLOW_MS`                | gateway         | how late a slow test card replies; default `15000`   |
+| Variable                         | Used by         | Example                                                     |
+| -------------------------------- | --------------- | ----------------------------------------------------------- |
+| `GATEWAY_SECRET`                 | gateway and app | 32+ random characters, never committed                      |
+| `GATEWAY_URL`                    | app             | `http://gateway:4000` (inside Docker)                       |
+| `GATEWAY_PUBLIC_URL`             | gateway and app | `https://pay.localhost` (what the browser opens in Compose) |
+| `APP_BASE_URL`, `STAFF_BASE_URL` | gateway         | the only places the browser may be sent back to             |
+| `GATEWAY_SLOW_MS`                | gateway         | how late a slow test card replies; default `15000`          |
 
-The port is published on `127.0.0.1:4000` only, so the browser can reach the card page.
+In Compose the gateway's port is not published. Caddy serves the browser card page on loopback HTTPS. See [local TLS setup](../docs/SETUP.md#trust-the-local-tls-certificate-t-974) to trust Caddy's public root. For a direct gateway run without Compose, the default public URL remains `http://pay.localhost:4000`.
 
 ## How a deposit works (redirect to the gateway's card page)
 
