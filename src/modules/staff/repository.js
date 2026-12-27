@@ -113,3 +113,110 @@ export async function setAccountStatus(id, status, db) {
 export async function setAccountRole(id, role, db) {
   await db.query('UPDATE app_user SET role = $2 WHERE id = $1', [id, role]);
 }
+
+// ---------------------------------------------------------------------------
+// T-71.4: W-41 Logs (US-STF-05, ERD §7). SELECT only: nothing here, or anywhere in the app,
+// changes or removes a log row (US-STF-05 AC2), and the tables refuse it anyway (append-only
+// trigger). attempted_identifier_hash is never selected: it means nothing to a reader. The
+// type lists are SECURITY_EVENT_TYPES (shared/securityLog.js) and AUDIT_ACTIONS (shared/audit.js).
+
+/**
+ * EC-50: the account with this email, matched in full and ignoring case, for the W-41 user
+ * filter. Its ID, or null if no account has it.
+ *
+ * @param {string} email already trimmed and in lower case
+ * @param {Pick<import('pg').PoolClient, 'query'>} [db]
+ * @returns {Promise<string|null>}
+ */
+export async function findAccountIdByEmail(email, db = pool) {
+  const { rows } = await db.query('SELECT id FROM app_user WHERE lower(email) = $1', [email]);
+  return rows[0]?.id ?? null;
+}
+
+// Shared by both log reads. $1 is the garage time zone (CFG-01): the filter days are garage
+// days, both included; the end is before midnight at the start of the next day (EC-50).
+// $3 is the account ID from the user filter. Newest first, then by ID, so no row repeats or
+// goes missing between pages when two events share a time. Both columns are fixed here,
+// never taken from the request.
+const LOG_FILTERS = (typeColumn, userCondition) => `
+  WHERE ($2::text IS NULL OR ${typeColumn} = $2)
+    AND ($3::uuid IS NULL OR ${userCondition})
+    AND ($4::date IS NULL OR e.occurred_at >= ($4::date)::timestamp AT TIME ZONE $1)
+    AND ($5::date IS NULL OR e.occurred_at < ($5::date + 1)::timestamp AT TIME ZONE $1)
+  ORDER BY e.occurred_at DESC, e.id DESC
+  LIMIT $6 OFFSET $7`;
+
+const logParameters = ({ timeZone, type, userId, fromDay, toDay, limit, offset }) => [
+  timeZone,
+  type,
+  userId,
+  fromDay,
+  toDay,
+  limit,
+  offset,
+];
+
+/**
+ * US-STF-05 AC1: security events matching the filters, newest first. The user is the
+ * account concerned (user_id). The email shown is the account's current one.
+ *
+ * @param {{ timeZone: string, type: string|null, userId: string|null, fromDay: string|null,
+ *   toDay: string|null, limit: number, offset: number }} criteria
+ * @param {Pick<import('pg').PoolClient, 'query'>} [db]
+ */
+export async function findSecurityEvents(criteria, db = pool) {
+  const { rows } = await db.query(
+    `SELECT e.id, to_char(e.occurred_at AT TIME ZONE $1, 'YYYY-MM-DD HH24:MI:SS') AS occurred,
+            e.event_type, u.email, e.portal, e.ip_address, e.user_agent
+     FROM security_event AS e
+     LEFT JOIN app_user AS u ON u.id = e.user_id
+     ${LOG_FILTERS('e.event_type', 'e.user_id = $3')}`,
+    logParameters(criteria),
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    occurred: row.occurred,
+    eventType: row.event_type,
+    email: row.email,
+    portal: row.portal,
+    ipAddress: row.ip_address,
+    userAgent: row.user_agent,
+  }));
+}
+
+/**
+ * US-STF-05 AC1: audit events matching the filters, newest first. The user either did it
+ * (the actor) or it was done to them (EC-50).
+ *
+ * @param {{ timeZone: string, type: string|null, userId: string|null, fromDay: string|null,
+ *   toDay: string|null, limit: number, offset: number }} criteria
+ * @param {Pick<import('pg').PoolClient, 'query'>} [db]
+ */
+export async function findAuditEvents(criteria, db = pool) {
+  const { rows } = await db.query(
+    `SELECT e.id, to_char(e.occurred_at AT TIME ZONE $1, 'YYYY-MM-DD HH24:MI:SS') AS occurred,
+            e.action, e.actor_type, u.email AS actor_email, e.actor_role_snapshot,
+            e.entity_type, e.entity_id, e.from_state, e.to_state, e.reason, e.details
+     FROM audit_event AS e
+     LEFT JOIN app_user AS u ON u.id = e.actor_user_id
+     ${LOG_FILTERS(
+       'e.action',
+       "(e.actor_user_id = $3 OR (e.entity_type = 'USER' AND e.entity_id = $3))",
+     )}`,
+    logParameters(criteria),
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    occurred: row.occurred,
+    action: row.action,
+    actorType: row.actor_type,
+    actorEmail: row.actor_email,
+    actorRole: row.actor_role_snapshot,
+    entityType: row.entity_type,
+    entityId: row.entity_id,
+    fromState: row.from_state,
+    toState: row.to_state,
+    reason: row.reason,
+    details: row.details,
+  }));
+}
