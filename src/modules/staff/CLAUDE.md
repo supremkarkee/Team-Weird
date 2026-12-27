@@ -51,6 +51,22 @@ undefined, actor, { requestId })` (T-94). Every future CONFIRMED booking of thei
   W-39 warns the tech admin to ask the garage admin to check. Re-enabling, or moving someone
   into the technician role, gives no bookings back.
 
+Implemented on T-71.4 (log viewer, US-STF-05, W-41, ERD §7, EC-50):
+
+- `logs-routes.js`: `createLogsRouter({ db })`, mounted by app.js at `/logs` on the staff
+  portal behind `requireRole('TECH_ADMIN')`, imported from the file directly like the
+  staff-accounts router. GET `/` only: there is no write route, so no log entry can be changed
+  or removed through the app (US-STF-05 AC2). The tables are append-only as well.
+- `logs-service.js`: `viewLogs(query, actor, { db })` checks the tech admin again, picks the
+  tab (`security`, the default, or `audit`), validates the filters and reads one page of 50,
+  newest first, in the garage time zone from `garage.getSettings` (CFG-01).
+- `validation.js`: `securityLogSchema` and `auditLogSchema` (type, user email, from and to
+  days, page). An unknown or repeated key is a 400, as on W-30.
+- `repository.js`: `findSecurityEvents` and `findAuditEvents`, SELECT only, and the
+  `SECURITY_EVENT_TYPES` and `AUDIT_ACTIONS` lists copied from the logging migration (keep them
+  in step if a migration adds a type). `attempted_identifier_hash` is never selected.
+- The tech admin's staff navigation now links Staff accounts and Logs.
+
 ## Rules and testing
 
 Only authorised staff roles may use staff routes. SUPER_ADMIN cannot be created or reassigned by
