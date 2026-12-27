@@ -1,0 +1,282 @@
+{# T-68.4 / US-BK-15 / BR-39 / F/C-4.1 / W-37 / #107 #}
+{% extends "layouts/staff.njk" %}
+{% from "partials/errors.njk" import errorSummary %}
+
+{% block title %}Record manual settlement{% endblock %}
+
+{% block page_styles %}
+  <link rel="stylesheet" href="/static/manual-settlement.css">
+{% endblock %}
+
+{% block content %}
+<div class="manual-settlement-page">
+
+  <nav
+    class="manual-settlement-navigation"
+    aria-label="Settlement navigation"
+  >
+    <a href="/">Garage admin dashboard</a>
+    {% if paymentsUrl %}
+      <a href="{{ paymentsUrl }}">Payments and queues</a>
+    {% endif %}
+    <a href="{{ bookingUrl }}">Booking details</a>
+  </nav>
+
+  <header class="manual-settlement-heading">
+    <h1>Record manual settlement</h1>
+
+    <p>
+      Record an outstanding balance that the garage has
+      already collected outside this system.
+    </p>
+  </header>
+
+  {{ errorSummary(errors) }}
+
+  <section
+    class="manual-settlement-summary"
+    aria-labelledby="settlement-booking-heading"
+  >
+    <h2 id="settlement-booking-heading">Booking details</h2>
+
+    <dl class="manual-settlement-grid">
+      <div>
+        <dt>Service</dt>
+        <dd>{{ settlement.serviceName }}</dd>
+      </div>
+
+      <div>
+        <dt>Appointment date</dt>
+        <dd>{{ settlement.appointmentDate }}</dd>
+      </div>
+
+      <div>
+        <dt>Appointment time</dt>
+        <dd>
+          {{ settlement.startTime }} &ndash; {{ settlement.endTime }}
+          (London time)
+        </dd>
+      </div>
+
+      <div>
+        <dt>Service bay</dt>
+        <dd>Bay {{ settlement.bayNumber }}</dd>
+      </div>
+
+      <div>
+        <dt>Balance status</dt>
+        <dd>
+          <span class="manual-settlement-status">
+            {{ settlement.balanceLabel }}
+          </span>
+        </dd>
+      </div>
+
+      <div class="manual-settlement-amount">
+        <dt>Outstanding balance</dt>
+        <dd>{{ settlement.outstandingAmount }}</dd>
+      </div>
+    </dl>
+  </section>
+
+  <div class="manual-settlement-columns">
+
+    <section
+      class="manual-settlement-panel"
+      aria-labelledby="settlement-reference-heading"
+    >
+      <h2 id="settlement-reference-heading">
+        Payment reference
+      </h2>
+
+      <p>
+        Enter the reference for the payment already received
+        by the garage.
+      </p>
+
+      {% if not processingAvailable %}
+        <div
+          class="manual-settlement-unavailable"
+          role="status"
+        >
+          <strong>Settlement processing is unavailable.</strong>
+
+          <p>
+            No settlement has been recorded.
+            Please try again when processing is available.
+          </p>
+        </div>
+      {% elif not csrfToken %}
+        <div
+          class="manual-settlement-unavailable"
+          role="alert"
+        >
+          <strong>Unable to verify this form.</strong>
+
+          <p>Refresh the page before continuing.</p>
+        </div>
+      {% endif %}
+
+      <form
+        method="post"
+        action="{{ settlementUrl }}"
+        class="manual-settlement-form"
+      >
+        <input
+          type="hidden"
+          name="_csrf"
+          value="{{ csrfToken }}"
+        >
+
+        <div class="manual-settlement-field">
+          <label for="field-externalReference">
+            External payment reference (required)
+          </label>
+
+          <p id="settlement-reference-hint">
+            Use the receipt number or payment reference
+            supplied by the garage. Maximum 100 characters.
+          </p>
+
+          <p id="settlement-reference-privacy">
+            Do not enter card numbers, security codes,
+            bank account details or passwords.
+          </p>
+
+          {% if errors.externalReference %}
+            <p
+              id="settlement-reference-error"
+              class="field-error"
+            >
+              {{ errors.externalReference }}
+            </p>
+          {% endif %}
+
+          <input
+            type="text"
+            id="field-externalReference"
+            name="externalReference"
+            maxlength="100"
+            value="{{ values.externalReference | default('') }}"
+            autocomplete="off"
+            spellcheck="false"
+            required
+            aria-describedby="settlement-reference-hint settlement-reference-privacy{% if errors.externalReference %} settlement-reference-error{% endif %}"
+            {% if errors.externalReference %}
+              aria-invalid="true"
+            {% endif %}
+            {% if not processingAvailable or not csrfToken %}
+              disabled
+            {% endif %}
+          >
+        </div>
+
+        <div
+          class="manual-settlement-warning"
+          aria-labelledby="settlement-warning-heading"
+        >
+          <h3 id="settlement-warning-heading">
+            Before you confirm
+          </h3>
+
+          <p>
+            Check that the garage has received the full
+            outstanding balance of
+            <strong>{{ settlement.outstandingAmount }}</strong>.
+          </p>
+
+          <p>
+            This action records an existing payment.
+            It does not charge the customer's card.
+          </p>
+        </div>
+
+        <button
+          type="submit"
+          class="manual-settlement-submit"
+          {% if not processingAvailable or not csrfToken %}
+            disabled
+          {% endif %}
+        >
+          Confirm manual settlement
+        </button>
+
+        {% if paymentsUrl %}
+          <a
+            href="{{ paymentsUrl }}"
+            class="manual-settlement-return"
+          >
+            Cancel and return to payments
+          </a>
+        {% else %}
+          <a
+            href="{{ bookingUrl }}"
+            class="manual-settlement-return"
+          >
+            Cancel and return to booking
+          </a>
+        {% endif %}
+      </form>
+    </section>
+
+    <aside
+      class="manual-settlement-guidance"
+      aria-labelledby="settlement-guidance-heading"
+    >
+      <h2 id="settlement-guidance-heading">
+        Settlement guidance
+      </h2>
+
+      <section>
+        <h3>Payment collected externally</h3>
+
+        <p>
+          Use manual settlement only when the customer
+          has already paid the garage outside this system.
+        </p>
+      </section>
+
+      <section>
+        <h3>Outstanding balance</h3>
+
+        <p>
+          The amount is taken from the recorded outstanding
+          balance and cannot be edited on this form.
+        </p>
+      </section>
+
+      <section>
+        <h3>Balance invoice</h3>
+
+        <p>
+          A successful settlement marks the balance as
+          settled and issues a balance invoice.
+        </p>
+      </section>
+
+      <section>
+        <h3>Administrator accountability</h3>
+
+        <p>
+          The external payment reference and the identity
+          of the administrator recording the settlement
+          are retained with the transaction.
+        </p>
+      </section>
+
+      <section>
+        <h3>External refunds</h3>
+
+        <p>
+          Payments collected outside the system cannot
+          be refunded through the payment gateway.
+        </p>
+      </section>
+    </aside>
+  </div>
+
+  <footer class="manual-settlement-footer">
+    <a href="{{ bookingUrl }}">Return to booking details</a>
+  </footer>
+</div>
+{% endblock %}

@@ -29,6 +29,14 @@
     </div>
   </section>
   <div class="ops-actions">
+    {# T-68.4 / US-BK-15 / BR-39: outstanding balances only. #}
+    {% if booking.balanceStatus == 'OUTSTANDING' %}
+      <a
+        href="/admin/bookings/{{ booking.id | urlencode }}/manual-settlement"
+      >
+        Record manual settlement
+      </a>
+    {% endif %}
     {% if canMove %}<a href="/admin/bookings/{{ booking.id }}/reassign">Reassign or reschedule</a>{% endif %}
     {% if canCancel %}<a href="/admin/bookings/{{ booking.id }}/cancel">Cancel booking</a>{% endif %}
     {% if showNoShow %}
