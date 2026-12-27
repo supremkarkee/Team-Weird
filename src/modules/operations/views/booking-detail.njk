@@ -38,7 +38,15 @@
         {% if not noShowDue %}Available {{ noShowGraceMinutes }} minutes after the start.{% endif %}
       </form>
     {% endif %}
-    {% if showGoodwill %}<button type="button" disabled>Goodwill refund</button> <span>Refund processing is not available here yet.</span>{% endif %}
+    {# T-67.4 / US-BK-14: eligible administrator goodwill refunds. #}
+    {% if showGoodwill %}
+      <a
+        class="goodwill-booking-link"
+        href="/admin/bookings/{{ booking.id | urlencode }}/goodwill-refund"
+      >
+        Goodwill refund
+      </a>
+    {% endif %}
   </div>
   <h2>Invoices and credit notes</h2>
   {% for invoice in invoices %}
