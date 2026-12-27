@@ -174,6 +174,13 @@ Each transition and SYSTEM audit event commits together. Tests inject a clock an
 control timer ticks; the production public entry point accepts no clock override.
 See `docs/development/T-65.4-scheduled-sweep.md`.
 
+T-66 adds `reconcilePayments()` (F/C-8) in `reconcile-service.js`, run every minute by
+`src/jobs/reconciliation.js`. Each payment PENDING longer than CFG-16 is looked up through
+`payments.lookUpPayment`, and the answer goes through the same code as the original flow:
+`applyDepositResult` (F/C-1, F/C-6.2) or `recordBalanceResult` (F/C-4), without an actor, so the
+audit says SYSTEM. If the gateway is down the run stops and everything stays PENDING. Admin
+bookings (BR-46) are left PENDING until T-70 adds their checkout.
+
 ## Rules and testing
 
 Availability responses contain only permitted dates/times. Booking validation, allocation and
