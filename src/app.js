@@ -29,9 +29,11 @@ import { createConfirmEmailRouter, createProfileRouter } from './modules/account
 import { accountDeletedPage, createDeleteAccountRouter } from './modules/accounts/delete-routes.js';
 import {
   createDashboardRouter,
+  createManualSettlementRouter,
   createDayScheduleRouter,
   createBookingSearchRouter,
   createCancellationRouter,
+  createGoodwillRouter,
   createReassignmentRouter,
 } from './modules/operations/index.js';
 import { router as garageRouter, listActiveServices, getSettings } from './modules/garage/index.js';
@@ -319,6 +321,10 @@ export function createApp({
   // US-BK-17: Garage settings are restricted to garage administrators on the staff portal.
   app.use('/settings', requirePortal('STAFF'), requireRole('GARAGE_ADMIN'), garageRouter);
 
+  // T-68.4 / US-BK-15: administrator manual settlement.
+  // The settlement router enforces staff portal and administrator access.
+  app.use(createManualSettlementRouter({ db }));
+
   // W-29 (US-BK-11/12): operational schedule, garage administrators only.
   app.use(
     '/schedule',
@@ -335,6 +341,9 @@ export function createApp({
   );
   // T-59.3 / US-BK-13: W-33 administrator booking cancellation.
   app.use(createCancellationRouter({ db, paymentDeps }));
+
+  // T-67.4 / US-BK-14: W-38 administrator goodwill refund.
+  app.use(createGoodwillRouter({ db, paymentDeps }));
   // T-58.3 / W-32: Staff booking reassignment and rescheduling.
   // The router enforces staff portal and garage administrator access.
   app.use('/admin/bookings', createReassignmentRouter({ db }));
