@@ -1,0 +1,371 @@
+/*
+ * T-67.4 / W-38
+ * Administrator goodwill refund interface.
+ */
+
+.goodwill-page {
+  width: min(100%, 70rem);
+  margin: 2rem auto;
+  color: #162e3b;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.goodwill-page *,
+.goodwill-page *::before,
+.goodwill-page *::after {
+  box-sizing: border-box;
+}
+
+.goodwill-page a {
+  color: #124653;
+  text-underline-offset: 0.2em;
+}
+
+.goodwill-page a:hover {
+  text-decoration-thickness: 0.15em;
+}
+
+.goodwill-page a:focus-visible,
+.goodwill-page button:focus-visible,
+.goodwill-page input:focus-visible,
+.goodwill-page textarea:focus-visible {
+  outline: 3px solid #ffdd00;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px #162e3b;
+}
+
+.goodwill-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.goodwill-heading {
+  margin-bottom: 1.5rem;
+}
+
+.goodwill-heading h1 {
+  margin: 0 0 0.5rem;
+  font-size: clamp(1.8rem, 4vw, 2.4rem);
+  line-height: 1.2;
+}
+
+.goodwill-heading p {
+  margin: 0;
+  max-width: 70ch;
+}
+
+.goodwill-page h2 {
+  margin: 0 0 1rem;
+  font-size: 1.25rem;
+  line-height: 1.3;
+}
+
+.goodwill-page h3 {
+  margin: 0 0 0.4rem;
+  font-size: 1rem;
+}
+
+.goodwill-summary,
+.goodwill-financial-summary,
+.goodwill-form-panel,
+.goodwill-guidance {
+  min-width: 0;
+  padding: 1.5rem;
+  border: 1px solid #cbd5da;
+  border-radius: 0.5rem;
+  background: #fff;
+}
+
+.goodwill-summary {
+  margin-bottom: 1.25rem;
+  border-top: 4px solid #162e3b;
+}
+
+.goodwill-summary-grid,
+.goodwill-financial-grid {
+  display: grid;
+  gap: 0.875rem;
+  margin: 0;
+}
+
+.goodwill-summary-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.goodwill-summary-grid > div,
+.goodwill-financial-grid > div {
+  min-width: 0;
+  padding: 1rem;
+  border-radius: 0.25rem;
+  background: #f3f5f6;
+}
+
+.goodwill-page dt {
+  margin-bottom: 0.35rem;
+  color: #405361;
+  font-size: 0.875rem;
+}
+
+.goodwill-page dd {
+  margin: 0;
+  font-weight: 650;
+}
+
+.goodwill-status {
+  display: inline-block;
+  padding: 0.2rem 0.6rem;
+  border-radius: 0.25rem;
+  background: #e1efed;
+  color: #124653;
+  font-size: 0.9rem;
+}
+
+.goodwill-financial-summary {
+  margin-bottom: 1.25rem;
+  border-top: 4px solid #24606a;
+}
+
+.goodwill-financial-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.goodwill-financial-grid dd {
+  font-size: 1.6rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.goodwill-financial-grid > div:last-child {
+  background: #e5f3ed;
+  color: #13543b;
+}
+
+.goodwill-notice {
+  padding: 1rem;
+  border-left: 4px solid #9b6100;
+  background: #fff5e5;
+  color: #603b00;
+}
+
+.goodwill-notice p {
+  margin: 0;
+}
+
+.goodwill-financial-grid + .goodwill-notice {
+  margin-top: 1rem;
+}
+
+.goodwill-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 1.25rem;
+}
+
+.goodwill-form-panel > p {
+  margin: 0 0 1.25rem;
+}
+
+.goodwill-field {
+  margin-bottom: 1.5rem;
+}
+
+.goodwill-field label {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-weight: 700;
+}
+
+.goodwill-hint {
+  margin: 0 0 0.6rem;
+  color: #405361;
+  font-size: 0.925rem;
+}
+
+.goodwill-field input,
+.goodwill-field textarea {
+  max-width: 100%;
+  padding: 0.75rem;
+  border: 1px solid #526570;
+  border-radius: 0.25rem;
+  background: #fff;
+  color: #162e3b;
+  font: inherit;
+}
+
+.goodwill-field textarea {
+  display: block;
+  width: 100%;
+  min-height: 9rem;
+  resize: vertical;
+}
+
+.goodwill-percentage-control {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.goodwill-percentage-control input {
+  width: 8rem;
+  min-height: 2.75rem;
+}
+
+.goodwill-percentage-control span {
+  font-weight: 700;
+}
+
+.goodwill-field [aria-invalid='true'] {
+  border: 2px solid #b10e1e;
+}
+
+.goodwill-error {
+  margin: 0.5rem 0;
+  color: #a40f26;
+  font-weight: 650;
+}
+
+.goodwill-page .error-summary {
+  margin: 0 0 1.5rem;
+  padding: 1.25rem;
+  border: 3px solid #b10e1e;
+  background: #fff;
+}
+
+.goodwill-page .error-summary a {
+  color: #a40f26;
+}
+
+.goodwill-warning {
+  margin: 1.5rem 0;
+  padding: 1rem;
+  border-left: 4px solid #a96300;
+  border-radius: 0.25rem;
+  background: #fff5e5;
+  color: #603b00;
+}
+
+.goodwill-warning p {
+  margin: 0.5rem 0 0;
+}
+
+.goodwill-submit {
+  display: block;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.85rem 1rem;
+  border: 2px solid transparent;
+  border-radius: 0.3rem;
+  background: #a51d32;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.goodwill-submit:hover:not(:disabled) {
+  background: #801528;
+}
+
+.goodwill-submit:disabled {
+  background: #dce2e5;
+  color: #43535d;
+  cursor: not-allowed;
+}
+
+.goodwill-field input:disabled,
+.goodwill-field textarea:disabled {
+  background: #edf0f2;
+  color: #526570;
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+.goodwill-return {
+  display: block;
+  margin-top: 1.25rem;
+  text-align: center;
+  font-weight: 600;
+}
+
+.goodwill-guidance {
+  border-top: 4px solid #24606a;
+}
+
+.goodwill-guidance-item {
+  padding: 1rem 0;
+  border-bottom: 1px solid #dce2e5;
+}
+
+.goodwill-guidance-item:first-of-type {
+  padding-top: 0;
+}
+
+.goodwill-guidance-item:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.goodwill-guidance-item p {
+  margin: 0;
+  color: #344b58;
+}
+
+.goodwill-footer {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid #cbd5da;
+}
+
+@media (max-width: 52rem) {
+  .goodwill-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .goodwill-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 36rem) {
+  .goodwill-page {
+    margin: 1rem auto;
+  }
+
+  .goodwill-navigation {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .goodwill-summary,
+  .goodwill-financial-summary,
+  .goodwill-form-panel,
+  .goodwill-guidance {
+    padding: 1rem;
+  }
+
+  .goodwill-summary-grid,
+  .goodwill-financial-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .goodwill-financial-grid dd {
+    font-size: 1.35rem;
+  }
+
+  .goodwill-percentage-control input {
+    width: min(8rem, 80%);
+  }
+}
+
+@media (forced-colors: active) {
+  .goodwill-submit {
+    border-color: ButtonText;
+  }
+
+  .goodwill-submit:disabled {
+    border-color: GrayText;
+  }
+}
