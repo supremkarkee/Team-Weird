@@ -12,6 +12,30 @@ import { isInTransaction } from '../../shared/transaction-context.js';
 import * as repo from './repository.js';
 
 /**
+ * T-65.4 / F/C-6.1: SYSTEM-only background work; no HTTP route or caller-supplied clock.
+ * Expires lapsed holds without a PENDING deposit and marks overdue flags UNRESOLVED.
+ * Owns its transaction and audit events; imports no configuration until called.
+ * @returns {Promise<{expired: number, unresolved: number, skippedPayments: number}>}
+ */
+export async function runScheduledSweep() {
+  return (await import('./sweep-service.js')).runScheduledSweep();
+}
+
+/**
+ * T-66 / F/C-8: SYSTEM-only background work, like runScheduledSweep; no HTTP route. Finds out
+ * from the gateway what happened to payments PENDING longer than CFG-16 and applies the answer:
+ * a deposit confirms, expires or refunds its booking (F/C-1, F/C-6.2), a balance becomes SETTLED
+ * or OUTSTANDING (F/C-4), a refund succeeds or joins the failed refunds queue. It only looks
+ * payments up; it never charges or refunds a second time. Owns its transactions.
+ * @param {{ paymentDeps?: object }} [options] for tests only
+ * @returns {Promise<{ resolved: number, waiting: number, failed: number }>} `waiting` stay
+ *   PENDING for the next run; `failed` hit an error, which was logged
+ */
+export async function reconcilePayments(options) {
+  return (await import('./reconcile-service.js')).reconcilePayments(options);
+}
+
+/**
  * Trusted identity from req.user, never from form data (NFR-SEC-01/02).
  * @typedef {object} Actor
  * @property {string} id User UUID.
