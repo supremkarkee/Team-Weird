@@ -408,3 +408,17 @@ export async function documentsForBooking(bookingId, db) {
     serviceName: r.service_name_snapshot,
   }));
 }
+
+// ---------------------------------------------------------------------------
+// T-66: reconciliation (F/C-8).
+
+/** CFG-16: gateway transactions PENDING for longer than `minutes`, oldest first (BR-45 clock). */
+export async function listPendingLongerThan(minutes, db) {
+  const { rows } = await db.query(
+    `SELECT id, booking_id, type FROM payment_transaction
+     WHERE status = 'PENDING' AND created_at < now() - make_interval(mins => $1::int)
+     ORDER BY created_at, id`,
+    [minutes],
+  );
+  return rows.map((t) => ({ transactionId: t.id, bookingId: t.booking_id, type: t.type }));
+}

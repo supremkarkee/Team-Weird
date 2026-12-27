@@ -11,17 +11,20 @@ if (missing.length > 0) {
 
 // CFG-09 and CFG-10 (ERD §3: engineering timings stay in application config). Whole seconds.
 // The browser timer must end before the server hold, so a payment sent at 0:00 still lands.
-function seconds(name, fallback) {
+function wholeNumber(name, fallback, unit = 'seconds') {
   const raw = process.env[name];
   if (raw === undefined || raw === '') return fallback;
-  if (!/^[1-9]\d*$/.test(raw)) throw new Error(`${name} must be a whole number of seconds`);
+  if (!/^[1-9]\d*$/.test(raw)) throw new Error(`${name} must be a whole number of ${unit}`);
   return Number(raw);
 }
-const holdServerSeconds = seconds('HOLD_SERVER_SECONDS', 330);
-const holdTimerSeconds = seconds('HOLD_TIMER_SECONDS', 300);
+const holdServerSeconds = wholeNumber('HOLD_SERVER_SECONDS', 330);
+const holdTimerSeconds = wholeNumber('HOLD_TIMER_SECONDS', 300);
 if (holdTimerSeconds >= holdServerSeconds) {
   throw new Error('HOLD_TIMER_SECONDS must be less than HOLD_SERVER_SECONDS');
 }
+
+// CFG-16: how long a payment may stay PENDING before the gateway is asked about it (F/C-8).
+const reconcileAfterMinutes = wholeNumber('RECONCILE_AFTER_MINUTES', 10, 'minutes');
 
 export const config = Object.freeze({
   isDev: process.env.NODE_ENV !== 'production',
@@ -39,6 +42,7 @@ export const config = Object.freeze({
   gatewaySecret: process.env.GATEWAY_SECRET,
   tokenEncryptionKey: process.env.TOKEN_ENCRYPTION_KEY,
   checkout: Object.freeze({ holdServerSeconds, holdTimerSeconds }),
+  reconcileAfterMinutes,
   smtp: {
     host: process.env.SMTP_HOST,
     port: Number(process.env.SMTP_PORT ?? 1025),
