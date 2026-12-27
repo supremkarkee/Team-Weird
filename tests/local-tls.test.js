@@ -14,13 +14,41 @@ const { createApp } = await import('../src/app.js');
 const { closePool } = await import('../src/shared/db.js');
 after(() => closePool());
 
+const sessions = new Map();
 const app = createApp({
   db: {
-    async query(sql) {
-      assert.match(sql, /INSERT INTO session AS current_session/);
+    async query(sql, [sessionHash, , data, portal]) {
+      if (sql.includes('SELECT s.data, s.portal')) {
+        return { rows: [sessions.get(sessionHash)].filter(Boolean) };
+      }
+      if (sql.includes('INSERT INTO session AS current_session')) {
+        sessions.set(sessionHash, { data: JSON.parse(data), portal });
+      } else {
+        assert.match(sql, /UPDATE session s/);
+        assert.ok(sessions.has(sessionHash));
+      }
       return { rowCount: 1 };
     },
   },
+});
+
+test('NFR-SEC-04: an existing HTTP session gets a Secure rolling cookie after upgrade', async () => {
+  const initial = await request(app)
+    .get('/login')
+    .set('Host', 'app.localhost')
+    .set('X-Forwarded-Proto', 'https')
+    .expect(200);
+  const [initialCookie] = initial.headers['set-cookie'];
+  const session = [...sessions.values()].at(-1);
+  session.data.cookie.secure = false;
+  const resumed = await request(app)
+    .get('/login')
+    .set('Host', 'app.localhost')
+    .set('X-Forwarded-Proto', 'https')
+    .set('Cookie', initialCookie.split(';')[0])
+    .expect(200);
+  assert.match(resumed.headers['set-cookie'][0], /; Secure(?:;|$)/);
+  assert.equal(resumed.headers['set-cookie'][0].split(';')[0], initialCookie.split(';')[0]);
 });
 
 test('NFR-SEC-04: trusted HTTPS issues host-only Secure cookies on both portals', async () => {

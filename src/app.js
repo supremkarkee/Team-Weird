@@ -151,6 +151,10 @@ export function createApp({
   // A copied cookie must not cross portals, even if a client ignores the
   // host-only cookie boundary. The store also records the portal in SESSION.
   app.use((req, res, next) => {
+    // Sessions created by the old HTTP setup may still store secure: false.
+    // Upgrade their rolling cookie as well as cookies for newly issued sessions.
+    if (secureCookie) req.session.cookie.secure = true;
+
     if (req.session.portal && req.session.portal !== req.portal) {
       return req.session.destroy((err) => {
         if (err) return next(err);
