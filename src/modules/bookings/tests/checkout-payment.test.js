@@ -52,6 +52,7 @@ const TABLES = [
   'customer_profile',
   'vehicle',
   'booking',
+  'service_record',
   'payment_transaction',
   'invoice',
   'session',
@@ -707,5 +708,150 @@ describe('T-41 / NFR-SEC-10: W-13 may send its form on to the card page', () => 
     assert.equal(formAction(other), "'self'");
     const checkout = await me.get(`/book/hold/${id}`).expect(200);
     assert.equal(policyOf(checkout).replace(' http://pay.localhost:4000', ''), policyOf(other));
+  });
+});
+
+describe('T-70.4 / US-BK-19 staff checkout', () => {
+  const note = 'Alex Example, 07700900123, AB12 CDE, Ford Focus, petrol';
+  async function staff(id = AUTH_FIXTURES.GARAGE_ADMIN.id) {
+    await pool.query(
+      "INSERT INTO app_user(id,email,role,status,email_verified_at) VALUES ($1,$2,'GARAGE_ADMIN','ACTIVE',now())",
+      [id, id + '@test.invalid'],
+    );
+    const agent = request.agent(app);
+    await signInAs(agent, { id, role: 'GARAGE_ADMIN' });
+    const get = (path) => agent.get(path).set('Host', 'staff.localhost');
+    const start = await get('/admin/book').expect(200);
+    const token = csrfFrom(start.text);
+    assert.ok(token);
+    const post = (path, body = {}) =>
+      agent
+        .post(path)
+        .set('Host', 'staff.localhost')
+        .type('form')
+        .send({ _csrf: token, ...body });
+    const slot = (await weekday()) + 'T09:00';
+    const hold = (adminNote = note) =>
+      post('/admin/book/hold', {
+        serviceId: SERVICE,
+        adminNote,
+        slot,
+        vehicleId: MY_CAR,
+        depositPence: 1,
+        createdBy: ME,
+      });
+    return { get, post, hold, slot, id };
+  }
+  test('W-34 uses real availability and rejects a blank note and missing CSRF', async () => {
+    const a = await staff();
+    const date = await a.get('/admin/book/date?serviceId=' + SERVICE).expect(200);
+    assert.ok(date.text.includes(a.slot));
+    assert.ok(!date.headers['content-security-policy'].includes('http://pay.localhost:4000'));
+    await a.hold('  ').expect(400);
+    await a.post('/admin/book/hold', { _csrf: '' }).expect(403);
+    assert.equal((await pool.query('SELECT * FROM booking')).rowCount, 0);
+    await request(app).get('/admin/book').set('Host', HOST).expect(404);
+  });
+  test('W-34 refuses technicians, ignores forged slot times and escapes the note', async () => {
+    const tech = request.agent(app);
+    await signInAs(tech, { id: TECH, role: 'TECHNICIAN' });
+    await tech.get('/admin/book').set('Host', 'staff.localhost').expect(403);
+    const a = await staff();
+    await a
+      .post('/admin/book/hold', {
+        slot: a.slot.slice(0, 11) + '03:00',
+        adminNote: note,
+        serviceId: SERVICE,
+      })
+      .expect(400);
+    const path = (await a.hold(note + ' <script>test</script>').expect(303)).headers.location;
+    const review = await a.get(path).expect(200);
+    assert.ok(!review.text.includes('<script>test</script>'));
+    assert.ok(review.text.includes('&lt;script&gt;'));
+    await a.post(path + '/pay', { _csrf: 'invalid' }).expect(403);
+    assert.equal(gateway.created.length, 0);
+  });
+  test('BR-08 limits open holds, isolates admins and releases the slot on cancellation', async () => {
+    const a = await staff();
+    const path = (await a.hold().expect(303)).headers.location;
+    const checkout = await a.get(path).expect(200);
+    assert.match(
+      checkout.headers['content-security-policy'],
+      /form-action 'self' http:\/\/pay\.localhost:4000/,
+    );
+    await a.hold().expect(409);
+    const other = await staff(randomUUID());
+    await other.get(path).expect(403);
+    await other.post(path + '/pay').expect(403);
+    await other.post(path + '/cancel').expect(403);
+    await a.post(path + '/cancel').expect(303);
+    await a.hold().expect(303);
+    assert.equal(gateway.created.length, 0);
+  });
+  test('BR-46 records the creator, note and real deposit, then confirms once after Continue', async () => {
+    const a = await staff();
+    const path = (await a.hold().expect(303)).headers.location;
+    const id = path.split('/').pop();
+    const {
+      rows: [b],
+    } = await pool.query('SELECT * FROM booking WHERE id=$1', [id]);
+    assert.equal(b.customer_id, null);
+    assert.equal(b.vehicle_id, null);
+    assert.equal(b.created_by, a.id);
+    assert.equal(b.admin_note, note);
+    const [event] = await audits(id, 'BOOKING_HELD');
+    assert.equal(event.reason, note);
+    const audit = await pool.query(
+      "SELECT actor_user_id,actor_role_snapshot FROM audit_event WHERE entity_id=$1 AND action='BOOKING_HELD'",
+      [id],
+    );
+    assert.deepEqual(audit.rows, [{ actor_user_id: a.id, actor_role_snapshot: 'GARAGE_ADMIN' }]);
+    assert.equal(event.details.depositPence, 600);
+    await a.post(path + '/pay', { amountPence: 1 }).expect(303);
+    assert.equal(gateway.created[0].amountPence, 600);
+    assert.equal(gateway.created[0].returnUrl, 'http://staff.localhost' + path + '/continue');
+    const query = '?session=cs_' + id.slice(0, 8) + 'x&status=succeeded&ts=1&sig=' + GOOD_SIG;
+    const hop = await request(app)
+      .get(path + '/continue' + query)
+      .set('Host', 'staff.localhost')
+      .expect(200);
+    assert.equal(hop.headers['set-cookie'], undefined);
+    assert.ok(hop.text.includes(path + '/return'));
+    assert.ok(hop.text.includes(GOOD_SIG));
+    await a.get(path + '/return' + query.replace(GOOD_SIG, '0'.repeat(64))).expect(403);
+    assert.equal((await booking(id)).status, 'PENDING_PAYMENT');
+    await a.get(path + '/return' + query).expect(303);
+    await a.get(path + '/return' + query).expect(303);
+    assert.equal((await booking(id)).status, 'CONFIRMED');
+    assert.equal(await invoiceCount(), 1);
+    assert.equal((await audits(id, 'BOOKING_CONFIRMED')).length, 1);
+    await a
+      .get(path)
+      .expect(303)
+      .expect('Location', '/admin/bookings/' + id);
+
+    // Move the fixture past the start boundary and complete this very booking.
+    await pool.query(
+      "UPDATE booking SET start_at=now()-interval '1 hour',end_at=now(),day=(now()-interval '1 hour') AT TIME ZONE 'Europe/London' WHERE id=$1",
+      [id],
+    );
+    const charges = [];
+    gateway.charge = async (input) => {
+      charges.push(input);
+      return { status: 'SUCCEEDED', chargeRef: 'ch_balance_70', amountPence: input.amountPence };
+    };
+    const { completeTechnicianJob } = await import('../completion-service.js');
+    const result = await completeTechnicianJob(
+      id,
+      { workNotes: 'Full service complete', mileageAtService: '' },
+      { id: TECH, role: 'TECHNICIAN' },
+      { paymentDeps: { gateway, tokenCrypto } },
+    );
+    assert.equal(result.outcome, 'PAID');
+    assert.equal(charges.length, 1);
+    assert.equal(charges[0].amountPence, 5400);
+    assert.equal(charges[0].token, 'tok_never_shown_1234');
+    assert.equal((await booking(id)).balance_status, 'SETTLED');
+    assert.equal(await invoiceCount(), 2);
   });
 });
