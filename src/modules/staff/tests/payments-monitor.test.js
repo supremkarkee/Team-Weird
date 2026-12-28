@@ -29,6 +29,8 @@ const { pool } = await import('../../../shared/db.js');
 const { createApp } = await import('../../../app.js');
 const { config } = await import('../../../config/index.js');
 const { GatewayError } = await import('../../payments/gateway-client.js');
+const { olderPage } = await import('../payments-monitor-service.js');
+const { MAX_PAGE } = await import('../payments-monitor-validation.js');
 
 const STAFF = new URL(process.env.STAFF_BASE_URL).host;
 const APP = new URL(process.env.APP_BASE_URL).host;
@@ -211,6 +213,19 @@ test('US-STF-06 AC1, EC-51: 50 transactions to a page, with Older and Newer link
   assert.match(second.text, /ch_1_/);
   assert.match(second.text, /href="\/payments-monitor">Newer/);
   assert.doesNotMatch(second.text, />Older</);
+});
+
+test('W-42, EC-51: the Older link never goes past the last accepted page', async () => {
+  assert.equal(MAX_PAGE, 9999);
+  assert.equal(olderPage(1, true), 2);
+  assert.equal(olderPage(1, false), null);
+  assert.equal(olderPage(MAX_PAGE - 1, true), MAX_PAGE);
+  assert.equal(olderPage(MAX_PAGE, true), null, 'page 9999 has no Older link');
+
+  const client = await signedIn();
+  await client.get(`${HOME}?page=${MAX_PAGE}`).expect(200);
+  const { text } = await client.get(`${HOME}?page=${MAX_PAGE + 1}`).expect(400);
+  assert.match(text, /Choose a page/);
 });
 
 test('US-STF-06 AC2 [Sec]: the page never shows the gateway address or key', async () => {

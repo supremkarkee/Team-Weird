@@ -9,7 +9,7 @@ import { ForbiddenError, ValidationError } from '../../shared/errors.js';
 import { formatPence } from '../../shared/money.js';
 import { validate } from '../../shared/validate.js';
 import { databaseNow } from './payments-monitor-repository.js';
-import { paymentsMonitorSchema } from './payments-monitor-validation.js';
+import { MAX_PAGE, paymentsMonitorSchema } from './payments-monitor-validation.js';
 
 /** EC-51: newest first, 50 transactions to a page. */
 export const PAGE_SIZE = 50;
@@ -58,6 +58,14 @@ const toRow = (dateTime) => (transaction) => ({
 const pageLink = (page) => (page > 1 ? `${HOME}?page=${page}` : HOME);
 
 /**
+ * The page an Older link goes to, or null. Never past MAX_PAGE, which the schema would
+ * refuse (a 400), even when payments says there is more.
+ * @param {number} page the page being shown
+ * @param {boolean} hasMore from payments.listTransactions
+ */
+export const olderPage = (page, hasMore) => (hasMore && page < MAX_PAGE ? page + 1 : null);
+
+/**
  * US-STF-06: the W-42 page.
  *
  * @param {Record<string, unknown>} query req.query
@@ -94,6 +102,6 @@ export async function viewPaymentsMonitor(query, actor, { db, paymentDeps } = {}
     rows: transactions.map(toRow(garageClock(timeZone, false))),
     page,
     newerLink: page > 1 ? pageLink(page - 1) : null,
-    olderLink: hasMore ? pageLink(page + 1) : null,
+    olderLink: olderPage(page, hasMore) && pageLink(olderPage(page, hasMore)),
   };
 }
