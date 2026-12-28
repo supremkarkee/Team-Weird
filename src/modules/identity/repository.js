@@ -382,3 +382,48 @@ export async function findPasswordResetTokenRole(tokenHash, db = pool) {
   );
   return rows[0]?.role;
 }
+
+// ---------------------------------------------------------------------------
+// T-73.4: break glass (US-SA-01, US-SA-03, AD-09, AD-14, EC-52). The recovery code is stored
+// only as an Argon2id hash, on the SUPER_ADMIN account (ERD §1: the database allows it
+// on no other role).
+
+/** US-SA-01: the stored recovery code hash, or undefined. Never leaves identity. */
+export async function findRecoveryCodeHash(userId, db = pool) {
+  const { rows } = await db.query(
+    `SELECT recovery_code_hash AS "recoveryCodeHash" FROM app_user
+     WHERE id = $1 AND role = 'SUPER_ADMIN'`,
+    [userId],
+  );
+  return rows[0]?.recoveryCodeHash ?? undefined;
+}
+
+/** US-SA-03: replace the recovery code hash. True if the super admin account was found. */
+export async function setRecoveryCodeHash(userId, recoveryCodeHash, db = pool) {
+  const { rowCount } = await db.query(
+    `UPDATE app_user SET recovery_code_hash = $2 WHERE id = $1 AND role = 'SUPER_ADMIN'`,
+    [userId, recoveryCodeHash],
+  );
+  return rowCount === 1;
+}
+
+/** The one SUPER_ADMIN account's ID, for the new-code command (scripts/). */
+export async function findSuperAdminId(db = pool) {
+  const { rows } = await db.query(
+    "SELECT id FROM app_user WHERE role = 'SUPER_ADMIN' ORDER BY created_at, id",
+  );
+  return rows.length === 1 ? rows[0].id : undefined;
+}
+
+/**
+ * AD-14, US-SA-01 AC3: true if a garage admin or tech admin account uses this email, in any
+ * case, active or not. The break-glass mailbox must be none of theirs.
+ */
+export async function isAdminMailbox(email, db = pool) {
+  const { rows } = await db.query(
+    `SELECT 1 FROM app_user
+     WHERE role IN ('GARAGE_ADMIN', 'TECH_ADMIN') AND lower(email) = lower($1) LIMIT 1`,
+    [email],
+  );
+  return rows.length > 0;
+}
