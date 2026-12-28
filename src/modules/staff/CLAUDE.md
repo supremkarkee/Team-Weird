@@ -21,8 +21,8 @@ returns `[{ id, fullName }]` for accounts whose `app_user.role` is `TECHNICIAN` 
 `app_user.status` is `ACTIVE`, ordered by `fullName` and then UUID. It returns `[]` when no
 technician matches and propagates database failures. The optional `db` is the pool or an
 existing transaction client. The query selects no email, password hash, recovery code,
-session or other authentication fields. Break-glass functions remain pending the owning
-pair's public contract; do not invent signatures here.
+session or other authentication fields. Break-glass sign-in lives in identity; restore
+access is below (T-73.4).
 
 Implemented on T-51.3 (staff accounts, US-STF-01 to US-STF-04, W-39, W-40, AD-07, EC-43):
 
@@ -68,6 +68,20 @@ Implemented on T-71.4 (log viewer, US-STF-05, W-41, ERD §7, EC-50):
   selected. The type lists are `SECURITY_EVENT_TYPES` and `AUDIT_ACTIONS` from `src/shared`.
 - An email with no account shows "No account has the email …" and no results (EC-50).
 - The tech admin's staff navigation now links Staff accounts and Logs.
+
+Implemented on T-73.4 (restore access, US-SA-02, W-44, AD-08, EC-52):
+
+- `restore-access-routes.js`: `createRestoreAccessRouter({ sendMail })`, mounted by app.js at
+  `/restore-access` on the staff portal behind `requireRole('SUPER_ADMIN')`. GET `/` is W-44;
+  POST `/:id/disable`, `/:id/enable` and `/:id/password-reset`.
+- `accounts-service.js`: `listRestorableAccounts`, `restoreDisable`, `restoreEnable` and
+  `restoreSendPasswordReset` check the super admin again and allow only GARAGE_ADMIN and
+  TECH_ADMIN accounts (`RESTORABLE_ROLES`; anything else is a 403). They share
+  `applyDisable`, `applyEnable` and `applyPasswordReset` with the tech admin's W-39 changes, so
+  the sessions end and the logs are the same, naming the super admin. The last-tech-admin
+  guard (AD-07) is the tech admin's only: after a breach the super admin may need to disable
+  even the last tech admin.
+- The super admin's staff navigation is only Restore access. Sign-in is in identity.
 
 ## Rules and testing
 

@@ -45,6 +45,23 @@ The staff login, MFA and reset exports remain pending until
 the identity implementation publishes them. Do not present guessed function signatures as a
 contract.
 
+T-73.4 break glass (US-SA-01, US-SA-03, W-43, W-45, AD-09, AD-14, EC-52):
+
+- The super admin signs in at `/login` like other staff (`staff-sign-in-service.js`), but the
+  code goes to `BREAK_GLASS_EMAIL` (config, passed to `createStaffSignInRouter`; tests pass
+  `createApp({ breakGlassEmail })`), never to the account's email. No code is sent if it is
+  missing or any garage admin's or tech admin's email (`isAdminMailbox`).
+- An accepted code sets `signInStep = { userId, stage: 'RECOVERY' }`, still with no user, and
+  `holdForSignInCode` allows only `/login/recovery-code` and `/logout`. `break-glass.js`
+  `confirmRecoveryCode` checks the offline code (Argon2id, `recovery_code_hash`). Any wrong or
+  missing factor gives the generic message, counts toward AD-02 and ends the attempt.
+  Success logs BREAK_GLASS_LOGIN and goes to `/restore-access` (staff module).
+- At sign-out the super admin's session ends, then `replaceRecoveryCode` stores a new hash and
+  W-45 shows the new code once. If the replacement fails, the old code still works.
+- `scripts/break-glass-new-code.js` (`npm run break-glass:new-code`) sets a new code and
+  prints it once: for the first code, since the seed's is random and unknown.
+- The recovery code is never logged, emailed, kept in the session or put in a URL.
+
 ## Rules and testing
 
 Session IDs rotate at sign-in, are portal-scoped and are never exposed. The development stub is

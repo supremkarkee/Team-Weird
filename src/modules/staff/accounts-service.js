@@ -130,6 +130,66 @@ async function handleTechnicianBookings(technicianId, actor, request) {
   return { unverified: true };
 }
 
+// The account changes themselves, shared by the tech admin (W-39) and the super admin
+// (W-44, T-73.4). Each runs in the caller's transaction, after the caller has locked the
+// target and checked who may change it.
+
+/** US-STF-02 AC1, US-SA-02 AC1: disable, end every session, log it (ERD §7). */
+async function applyDisable(target, actor, request, db) {
+  await repo.setAccountStatus(target.id, 'DISABLED', db);
+  await revokeAllSessionsForUser(target.id, { db });
+  await audit.record(
+    {
+      ...actorFields(actor),
+      action: 'STAFF_DISABLED',
+      entityType: 'USER',
+      entityId: target.id,
+      fromState: 'ACTIVE',
+      toState: 'DISABLED',
+      requestId: request.requestId,
+    },
+    db,
+  );
+  await securityEvent('SESSION_REVOKED', actor, request, db);
+}
+
+/** US-STF-02 AC3, US-SA-02 AC1: re-enable, log it (ERD §7). */
+async function applyEnable(target, actor, request, db) {
+  await repo.setAccountStatus(target.id, 'ACTIVE', db);
+  await audit.record(
+    {
+      ...actorFields(actor),
+      action: 'STAFF_ENABLED',
+      entityType: 'USER',
+      entityId: target.id,
+      fromState: 'DISABLED',
+      toState: 'ACTIVE',
+      requestId: request.requestId,
+    },
+    db,
+  );
+}
+
+/**
+ * US-STF-04, US-SA-02 AC1: end the current password and sessions and prepare the link,
+ * logged twice (ERD §7). Returns what delivers the email after the commit.
+ */
+async function applyPasswordReset(target, actor, request, db) {
+  const prepared = await prepareAdminPasswordReset(target.id, { db });
+  await audit.record(
+    {
+      ...actorFields(actor),
+      action: 'PASSWORD_RESET_SENT',
+      entityType: 'USER',
+      entityId: target.id,
+      requestId: request.requestId,
+    },
+    db,
+  );
+  await securityEvent('PASSWORD_RESET_SENT', actor, request, db);
+  return prepared;
+}
+
 /**
  * W-39: every staff account, for the list.
  * @returns {Promise<Array<{ id, email, role, status, fullName, hasPassword }>>}
@@ -202,21 +262,7 @@ export async function disableStaff(targetId, actor, { request = {} } = {}) {
     if (isLastTechAdmin(target, activeTechAdmins)) {
       throw new ConflictError(REFUSED.LAST_TECH_ADMIN);
     }
-    await repo.setAccountStatus(target.id, 'DISABLED', db);
-    await revokeAllSessionsForUser(target.id, { db });
-    await audit.record(
-      {
-        ...actorFields(actor),
-        action: 'STAFF_DISABLED',
-        entityType: 'USER',
-        entityId: target.id,
-        fromState: 'ACTIVE',
-        toState: 'DISABLED',
-        requestId: request.requestId,
-      },
-      db,
-    );
-    await securityEvent('SESSION_REVOKED', actor, request, db);
+    await applyDisable(target, actor, request, db);
     return target.role;
   });
   if (role !== 'TECHNICIAN') return {};
@@ -234,19 +280,7 @@ export async function enableStaff(targetId, actor, { request = {} } = {}) {
   await withTransaction(async (db) => {
     const { target } = await lockStaffTarget(targetId, db);
     if (target.status !== 'DISABLED') throw new ConflictError(REFUSED.NOT_DISABLED);
-    await repo.setAccountStatus(target.id, 'ACTIVE', db);
-    await audit.record(
-      {
-        ...actorFields(actor),
-        action: 'STAFF_ENABLED',
-        entityType: 'USER',
-        entityId: target.id,
-        fromState: 'DISABLED',
-        toState: 'ACTIVE',
-        requestId: request.requestId,
-      },
-      db,
-    );
+    await applyEnable(target, actor, request, db);
   });
 }
 
@@ -309,20 +343,89 @@ export async function sendStaffPasswordReset(targetId, actor, { sendMail, reques
     if (target === undefined) throw new NotFoundError('No such account');
     if (target.role === 'SUPER_ADMIN') throw new ForbiddenError('super_admin');
     if (target.status !== 'ACTIVE') throw new ConflictError(REFUSED.NOT_ACTIVE);
+    return applyPasswordReset(target, actor, request, db);
+  });
+  return reset.deliver({ sendMail });
+}
 
-    const prepared = await prepareAdminPasswordReset(target.id, { db });
-    await audit.record(
-      {
-        ...actorFields(actor),
-        action: 'PASSWORD_RESET_SENT',
-        entityType: 'USER',
-        entityId: target.id,
-        requestId: request.requestId,
-      },
-      db,
-    );
-    await securityEvent('PASSWORD_RESET_SENT', actor, request, db);
-    return prepared;
+// ---------------------------------------------------------------------------
+// T-73.4: the super admin restores admin access (US-SA-02, W-44, AD-08, EC-52). Only garage
+// admin and tech admin accounts, and only disable, enable and send a password reset: nothing
+// for customers, technicians, bookings or money (AC2). The tech admin's last-tech-admin guard
+// (AD-07) does not apply here: after a breach the super admin may need to disable even the
+// last tech admin. Every change ends that account's sessions (AC1) and is logged as for W-39,
+// naming the super admin.
+
+/** AD-08: the accounts the super admin can restore or lock down. */
+export const RESTORABLE_ROLES = Object.freeze(['GARAGE_ADMIN', 'TECH_ADMIN']);
+
+/** Only the super admin, from the session (NFR-SEC-01). The app also guards the routes. */
+function requireSuperAdmin(actor) {
+  if (actor?.role !== 'SUPER_ADMIN' || typeof actor.id !== 'string') {
+    throw new ForbiddenError('wrong_role');
+  }
+}
+
+/** Lock the target and check it is a garage admin or tech admin account (403 otherwise). */
+async function lockRestorableTarget(targetId, db) {
+  const target = await repo.findAccountForUpdate(targetId, db);
+  if (target === undefined) throw new NotFoundError('No such account');
+  if (!RESTORABLE_ROLES.includes(target.role)) throw new ForbiddenError('not_admin');
+  return target;
+}
+
+/**
+ * W-44: the garage admin and tech admin accounts.
+ * @returns {Promise<Array<{ id, email, role, status, fullName, hasPassword }>>}
+ */
+export async function listRestorableAccounts(actor) {
+  requireSuperAdmin(actor);
+  return (await repo.listStaffAccounts()).filter((a) => RESTORABLE_ROLES.includes(a.role));
+}
+
+/**
+ * US-SA-02 AC1: disable a garage admin or tech admin account; its sessions end at once.
+ * @throws {ForbiddenError} not the super admin, or not an admin account (403, logged)
+ * @throws {ConflictError} not active (409)
+ */
+export async function restoreDisable(targetId, actor, { request = {} } = {}) {
+  requireSuperAdmin(actor);
+  await withTransaction(async (db) => {
+    const target = await lockRestorableTarget(targetId, db);
+    if (target.status !== 'ACTIVE') throw new ConflictError(REFUSED.NOT_ACTIVE);
+    await applyDisable(target, actor, request, db);
+  });
+}
+
+/**
+ * US-SA-02 AC1: re-enable a garage admin or tech admin account. Any session it still had
+ * ends too, so it starts again from a fresh sign-in.
+ * @throws {ForbiddenError} not the super admin, or not an admin account (403, logged)
+ * @throws {ConflictError} not disabled (409)
+ */
+export async function restoreEnable(targetId, actor, { request = {} } = {}) {
+  requireSuperAdmin(actor);
+  await withTransaction(async (db) => {
+    const target = await lockRestorableTarget(targetId, db);
+    if (target.status !== 'DISABLED') throw new ConflictError(REFUSED.NOT_DISABLED);
+    await applyEnable(target, actor, request, db);
+    await revokeAllSessionsForUser(target.id, { db });
+  });
+}
+
+/**
+ * US-SA-02 AC1: send a garage admin or tech admin a password-reset link, to their own
+ * address only. Their current password stops working and their sessions end at once.
+ * @returns {Promise<{ sent: boolean }>} sent is false if the email failed
+ * @throws {ForbiddenError} not the super admin, or not an admin account (403, logged)
+ * @throws {ConflictError} not active (409)
+ */
+export async function restoreSendPasswordReset(targetId, actor, { sendMail, request = {} }) {
+  requireSuperAdmin(actor);
+  const reset = await withTransaction(async (db) => {
+    const target = await lockRestorableTarget(targetId, db);
+    if (target.status !== 'ACTIVE') throw new ConflictError(REFUSED.NOT_ACTIVE);
+    return applyPasswordReset(target, actor, request, db);
   });
   return reset.deliver({ sendMail });
 }

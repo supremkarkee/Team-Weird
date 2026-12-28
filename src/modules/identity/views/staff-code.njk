@@ -1,4 +1,4 @@
-{# W-23 Emailed sign-in code, US-AUTH-03 #}
+{# W-23 Emailed sign-in code, US-AUTH-03. Also W-43 step 2 for break glass (US-SA-01, T-73.4). #}
 {% extends "layouts/staff.njk" %}
 
 {% block title %}Enter your sign-in code{% endblock %}
@@ -19,7 +19,12 @@
 
 {{ errorSummary(errors) }}
 
-<p>We have emailed a 6-digit code to the address on your account. The code expires in 10 minutes.</p>
+{% if breakGlass %}
+  {# AD-14: break-glass codes go to the dedicated mailbox, never to the account's own email #}
+  <p>We have emailed a 6-digit code to the break-glass mailbox. The code expires in 10 minutes. Next you will need the offline recovery code.</p>
+{% else %}
+  <p>We have emailed a 6-digit code to the address on your account. The code expires in 10 minutes.</p>
+{% endif %}
 
 <form method="post" action="/login/code" novalidate>
   <input type="hidden" name="_csrf" value="{{ csrfToken }}">
