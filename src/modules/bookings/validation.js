@@ -129,3 +129,12 @@ export const myBookingsSchema = z
     message: 'The first date must be on or before the last',
     path: ['toDay'],
   });
+
+export const adminNoteSchema = z
+  .string({ message: 'Enter the customer and vehicle details' })
+  .trim()
+  .min(1, 'Enter the customer and vehicle details')
+  .max(500, 'Use at most 500 characters');
+export const adminHoldSchema = holdSchema
+  .omit({ vehicleId: true })
+  .extend({ adminNote: adminNoteSchema });

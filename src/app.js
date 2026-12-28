@@ -50,6 +50,10 @@ import {
 import { sendMail as defaultSendMail } from './shared/mail.js';
 // Imported from routes.js, not index.js, so importing bookings' public interface stays
 // free of configuration and database setup for other modules (see bookings/index.js).
+import {
+  createAdminBookingRouter,
+  continueCheckout,
+} from './modules/bookings/admin-booking-routes.js';
 import { createBookingRouter } from './modules/bookings/routes.js';
 import { createTechnicianJobsRouter } from './modules/bookings/technician-routes.js';
 import { createMyBookingsRouter } from './modules/bookings/my-bookings-routes.js';
@@ -91,7 +95,7 @@ export function createApp({
   // Browsers check form-action on that redirect too, so the checkout pages, and only they,
   // also allow the gateway's origin. Every other directive keeps helmet's default.
   app.use(
-    '/book/hold',
+    ['/book/hold', '/admin/book/hold/:id', '/admin/book/hold/:id/pay'],
     helmet.contentSecurityPolicy({
       directives: { formAction: ["'self'", config.gatewayPublicUrl.origin] },
     }),
@@ -114,6 +118,8 @@ export function createApp({
 
   // 4. Which portal is this request for? Unknown hosts are refused.
   app.use(resolvePortal);
+  // The cross-site GET has no Strict staff cookie. Do not create a replacement session.
+  app.get('/admin/book/hold/:id/continue', requirePortal('STAFF'), continueCheckout);
 
   // 5. Form bodies: flat fields only, small size limit
   app.use(express.urlencoded({ extended: false, limit: '20kb' }));
@@ -181,6 +187,7 @@ export function createApp({
         ? [
             { href: '/schedule', label: 'Day schedule' },
             { href: '/admin/bookings', label: 'Booking search' },
+            { href: '/admin/book', label: 'Book for a customer' },
           ]
         : req.user?.role === 'TECHNICIAN'
           ? [{ href: '/jobs', label: 'My jobs' }]
@@ -328,6 +335,13 @@ export function createApp({
     createPaymentsMonitorRouter({ db, paymentDeps }),
   );
 
+  // W-34: only the initiating garage administrator can access their checkout.
+  app.use(
+    '/admin/book',
+    requirePortal('STAFF'),
+    requireRole('GARAGE_ADMIN'),
+    createAdminBookingRouter({ securityLog, paymentDeps }),
+  );
   // US-BK-17: Garage settings are restricted to garage administrators on the staff portal.
   app.use('/settings', requirePortal('STAFF'), requireRole('GARAGE_ADMIN'), garageRouter);
 
