@@ -1,0 +1,32 @@
+{# W-43 Break-glass sign in, step 3: the offline recovery code (US-SA-01, T-73.4, EC-52) #}
+{% extends "layouts/staff.njk" %}
+
+{% block title %}Enter the recovery code{% endblock %}
+
+{% block content %}
+<h1>Enter the recovery code</h1>
+
+<p>Enter the recovery code that the garage admin and tech admin keep offline. You can type it with or without the dashes.</p>
+
+<form method="post" action="/login/recovery-code" novalidate>
+  <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+  <div class="form-field">
+    <label for="field-recoveryCode">Recovery code</label>
+    <input
+      type="text"
+      id="field-recoveryCode"
+      name="recoveryCode"
+      autocomplete="off"
+      autocapitalize="characters"
+      spellcheck="false"
+      maxlength="40"
+    >
+  </div>
+  <button type="submit" data-disable-on-submit>Sign in</button>
+</form>
+
+<form method="post" action="/logout">
+  <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+  <button type="submit">Cancel and start again</button>
+</form>
+{% endblock %}

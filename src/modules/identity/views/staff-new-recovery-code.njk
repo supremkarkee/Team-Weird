@@ -1,0 +1,19 @@
+{# W-45 New recovery code (at sign-out), US-SA-03, AD-09, T-73.4. Shown once: it is never stored, logged or shown again. #}
+{% extends "layouts/staff.njk" %}
+
+{% block title %}New recovery code{% endblock %}
+
+{% block content %}
+<h1>New recovery code</h1>
+
+<p role="status">You have signed out. The recovery code you used no longer works.</p>
+
+<p>This is the new recovery code. It is shown only once. Give it to the garage admin and tech admin to store offline, for example written down and locked away. It is needed for the next break-glass sign-in.</p>
+
+<p class="recovery-code"><code id="new-recovery-code">{{ recoveryCode }}</code></p>
+<p><button type="button" data-copy-target="new-recovery-code" hidden>Copy</button></p>
+
+<p><a href="/login">I have stored it offline</a></p>
+{% endblock %}
+
+{% block scripts %}<script src="/static/copy-code.js" defer></script>{% endblock %}

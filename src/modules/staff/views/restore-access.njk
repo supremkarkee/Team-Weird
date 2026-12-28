@@ -1,0 +1,56 @@
+{# W-44 Restore access (US-SA-02, AD-08, T-73.4). Super admin only. Garage admin and tech admin accounts only, each with Disable, Enable and Send password reset. #}
+{% extends "layouts/staff.njk" %}
+{% from "partials/flash.njk" import flashMessage %}
+{% block title %}Restore access{% endblock %}
+{% block content %}
+  <h1>Restore access</h1>
+  {% for item in messages %}
+    {{ flashMessage(item.message, 'alert' if item.type == 'warning' else 'status') }}
+  {% endfor %}
+
+  <p>Disable, re-enable or send a password reset to a garage admin or tech admin account. Every change signs that account out everywhere. When you have finished, sign out: the recovery code is then replaced.</p>
+
+  {% if accounts | length %}
+    <table class="staff-accounts">
+      <caption>Garage admin and tech admin accounts, by name</caption>
+      <thead>
+        <tr>
+          <th scope="col">Name</th>
+          <th scope="col">Email</th>
+          <th scope="col">Role</th>
+          <th scope="col">Status</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for account in accounts %}
+          <tr>
+            <td>{{ account.fullName }}</td>
+            <td>{{ account.email }}</td>
+            <td>{{ roleLabels[account.role] }}</td>
+            <td>{{ 'Active' if account.status == 'ACTIVE' else 'Disabled' }}</td>
+            <td>
+              {% if account.status == 'ACTIVE' %}
+                <form method="post" action="/restore-access/{{ account.id }}/disable">
+                  <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                  <button type="submit" data-disable-on-submit>Disable</button>
+                </form>
+                <form method="post" action="/restore-access/{{ account.id }}/password-reset">
+                  <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                  <button type="submit" data-disable-on-submit>Send password reset</button>
+                </form>
+              {% else %}
+                <form method="post" action="/restore-access/{{ account.id }}/enable">
+                  <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                  <button type="submit" data-disable-on-submit>Enable</button>
+                </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p>There are no garage admin or tech admin accounts.</p>
+  {% endif %}
+{% endblock %}
