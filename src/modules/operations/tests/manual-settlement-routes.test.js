@@ -289,12 +289,12 @@ describe('T-68.4 settlement presentation and navigation', () => {
     assert.equal(response.body.settlementUrl, url);
   });
 
-  test('suppresses unavailable W-37 payment queue navigation', async () => {
+  test('provides W-37 payment queue navigation', async () => {
     const { app, url } = createTestApp();
 
     const response = await request(app).get(url).expect(200);
 
-    assert.equal(response.body.paymentsUrl, null);
+    assert.equal(response.body.paymentsUrl, '/admin/payments');
   });
 
   test('initialises empty form values and errors', async () => {
