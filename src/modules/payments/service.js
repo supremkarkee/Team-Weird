@@ -118,6 +118,11 @@ export async function readDepositReturn(input, { deps } = {}) {
     if (err instanceof GatewayError) return { outcome: 'UNKNOWN' }; // F/C-8 looks it up later
     throw err;
   }
+  return depositResult(session, { bookingId, actor, requestId, tokenCrypto });
+}
+
+/** What a card page's state means for the booking's deposit (F/C-1 step 3, F/C-8). */
+export function depositResult(session, { bookingId, actor, requestId, tokenCrypto }) {
   // A signed return for another booking's session is not this booking's payment.
   if (session.reference !== bookingId) return { outcome: 'INVALID' };
   if (session.status === 'OPEN') return { outcome: 'PENDING' };
@@ -147,7 +152,9 @@ export async function readDepositReturn(input, { deps } = {}) {
           throw new Error('The gateway session does not match this booking’s deposit');
         }
         if (deposit.status === 'PENDING') {
-          const stored = tokenCrypto.encryptToken(session.token);
+          // No invoice: the booking is not going ahead, so nothing will ever be charged to this
+          // card again and its token is not kept. The account may even be gone (US-ACC-03).
+          const stored = invoice ? tokenCrypto.encryptToken(session.token) : null;
           await repo.markDepositSucceeded(deposit.id, session.chargeRef, stored, db);
           await audit.record(
             { ...event('TRANSACTION_SUCCEEDED', 'SUCCEEDED', 'DEPOSIT'), entityId: deposit.id },
@@ -352,6 +359,19 @@ export async function sendRefund(
     result = { status: 'FAILED', failureCode: 'refund_refused' };
   }
 
+  return recordRefund(refund, result, { actor, requestId });
+}
+
+const REFUND_ERROR_CODES = { refund_refused: 'REFUND_REFUSED', not_found: 'NOT_FOUND' };
+
+/**
+ * Step 3 of any refund: record a definite answer from the gateway, in a transaction of its own.
+ * Used right after the refund was sent, and by T-66 when that answer was lost (F/C-8).
+ * @param {object} refund findTransaction's answer
+ * @param {{ status: string, refundRef?: string, failureCode?: string }} result
+ */
+export async function recordRefund(refund, result, { actor, requestId } = {}) {
+  const shared = await import('../../shared/db.js');
   const event = (action, toState, reason) => ({
     ...actorFields(actor),
     action,
@@ -365,7 +385,7 @@ export async function sendRefund(
 
   return shared.withTransaction(async (db) => {
     if (result.status !== 'SUCCEEDED') {
-      const code = result.failureCode === 'refund_refused' ? 'REFUND_REFUSED' : 'REFUND_FAILED';
+      const code = REFUND_ERROR_CODES[result.failureCode] ?? 'REFUND_FAILED';
       if (await repo.markFailed(refund.id, code, db)) {
         await audit.record(event('TRANSACTION_FAILED', 'FAILED', code), db);
       }
@@ -374,7 +394,7 @@ export async function sendRefund(
     if (!(await repo.markRefundSucceeded(refund.id, result.refundRef, db))) {
       return { outcome: (await repo.findTransaction(refund.id, db)).status };
     }
-    await audit.record(event('TRANSACTION_SUCCEEDED', 'SUCCEEDED', type), db);
+    await audit.record(event('TRANSACTION_SUCCEEDED', 'SUCCEEDED', refund.type), db);
     const snapshot = await repo.findInvoiceForTransaction(refund.refundsTransactionId, db);
     if (!snapshot) return { outcome: 'SUCCEEDED' };
     const { invoiceNumber } = await issueInvoice('CREDIT_NOTE', refund.id, snapshot, {

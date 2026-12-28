@@ -29,9 +29,11 @@ import { createConfirmEmailRouter, createProfileRouter } from './modules/account
 import { accountDeletedPage, createDeleteAccountRouter } from './modules/accounts/delete-routes.js';
 import {
   createDashboardRouter,
+  createManualSettlementRouter,
   createDayScheduleRouter,
   createBookingSearchRouter,
   createCancellationRouter,
+  createGoodwillRouter,
   createReassignmentRouter,
 } from './modules/operations/index.js';
 import { router as garageRouter, listActiveServices, getSettings } from './modules/garage/index.js';
@@ -54,6 +56,7 @@ import { createMyBookingsRouter } from './modules/bookings/my-bookings-routes.js
 // T-51.3: from routes.js, not index.js, so bookings and garage can import the staff
 // module's index (listActiveTechnicians) without loading identity and mail.
 import { createStaffAccountsRouter } from './modules/staff/routes.js';
+import { createLogsRouter } from './modules/staff/logs-routes.js';
 import { createPaymentsMonitorRouter } from './modules/staff/payments-monitor-routes.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -184,6 +187,7 @@ export function createApp({
           : req.user?.role === 'TECH_ADMIN'
             ? [
                 { href: '/staff-accounts', label: 'Staff accounts' },
+                { href: '/logs', label: 'Logs' },
                 { href: '/payments-monitor', label: 'Payments monitor' },
               ]
             : [];
@@ -313,6 +317,9 @@ export function createApp({
     createStaffAccountsRouter({ sendMail }),
   );
 
+  // T-71.4: W-41 logs (US-STF-05, ERD §7), tech admin only (NFR-SEC-01) and GET only
+  app.use('/logs', requirePortal('STAFF'), requireRole('TECH_ADMIN'), createLogsRouter({ db }));
+
   // T-72.4: W-42 payments monitor (US-STF-06, AD-06), tech admin only (NFR-SEC-01), GET only
   app.use(
     '/payments-monitor',
@@ -323,6 +330,10 @@ export function createApp({
 
   // US-BK-17: Garage settings are restricted to garage administrators on the staff portal.
   app.use('/settings', requirePortal('STAFF'), requireRole('GARAGE_ADMIN'), garageRouter);
+
+  // T-68.4 / US-BK-15: administrator manual settlement.
+  // The settlement router enforces staff portal and administrator access.
+  app.use(createManualSettlementRouter({ db }));
 
   // W-29 (US-BK-11/12): operational schedule, garage administrators only.
   app.use(
@@ -340,6 +351,9 @@ export function createApp({
   );
   // T-59.3 / US-BK-13: W-33 administrator booking cancellation.
   app.use(createCancellationRouter({ db, paymentDeps }));
+
+  // T-67.4 / US-BK-14: W-38 administrator goodwill refund.
+  app.use(createGoodwillRouter({ db, paymentDeps }));
   // T-58.3 / W-32: Staff booking reassignment and rescheduling.
   // The router enforces staff portal and garage administrator access.
   app.use('/admin/bookings', createReassignmentRouter({ db }));

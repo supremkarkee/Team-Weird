@@ -36,7 +36,7 @@ requests. It follows `gateway/README.md`, signs requests, never retries money ca
 and refuses HTTP work inside shared `withTransaction()` using the async transaction
 context. The token helper uses AES-256-GCM and a separate 32-byte hex config key.
 See `docs/development/T-21.1-gateway-client.md` for methods, error semantics and
-phase boundaries. Reconciliation (F/C-8) remains future work.
+phase boundaries. Reconciliation (F/C-8) is T-66, below.
 
 T-41 publishes the deposit and the deposit refund in `index.js`, each in BR-18's three
 steps: a PENDING row inside the caller's transaction, the gateway call outside any
@@ -91,6 +91,18 @@ expectedRefundablePence }, actor)`: W-38, US-BK-14, F/C-2.3. The cap is checked 
 - `settleManually(bookingId, { externalReference }, actor)`: US-BK-15, F/C-4.1. The one place
   this module changes a booking: `balance_status` OUTSTANDING to SETTLED, never `status`.
 - `gatewayStatus(actor)`: W-42, US-STF-06. TECH_ADMIN only.
+
+T-66 adds reconciliation (F/C-8), in `reconcile-service.js`. `listUnresolvedPayments` finds
+transactions PENDING longer than `RECONCILE_AFTER_MINUTES` (CFG-16) and `lookUpPayment` asks the
+gateway about one, by its key. It is a lookup, never a second attempt. A request the gateway never
+received is FAILED (`NOT_FOUND`). Refunds are recorded here; deposits and balances change a
+booking, so `bookings.reconcilePayments` applies those. Nothing else should call the two.
+
+`recordExternalRefund(transactionId, { externalReference }, actor)` (GARAGE_ADMIN, W-37) records a
+FAILED refund the garage made outside the system: a new SUCCEEDED row with no key replaces it (ERD
+G-3) and it leaves `listFailedRefunds`.
+
+A deposit for a booking that is not going ahead keeps no card token: nothing can be charged to it.
 
 ## Rules and testing
 

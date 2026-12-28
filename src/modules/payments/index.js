@@ -247,6 +247,24 @@ export async function settleManually(bookingId, input, actor, options) {
 }
 
 /**
+ * F/C-8, BR-28, W-37: record that the garage made a FAILED refund outside the system. Takes the
+ * `id` from listFailedRefunds. Saves a new SUCCEEDED refund that replaces the failed one (ERD
+ * G-3), which then leaves the queue, and issues the credit note. The amount is always the failed
+ * refund's own.
+ * @param {string} transactionId the failed refund
+ * @param {{ externalReference: string }} input 1 to 100 characters
+ * @param {{ id: string, role: string }} actor req.user, GARAGE_ADMIN
+ * @param {{ requestId?: string }} [options]
+ * @returns {Promise<{ amountPence: number, creditNoteNumber: string | null }>} no credit note for a
+ *   late payment that was refunded, because it never had an invoice (EC-41)
+ * @throws ForbiddenError (403) another role; ValidationError (400) no reference;
+ *   NotFoundError (404) no such refund; ConflictError (409) it did not fail, or was already replaced
+ */
+export async function recordExternalRefund(transactionId, input, actor, options) {
+  return (await adminService()).recordExternalRefund(transactionId, input, actor, options);
+}
+
+/**
  * US-STF-06 AC1, W-42: can the payment gateway be reached right now? Waits at most five
  * seconds. The answer never includes the gateway's address or keys (US-STF-06 AC2).
  * @param {{ id: string, role: string }} actor req.user, TECH_ADMIN
@@ -256,6 +274,34 @@ export async function settleManually(bookingId, input, actor, options) {
  */
 export async function gatewayStatus(actor, options) {
   return (await adminService()).gatewayStatus(actor, options);
+}
+
+// ---------------------------------------------------------------------------
+// T-66: reconciliation (F/C-8). For bookings.reconcilePayments only; there is no user.
+
+/**
+ * CFG-16: transactions PENDING for longer than RECONCILE_AFTER_MINUTES, oldest first.
+ * @returns {Promise<{ transactionId: string, bookingId: string, type: string }[]>}
+ */
+export async function listUnresolvedPayments() {
+  return (await import('./reconcile-service.js')).listUnresolvedPayments();
+}
+
+/**
+ * Ask the gateway what happened to one PENDING transaction, by its idempotency key. A lookup,
+ * never a new attempt (BR-17). Call it outside any transaction (BR-18).
+ * - DEPOSIT: SUCCEEDED carries settle(db, { invoice }), FAILED carries fail(db), as
+ *   readDepositReturn does. PENDING: the card page is still open.
+ * - BALANCE: SUCCEEDED and FAILED carry record(db), as startBalance's send does.
+ * - Refunds change no booking, so the answer is recorded here. A FAILED one joins the queue.
+ * A request the gateway never received is FAILED. UNREACHABLE and UNKNOWN: nothing changes.
+ * @param {{ transactionId: string }} input
+ * @param {{ deps?: object }} [options]
+ * @returns {Promise<{ outcome: 'SUCCEEDED' | 'FAILED' | 'PENDING' | 'UNKNOWN' | 'UNREACHABLE',
+ *   reason?: string, settle?: Function, fail?: Function, record?: Function }>}
+ */
+export async function lookUpPayment(input, options) {
+  return (await import('./reconcile-service.js')).lookUpPayment(input, options);
 }
 
 /**

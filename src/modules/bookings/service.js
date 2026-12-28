@@ -367,17 +367,38 @@ export async function completeDeposit(actor, bookingId, query, options = {}) {
   );
   if (result.outcome === 'INVALID') throw new ForbiddenError('bad_payment_return');
   if (result.outcome === 'UNKNOWN' || result.outcome === 'PENDING') return;
+  await applyDepositResult(seen, result, { customerId: actor.id, actor, requestId, paymentDeps });
+}
+
+/** BR-44: who did it. No actor means the system did (reconciliation, F/C-8). */
+const actorFields = (actor) =>
+  actor
+    ? { actorType: 'USER', actorUserId: actor.id, actorRoleSnapshot: actor.role }
+    : { actorType: 'SYSTEM' };
+
+/**
+ * F/C-1 step 3 once the gateway has given a definite answer: SUCCEEDED or FAILED. Used when the
+ * customer comes back (completeDeposit) and when they never did (T-66, F/C-8). Safe to run twice.
+ * @param {object} seen findCustomerHold's answer
+ * @param {object} result from payments, with settle or fail
+ * @param {{ customerId: string, actor?: { id: string, role: string }, requestId?: string,
+ *   paymentDeps?: object }} context without `actor`, the audit events are the system's
+ */
+export async function applyDepositResult(
+  seen,
+  result,
+  { customerId, actor, requestId, paymentDeps },
+) {
+  const bookingId = seen.id;
 
   if (result.outcome === 'FAILED') {
     await withTransaction(async (db) => {
       await result.fail(db);
       // TR-03: the slot is released. Guarded: a booking already moved on stays as it is.
-      if (await repo.expireCustomerHold(bookingId, actor.id, db)) {
+      if (await repo.expireCustomerHold(bookingId, customerId, db)) {
         await audit.record(
           {
-            actorType: 'USER',
-            actorUserId: actor.id,
-            actorRoleSnapshot: actor.role,
+            ...actorFields(actor),
             action: 'BOOKING_EXPIRED',
             entityType: 'BOOKING',
             entityId: bookingId,
@@ -398,9 +419,11 @@ export async function completeDeposit(actor, bookingId, query, options = {}) {
   // booked: the payment is refunded (settleLatePayment).
   const { day } = seen;
   const refund = await withTransaction(async (db) => {
-    const vehicleActive = Boolean(await vehicles.lockForBooking(actor.id, seen.vehicleId, { db }));
+    const vehicleActive = Boolean(
+      await vehicles.lockForBooking(customerId, seen.vehicleId, { db }),
+    );
     await garage.lockDays([day], { db });
-    const booking = await repo.bookingForPayment(bookingId, actor.id, db);
+    const booking = await repo.bookingForPayment(bookingId, customerId, db);
     if (booking.status === 'CONFIRMED') {
       await result.settle(db); // a repeated return: already confirmed
       return null;
@@ -411,10 +434,16 @@ export async function completeDeposit(actor, bookingId, query, options = {}) {
       booking.day === day &&
       (await technicianStillFree(booking, db));
     if (!onTime) {
-      return settleLatePayment(booking, result, { db, actor, requestId, vehicleActive });
+      return settleLatePayment(booking, result, {
+        db,
+        customerId,
+        actor,
+        requestId,
+        vehicleActive,
+      });
     }
 
-    await result.settle(db, { invoice: await invoiceFor(booking, actor, db) });
+    await result.settle(db, { invoice: await invoiceFor(booking, customerId, db) });
     await repo.confirmHold(bookingId, db); // TR-02
     await audit.record(confirmedEvent(bookingId, actor, requestId), db);
     return null;
@@ -431,8 +460,8 @@ export async function completeDeposit(actor, bookingId, query, options = {}) {
 }
 
 /** ERD §5: the deposit invoice's snapshots, read under the caller's transaction. */
-async function invoiceFor(booking, actor, db) {
-  const billing = await accounts.getBillingDetails(actor.id, { db });
+async function invoiceFor(booking, customerId, db) {
+  const billing = await accounts.getBillingDetails(customerId, { db });
   return {
     customerName: billing.fullName,
     billingAddress: billing.billingAddress,
@@ -444,9 +473,7 @@ async function invoiceFor(booking, actor, db) {
 /** BR-44: the BOOKING_CONFIRMED audit event (TR-02). */
 function confirmedEvent(bookingId, actor, requestId, reason) {
   return {
-    actorType: 'USER',
-    actorUserId: actor.id,
-    actorRoleSnapshot: actor.role,
+    ...actorFields(actor),
     action: 'BOOKING_CONFIRMED',
     entityType: 'BOOKING',
     entityId: bookingId,
@@ -460,7 +487,7 @@ function confirmedEvent(bookingId, actor, requestId, reason) {
 /**
  * T-42.2, BR-16, F/C-6.2: the deposit succeeded, but after the hold lapsed, or once the
  * hold's technician or bay was no longer free, or once its vehicle was archived. Runs
- * inside completeDeposit's transaction, after the vehicle lock (T-43.2) and the day lock
+ * inside applyDepositResult's transaction, after the vehicle lock (T-43.2) and the day lock
  * (BR-12).
  *
  * - A bay and a technician are still free for the same slot (findLateSlot): record the
@@ -477,7 +504,11 @@ function confirmedEvent(bookingId, actor, requestId, reason) {
  * @returns {Promise<{ transactionId: string } | null>} the refund for the caller to send
  *   after the commit, or null when the booking was confirmed
  */
-async function settleLatePayment(booking, result, { db, actor, requestId, vehicleActive }) {
+async function settleLatePayment(
+  booking,
+  result,
+  { db, customerId, actor, requestId, vehicleActive },
+) {
   // T-43.2, BR-43: a vehicle archived after the hold lapsed is never booked.
   const slot =
     vehicleActive && booking.status === 'PENDING_PAYMENT'
@@ -485,7 +516,7 @@ async function settleLatePayment(booking, result, { db, actor, requestId, vehicl
       : undefined;
 
   if (slot) {
-    await result.settle(db, { invoice: await invoiceFor(booking, actor, db) });
+    await result.settle(db, { invoice: await invoiceFor(booking, customerId, db) });
     await repo.confirmLateHold(booking.id, slot, db); // TR-02
     const changes = {};
     if (slot.bayNumber !== booking.bayNumber) {
@@ -497,9 +528,7 @@ async function settleLatePayment(booking, result, { db, actor, requestId, vehicl
     if (Object.keys(changes).length > 0) {
       await audit.record(
         {
-          actorType: 'USER',
-          actorUserId: actor.id,
-          actorRoleSnapshot: actor.role,
+          ...actorFields(actor),
           action: 'BOOKING_REALLOCATED',
           entityType: 'BOOKING',
           entityId: booking.id,
@@ -516,12 +545,10 @@ async function settleLatePayment(booking, result, { db, actor, requestId, vehicl
 
   await result.settle(db); // the money is recorded, so the refund can go against it
   // TR-03, guarded: a booking that had already expired stays as it is.
-  if (await repo.expireCustomerHold(booking.id, actor.id, db)) {
+  if (await repo.expireCustomerHold(booking.id, customerId, db)) {
     await audit.record(
       {
-        actorType: 'USER',
-        actorUserId: actor.id,
-        actorRoleSnapshot: actor.role,
+        ...actorFields(actor),
         action: 'BOOKING_EXPIRED',
         entityType: 'BOOKING',
         entityId: booking.id,

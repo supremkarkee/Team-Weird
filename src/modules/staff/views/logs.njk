@@ -1,0 +1,66 @@
+{# W-41 Logs (US-STF-05, ERD §7, EC-50). Tech admin only. Read-only: no edit or delete controls. #}
+{% extends "layouts/staff.njk" %}
+{% from "partials/errors.njk" import errorSummary %}
+{% from "partials/form.njk" import textField %}
+{% block title %}Logs{% endblock %}
+{% block content %}
+  <h1>Logs</h1>
+
+  <nav aria-label="Log type">
+    <a href="{{ tabLinks.security }}" {% if tab == 'security' %}aria-current="page"{% endif %}>Security events</a>
+    <a href="{{ tabLinks.audit }}" {% if tab == 'audit' %}aria-current="page"{% endif %}>Audit events</a>
+  </nav>
+
+  {{ errorSummary(errors) }}
+
+  {# A search, not a change: GET, so there is no CSRF token and nothing is written #}
+  <form method="get" action="/logs" class="log-filters">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    <div class="form-field">
+      <label for="field-type">{{ 'Action' if tab == 'audit' else 'Event type' }}</label>
+      <select id="field-type" name="type" {% if errors.type %}aria-invalid="true"{% endif %}>
+        <option value="">All</option>
+        {% for type in types %}
+          <option value="{{ type }}" {% if values.type == type %}selected{% endif %}>{{ type }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {{ textField('user', 'Who did it (email)' if tab == 'audit' else 'Account (email)', values, errors, 'email') }}
+    {{ textField('fromDay', 'From', values, errors, 'date') }}
+    {{ textField('toDay', 'To', values, errors, 'date') }}
+    <div><button type="submit">Search</button> <a href="{{ tabLinks[tab] }}">Clear filters</a></div>
+  </form>
+
+  {% if not errors %}
+    {% if noAccount %}
+      <p>No results. No account has the email {{ values.user }}.</p>
+    {% elif rows | length %}
+      <div class="dashboard-table" role="region" aria-label="Log entries" tabindex="0">
+        <table>
+          {% if tab == 'audit' %}
+            <caption>Audit events, newest first · times in {{ timeZone }} · page {{ page }}</caption>
+            <thead><tr>{% for label in ['Time', 'Action', 'Who', 'Record', 'Change', 'Reason', 'Details'] %}<th scope="col">{{ label }}</th>{% endfor %}</tr></thead>
+            <tbody>{% for row in rows %}
+              <tr><td>{{ row.occurred }}</td><td>{{ row.type }}</td><td>{{ row.actor }}</td><td>{{ row.entity }}</td><td>{{ row.change }}</td><td>{{ row.reason }}</td><td><code>{{ row.details }}</code></td></tr>
+            {% endfor %}</tbody>
+          {% else %}
+            <caption>Security events, newest first · times in {{ timeZone }} · page {{ page }}</caption>
+            <thead><tr>{% for label in ['Time', 'Event', 'Account', 'Portal', 'IP address', 'Browser'] %}<th scope="col">{{ label }}</th>{% endfor %}</tr></thead>
+            <tbody>{% for row in rows %}
+              <tr><td>{{ row.occurred }}</td><td>{{ row.type }}</td><td>{{ row.user }}</td><td>{{ row.portal }}</td><td>{{ row.ipAddress }}</td><td>{{ row.userAgent }}</td></tr>
+            {% endfor %}</tbody>
+          {% endif %}
+        </table>
+      </div>
+    {% else %}
+      <p>No results. No events match these filters.</p>
+    {% endif %}
+
+    {% if newerLink or olderLink %}
+      <nav aria-label="Pages">
+        {% if newerLink %}<a href="{{ newerLink }}">Newer</a>{% endif %}
+        {% if olderLink %}<a href="{{ olderLink }}">Older</a>{% endif %}
+      </nav>
+    {% endif %}
+  {% endif %}
+{% endblock %}

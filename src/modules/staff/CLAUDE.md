@@ -51,6 +51,24 @@ undefined, actor, { requestId })` (T-94). Every future CONFIRMED booking of thei
   W-39 warns the tech admin to ask the garage admin to check. Re-enabling, or moving someone
   into the technician role, gives no bookings back.
 
+Implemented on T-71.4 (log viewer, US-STF-05, W-41, ERD §7, EC-50):
+
+- `logs-routes.js`: `createLogsRouter({ db })`, mounted by app.js at `/logs` on the staff
+  portal behind `requireRole('TECH_ADMIN')`, imported from the file directly like the
+  staff-accounts router. GET `/` only: there is no write route, so no log entry can be changed
+  or removed through the app (US-STF-05 AC2). The tables are append-only as well.
+- `logs-service.js`: `viewLogs(query, actor, { db })` checks the tech admin again, picks the
+  tab (`security`, the default, or `audit`), validates the filters and reads one page of 50,
+  newest first, in the garage time zone from `garage.getSettings` (CFG-01).
+- `validation.js`: `securityLogSchema` and `auditLogSchema` (type, user email, from and to
+  days, page). An unknown or repeated key is a 400, as on W-30.
+- `repository.js`: `findAccountIdByEmail`, `findSecurityEvents` and `findAuditEvents`, SELECT
+  only. The user filter is an account ID: `user_id` for security events; the actor or the
+  target (`entity_type = 'USER'`) for audit events. `attempted_identifier_hash` is never
+  selected. The type lists are `SECURITY_EVENT_TYPES` and `AUDIT_ACTIONS` from `src/shared`.
+- An email with no account shows "No account has the email …" and no results (EC-50).
+- The tech admin's staff navigation now links Staff accounts and Logs.
+
 Implemented on T-72.4 (payments monitor, US-STF-06, W-42, AD-06, EC-51):
 
 - `payments-monitor-routes.js`: `createPaymentsMonitorRouter({ db, paymentDeps })`, mounted by
@@ -62,8 +80,9 @@ Implemented on T-72.4 (payments monitor, US-STF-06, W-42, AD-06, EC-51):
   and `payments.gatewayStatus` side by side. It passes only the shown fields to the template
   (no booking ID or invoice); a missing gateway reference is a dash. A gateway that is down
   still shows the transactions. No payment SQL and no gateway call here.
-- `payments-monitor-validation.js`: the page number only (strict). `payments-monitor-repository.js`:
-  `databaseNow` for "Checked at" (BR-45).
+- `payments-monitor-validation.js`: the page number only (strict), 1 to `MAX_PAGE` (9999); page
+  9999 never links to an older page. `payments-monitor-repository.js`: `databaseNow` for
+  "Checked at" (BR-45).
 - The tech admin's staff navigation links Payments monitor.
 
 ## Rules and testing
