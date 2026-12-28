@@ -83,16 +83,24 @@ export function createApp({
     next();
   });
 
-  // 1. Security headers on every response (NFR-SEC-10)
-  app.use(helmet());
+  // 1. Security headers on every response (NFR-SEC-10). Helmet's defaults, except that no page
+  // may be framed at all, not even by this site: frame-ancestors 'none' and X-Frame-Options
+  // DENY (MS-APP-14, T-74.4). No page uses a frame.
+  const noFraming = { frameAncestors: ["'none'"] };
+  app.use(
+    helmet({
+      contentSecurityPolicy: { directives: noFraming },
+      frameguard: { action: 'deny' },
+    }),
+  );
 
   // Pay on W-13 posts to us and is then redirected to the gateway's card page (F/C-1).
   // Browsers check form-action on that redirect too, so the checkout pages, and only they,
-  // also allow the gateway's origin. Every other directive keeps helmet's default.
+  // also allow the gateway's origin. Every other directive is the same as above.
   app.use(
     '/book/hold',
     helmet.contentSecurityPolicy({
-      directives: { formAction: ["'self'", config.gatewayPublicUrl.origin] },
+      directives: { ...noFraming, formAction: ["'self'", config.gatewayPublicUrl.origin] },
     }),
   );
 
