@@ -53,6 +53,8 @@ import { sendMail as defaultSendMail } from './shared/mail.js';
 import { createBookingRouter } from './modules/bookings/routes.js';
 import { createTechnicianJobsRouter } from './modules/bookings/technician-routes.js';
 import { createMyBookingsRouter } from './modules/bookings/my-bookings-routes.js';
+// T-73.4: W-44 restore access, from its own file like the staff-accounts router
+import { createRestoreAccessRouter } from './modules/staff/restore-access-routes.js';
 // T-51.3: from routes.js, not index.js, so bookings and garage can import the staff
 // module's index (listActiveTechnicians) without loading identity and mail.
 import { createStaffAccountsRouter } from './modules/staff/routes.js';
@@ -65,6 +67,7 @@ export function createApp({
   sessionNow = () => new Date(),
   sendMail = defaultSendMail,
   paymentDeps, // tests only: a fake gateway ({ gateway, tokenCrypto }); the app leaves it out
+  breakGlassEmail = config.breakGlassEmail, // AD-14; tests pass their own mailbox
 } = {}) {
   const app = express();
   const securityLog = createSecurityLog({ db });
@@ -189,6 +192,10 @@ export function createApp({
                 { href: '/logs', label: 'Logs' },
               ]
             : [];
+    // T-73.4: the break-glass super admin only restores admin access (AD-08)
+    if (req.user?.role === 'SUPER_ADMIN') {
+      res.locals.staffNavigation = [{ href: '/restore-access', label: 'Restore access' }];
+    }
     next();
   });
 
@@ -231,7 +238,7 @@ export function createApp({
   // US-AUTH-02, US-AUTH-05: customer sign-in and sign-out (W-04) on the customer portal;
   // US-AUTH-03, US-AUTH-05: staff sign-in with an emailed code (W-22, W-23) on the staff portal.
   const customerSignIn = createSignInRouter({ securityLog });
-  const staffSignIn = createStaffSignInRouter({ securityLog, sendMail });
+  const staffSignIn = createStaffSignInRouter({ securityLog, sendMail, breakGlassEmail });
   app.use((req, res, next) =>
     (req.portal === 'STAFF' ? staffSignIn : customerSignIn)(req, res, next),
   );
@@ -306,6 +313,14 @@ export function createApp({
 
   // US-AUTH-04: new staff set their own password from the emailed link (W-24), staff portal only
   app.use('/activate', requirePortal('STAFF'), createActivationRouter({ securityLog }));
+
+  // T-73.4: W-44 restore access (US-SA-02, AD-08), break-glass super admin only (NFR-SEC-01)
+  app.use(
+    '/restore-access',
+    requirePortal('STAFF'),
+    requireRole('SUPER_ADMIN'),
+    createRestoreAccessRouter({ sendMail }),
+  );
 
   // T-51.3: W-39, W-40 staff accounts (US-STF-01 to US-STF-04), tech admin only (NFR-SEC-01)
   app.use(
