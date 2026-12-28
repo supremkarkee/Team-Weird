@@ -179,7 +179,9 @@ T-66 adds `reconcilePayments()` (F/C-8) in `reconcile-service.js`, run every min
 `payments.lookUpPayment`, and the answer goes through the same code as the original flow:
 `applyDepositResult` (F/C-1, F/C-6.2) or `recordBalanceResult` (F/C-4), without an actor, so the
 audit says SYSTEM. If the gateway is down the run stops and everything stays PENDING. Admin
-bookings (BR-46) are left PENDING until T-70 adds their checkout.
+bookings (BR-46) use the creator for checkout ownership and the garage for billing.
+The staff gateway return lands before session middleware. Continue opens the protected,
+signed return with the existing Strict cookie. Keep customer notes out of URLs and invoices.
 
 ## Rules and testing
 

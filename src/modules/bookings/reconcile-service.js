@@ -38,12 +38,15 @@ async function reconcile({ transactionId, bookingId, type }, paymentDeps) {
   if (!['SUCCEEDED', 'FAILED'].includes(result.outcome)) return 'WAITING';
 
   if (type === 'DEPOSIT') {
-    const customerId = await repo.findCustomerId(bookingId);
-    // Admin bookings (BR-46) have no customer; T-70 adds their checkout and its settling.
-    if (!customerId) return 'WAITING';
+    const owner = await repo.checkoutOwner(bookingId);
+    if (!owner) return 'WAITING';
     const { timeZone } = await garage.getSettings();
-    const hold = await repo.findCustomerHold(bookingId, customerId, timeZone);
-    await applyDepositResult(hold, result, { customerId, paymentDeps });
+    const hold = await repo.findCustomerHold(bookingId, owner.id, timeZone, undefined, owner.admin);
+    await applyDepositResult(hold, result, {
+      customerId: owner.id,
+      admin: owner.admin,
+      paymentDeps,
+    });
   } else if (type === 'BALANCE') {
     await recordBalanceResult(bookingId, result);
   }

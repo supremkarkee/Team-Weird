@@ -1,0 +1,6 @@
+<!doctype html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Return to the garage</title></head>
+<body><main><h1>Return to the garage</h1><p>Continue to check the deposit and booking status.</p>
+<form action="/admin/book/hold/{{ id }}/return" method="get">
+{% for key, value in fields %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+<button type="submit">Continue</button></form></main></body></html>

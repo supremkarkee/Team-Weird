@@ -213,6 +213,29 @@ describe('T-66 / CFG-16: what is looked up', () => {
 });
 
 describe('T-66 / F/C-8: deposits', () => {
+  test('T-70: staff deposit can settle without a browser return or customer profile', async () => {
+    const id = await booking();
+    await pool.query(
+      "UPDATE booking SET created_by=$2,customer_id=NULL,vehicle_id=NULL,registration_snapshot=NULL,admin_note='Walk-in, AB12 CDE' WHERE id=$1",
+      [id, ADMIN.id],
+    );
+    await pool.query("UPDATE garage_config SET contact_address='1 Garage Road'");
+    const deposit = await transaction(id, 'DEPOSIT', 600);
+    answers.set(id + ':DEPOSIT', session(id, 'SUCCEEDED'));
+    assert.deepEqual(await reconcile(), RESOLVED);
+    assert.equal((await bookingRow(id)).status, 'CONFIRMED');
+    assert.equal(
+      tokenCrypto.decryptToken((await transactionRow(deposit)).token),
+      'tok_never_shown_66',
+    );
+    const invoice = await pool.query(
+      'SELECT customer_name_snapshot,billing_address_snapshot FROM invoice',
+    );
+    assert.deepEqual(invoice.rows, [
+      { customer_name_snapshot: 'Garage', billing_address_snapshot: '1 Garage Road' },
+    ]);
+    await assertAllSystem();
+  });
   test('Succeeded, slot still free: CONFIRMED with its invoice (F/C-6.2, TR-02)', async () => {
     const id = await booking();
     const deposit = await transaction(id, 'DEPOSIT', 600);
