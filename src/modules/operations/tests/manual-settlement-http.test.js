@@ -1292,28 +1292,48 @@ describe('T-68.4 W-31 settlement navigation', () => {
   });
 });
 
-describe('T-68.4 payment dashboard fallback', () => {
-  test('does not expose an unavailable payment dashboard link', async () => {
-    const { page } = await prepareSettlement();
-
-    assert.doesNotMatch(page.text, /href="\/admin\/payments"/);
-
-    assert.doesNotMatch(page.text, /Payments and queues/);
+describe('T-68.4 payment dashboard integration', () => {
+  test('W-37: settlement removes the queue link and keeps the invoice accessible', async () => {
+    const { client, url, submit } = await prepareSettlement();
+    const queue = () => client.get('/admin/payments').set('Host', host).expect(200);
+    const before = await queue();
+    assert.ok(before.text.includes('href="' + url + '">Mark settled'));
+    await client.get(url).set('Host', host).expect(200);
+    await submit({ externalReference: 'private-counter-reference' }).expect(303);
+    const after = await queue();
+    assert.doesNotMatch(after.text, /Mark settled|private-counter-reference/);
+    assert.match(after.text, /No outstanding balances/);
+    const link = after.text.match(/href="([^"]+)">Invoice /);
+    assert.ok(link);
+    const detail = await client
+      .get(link[1].replaceAll('&amp;', '&').split('#')[0])
+      .set('Host', host)
+      .expect(200);
+    assert.match(detail.text, /Invoice summary/);
+    assert.doesNotMatch(detail.text, /private-counter-reference/);
   });
 
-  test('provides a booking-specific cancellation destination', async () => {
-    const { id, page } = await prepareSettlement();
+  test('links to W-37', async () => {
+    const { page } = await prepareSettlement();
+
+    assert.match(page.text, /href="\/admin\/payments"/);
+
+    assert.match(page.text, /Payments and queues/);
+  });
+
+  test('provides a payments cancellation destination', async () => {
+    const { page } = await prepareSettlement();
 
     const link = page.text.match(
-      /<a\s+href="([^"]+)"\s+class="manual-settlement-return"\s*>\s*Cancel and return to booking\s*<\/a>/,
+      /<a\s+href="([^"]+)"\s+class="manual-settlement-return"\s*>\s*Cancel and return to payments\s*<\/a>/,
     );
 
     assert.ok(link);
 
-    assert.equal(link[1], `${path}/${id}`);
+    assert.equal(link[1], '/admin/payments');
   });
 
-  test('returns to the original booking without settling its balance', async () => {
+  test('returns to the queue without settling its balance', async () => {
     const { id, client, page } = await prepareSettlement();
 
     const original = await readBooking(id);
@@ -1352,10 +1372,10 @@ describe('T-68.4 payment dashboard fallback', () => {
       externalReference: '',
     }).expect(400);
 
-    assert.match(response.text, /Cancel and return to booking/);
+    assert.match(response.text, /Cancel and return to payments/);
 
     assert.ok(response.text.includes(`href="${path}/${id}"`));
 
-    assert.doesNotMatch(response.text, /href="\/admin\/payments"/);
+    assert.match(response.text, /href="\/admin\/payments"/);
   });
 });

@@ -1,0 +1,74 @@
+{% extends "layouts/staff.njk" %}
+{% from "partials/flash.njk" import flashMessage %}
+{% block title %}Payments and queues{% endblock %}
+{% block content %}
+<div class="garage-dashboard">
+  <header><h1>Payments and queues</h1><a href="/">Garage dashboard</a></header>
+  {% for message in flashMessages %}{{ flashMessage(message.message) }}{% endfor %}
+  {% if refundConflict %}
+    {{ flashMessage('This refund is no longer eligible or has already been recorded.', 'alert') }}
+  {% endif %}
+  {% if invalid %}
+    <p role="alert">Invalid page or document selection. <a href="/admin/payments">Return to payments</a></p>
+  {% else %}
+    <p>All times in London</p>
+    {% if summary %}
+      <section id="document" tabindex="-1">
+        <h2>{{ summary.type }} summary · {{ summary.number }}</h2>
+        <p>{{ summary.purpose }} · {{ summary.amount }} · Issued {{ summary.issued }} · Booking {{ summary.booking }}</p>
+        <p><a href="/admin/payments?page={{ page }}">Close summary</a></p>
+      </section>
+    {% endif %}
+    <section aria-labelledby="transactions">
+      <h2 id="transactions">Transactions</h2>
+      {% if transactions.length %}
+        <div class="dashboard-table" tabindex="0" role="region" aria-label="Transactions">
+          <table>
+            <thead><tr><th>Date</th><th>Booking</th><th>Type</th><th>Status</th><th>Amount</th><th>Document</th></tr></thead>
+            <tbody>
+              {% for row in transactions %}
+                <tr><td>{{ row.date }}</td><td>{{ row.booking }}</td><td>{{ row.type }}</td><td>{{ row.status }}</td><td>{{ row.amount }}</td>
+                  <td>{% if row.document %}<a href="/admin/payments?page={{ page }}&amp;booking={{ row.booking }}&amp;document={{ row.document.id }}#document">{{ row.document.type }} {{ row.document.number }}</a>{% else %}Not issued{% endif %}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}<p>No transactions on this page.</p>{% endif %}
+      {% if previous or next %}
+        <p>{% if previous %}<a href="/admin/payments?page={{ previous }}">Previous</a>{% endif %} Page {{ page }} {% if next %}<a href="/admin/payments?page={{ next }}">Next</a>{% endif %}</p>
+      {% endif %}
+    </section>
+    {% for queue in [{title:"Outstanding balances",rows:balances,settlement:true,date:"Appointment",empty:"No outstanding balances."},
+                     {title:"Failed refunds",rows:refunds,settlement:false,date:"Requested",empty:"No failed refunds."}] %}
+      <section>
+        <h2>{{ queue.title }} <span>{{ queue.rows.length }}</span></h2>
+        {% if queue.rows.length %}
+          <div class="dashboard-table" tabindex="0" role="region" aria-label="{{ queue.title }}">
+            <table>
+              <thead><tr><th>{{ queue.date }}</th><th>Booking</th>{% if loop.last %}<th>Type</th>{% endif %}<th>Amount</th><th>Action</th></tr></thead>
+              <tbody>
+                {% for row in queue.rows %}
+                  <tr><td>{{ row.date }}</td><td>{{ row.booking }}</td>{% if row.type %}<td>{{ row.type }}</td>{% endif %}<td>{{ row.amount }}</td>
+                    {% if queue.settlement %}<td><a href="/admin/bookings/{{ row.booking }}/manual-settlement">Mark settled</a></td>
+                    {% else %}
+                      <td>
+                        <form class="external-refund" method="post" action="/admin/payments/{{ row.id }}/external-refund">
+                          <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                          {% if invalidRefund == row.id %}<p role="alert">Enter a reference of 1 to 100 characters.</p>{% endif %}
+                          <label>External reference <input name="externalReference" maxlength="100" required autocomplete="off"></label>
+                          <button type="submit" data-disable-on-submit>Record external refund</button>
+                        </form>
+                      </td>
+                    {% endif %}
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}<p>{{ queue.empty }}</p>{% endif %}
+      </section>
+    {% endfor %}
+  {% endif %}
+</div>
+{% endblock %}
