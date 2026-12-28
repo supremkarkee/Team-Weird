@@ -237,6 +237,14 @@ body {
   text-transform: capitalize;
 }
 
+.dashboard-table .external-refund,
+.external-refund label {
+  display: grid;
+  gap: 0.4rem;
+  white-space: normal;
+  text-transform: none;
+}
+
 .garage-dashboard dl {
   margin-top: 1.5rem;
 }
