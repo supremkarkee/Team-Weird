@@ -47,6 +47,10 @@ export const config = Object.freeze({
   // payment secrets to run unrelated features or the configuration-free imports.
   gatewaySecret: process.env.GATEWAY_SECRET,
   tokenEncryptionKey: process.env.TOKEN_ENCRYPTION_KEY,
+  // AD-14, US-SA-01 AC3 (T-73.4): the dedicated mailbox for break-glass sign-in codes. It must
+  // not be any garage admin's or tech admin's address; break-glass.js refuses to send a code
+  // if it is, or if it is missing. Not required to run the rest of the app.
+  breakGlassEmail: process.env.BREAK_GLASS_EMAIL?.trim().toLowerCase() || undefined,
   checkout: Object.freeze({ holdServerSeconds, holdTimerSeconds }),
   reconcileAfterMinutes,
   smtp: {

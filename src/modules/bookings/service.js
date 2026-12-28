@@ -1,6 +1,8 @@
 // T-25, US-BK-01: availability for the booking steps (W-11, W-12).
 // T-39, US-BK-02: the checkout hold (W-13). T-41, US-BK-03: paying the deposit (W-13, W-14).
 // T-42.2, BR-16: a deposit that succeeds after the hold lapsed (F/C-6.2).
+import { validate } from '../../shared/validate.js';
+import { adminNoteSchema } from './validation.js';
 import { config } from '../../config/index.js';
 import * as audit from '../../shared/audit.js';
 import { withTransaction } from '../../shared/db.js';
@@ -136,19 +138,19 @@ export async function chosenSlot(settings, service, day, time) {
  * in one transaction.
  *
  * @param {{ id: string, role: string }} actor req.user
- * @param {{ vehicleId: string, serviceId: string, day: string, time: string }} input
+ * @param {{ vehicleId?: string, adminNote?: string, serviceId: string, day: string, time: string }} input
  * @param {{ requestId?: string, random?: () => number }} [options] `random` is BR-11's
  *   tie-break, for tests; routes leave it out (Math.random)
  * @returns {Promise<{ id: string }>} the hold
  * @throws {ValidationError} the service is not active or the slot is not bookable (400)
- * @throws {ForbiddenError} not a customer, or not their own active vehicle, including
+ * @throws {ForbiddenError} wrong role or a customer choosing an unavailable vehicle, including
  *   one archived while this checkout waited for its lock (403)
  * @throws {CheckoutRefusedError} BR-07 or BR-08 (409)
  * @throws {import('./allocation.js').SlotTakenError} the slot went first (409)
  */
 export async function startCheckout(actor, input, { requestId, random } = {}) {
-  // Garage admin bookings (US-BK-19) arrive with T-70.
-  if (actor?.role !== 'CUSTOMER') throw new ForbiddenError('wrong_role');
+  // BR-46 replaces vehicle ownership with the garage administrator’s required note.
+  const admin = isStaffCheckout(actor);
 
   // BR-13: service, price and duration from the server, never the request.
   const services = await garage.listActiveServices();
@@ -156,8 +158,11 @@ export async function startCheckout(actor, input, { requestId, random } = {}) {
   if (!service) throw new ValidationError({ serviceId: 'Choose a service' });
 
   // SEC1: only my own, non-archived vehicle (US-VEH-02 AC3).
-  const vehicle = (await vehicles.listMyVehicles(actor.id)).find((v) => v.id === input.vehicleId);
-  if (!vehicle) throw new ForbiddenError('not_owner');
+  const adminNote = admin ? validate(adminNoteSchema, input.adminNote) : null;
+  const vehicle = admin
+    ? null
+    : (await vehicles.listMyVehicles(actor.id)).find((v) => v.id === input.vehicleId);
+  if (!admin && !vehicle) throw new ForbiddenError('not_owner');
 
   const settings = await garage.getSettings();
   const slot = await chosenSlot(settings, service, input.day, input.time);
@@ -169,17 +174,18 @@ export async function startCheckout(actor, input, { requestId, random } = {}) {
     // T-43.2, BR-43: lock the vehicle (FOR SHARE) and check it again under the lock, before
     // any day or bay lock. Archiving waits for this transaction, and a checkout that waited
     // for an archive sees the vehicle archived and is refused.
-    if (!(await vehicles.lockForBooking(actor.id, vehicle.id, { db }))) {
+    if (!admin && !(await vehicles.lockForBooking(actor.id, vehicle.id, { db }))) {
       throw new ForbiddenError('not_owner');
     }
 
     // BR-08: one open hold (CFG-14) and two active bookings (CFG-13), this one included.
     const counts = await repo.checkoutCounts(actor.id, db);
     if (counts.holds >= settings.maxCheckoutHolds) throw new CheckoutRefusedError('open_hold');
-    if (counts.active >= settings.maxActiveBookings) throw new CheckoutRefusedError('booking_cap');
+    if (!admin && counts.active >= settings.maxActiveBookings)
+      throw new CheckoutRefusedError('booking_cap');
 
     // BR-07: the vehicle has no overlapping active booking.
-    if (await repo.vehicleHasOverlap(vehicle.id, slot.startAt, slot.endAt, db)) {
+    if (!admin && (await repo.vehicleHasOverlap(vehicle.id, slot.startAt, slot.endAt, db))) {
       throw new CheckoutRefusedError('vehicle_clash');
     }
 
@@ -187,9 +193,10 @@ export async function startCheckout(actor, input, { requestId, random } = {}) {
       db,
       {
         createdBy: actor.id,
-        customerId: actor.id,
-        vehicleId: vehicle.id,
-        registration: vehicle.registrationNumber,
+        customerId: admin ? null : actor.id,
+        vehicleId: vehicle?.id ?? null,
+        registration: vehicle?.registrationNumber ?? null,
+        adminNote,
         service,
         money,
         slot,
@@ -205,6 +212,7 @@ export async function startCheckout(actor, input, { requestId, random } = {}) {
         actorUserId: actor.id,
         actorRoleSnapshot: actor.role,
         action: 'BOOKING_HELD',
+        ...(admin ? { reason: adminNote, details: { depositPence: money.depositPence } } : {}),
         entityType: 'BOOKING',
         entityId: hold.id,
         fromState: null,
@@ -240,8 +248,15 @@ export async function startCheckout(actor, input, { requestId, random } = {}) {
  * @throws {NotFoundError} for a booking past the checkout pages (404)
  */
 export async function getHold(actor, bookingId) {
+  const admin = isStaffCheckout(actor);
   const settings = await garage.getSettings();
-  const hold = await repo.findCustomerHold(bookingId, actor.id, settings.timeZone);
+  const hold = await repo.findCustomerHold(
+    bookingId,
+    actor.id,
+    settings.timeZone,
+    undefined,
+    admin,
+  );
   if (!hold) throw new ForbiddenError('not_owner');
   if (!['PENDING_PAYMENT', 'EXPIRED', 'CONFIRMED'].includes(hold.status)) {
     throw new NotFoundError('not_a_checkout');
@@ -253,7 +268,7 @@ export async function getHold(actor, bookingId) {
   const view = viewFor(hold.status, deposit.status, timerSeconds);
   const result = { ...hold, timerSeconds, active: view === 'checkout', view, deposit };
 
-  if (view === 'checkout') {
+  if (!admin && view === 'checkout') {
     result.billingAddress = (await accounts.getBillingDetails(actor.id))?.billingAddress ?? '';
   }
   if (view === 'confirmed') {
@@ -301,14 +316,14 @@ export class HoldLapsedError extends ConflictError {
  * @throws {import('../payments/gateway-client.js').GatewayError} the gateway is unreachable
  */
 export async function payDeposit(actor, bookingId, { billingAddress }, options = {}) {
-  if (actor?.role !== 'CUSTOMER') throw new ForbiddenError('wrong_role');
+  const admin = isStaffCheckout(actor);
   const { requestId, paymentDeps } = options;
 
   const amountPence = await withTransaction(async (db) => {
-    const booking = await repo.bookingForPayment(bookingId, actor.id, db);
+    const booking = await repo.bookingForPayment(bookingId, actor.id, db, admin);
     if (!booking) throw new ForbiddenError('not_owner');
     if (!booking.holdValid) throw new HoldLapsedError(); // BR-15
-    await accounts.saveBillingAddress(actor.id, billingAddress, { db }); // BR-48
+    if (!admin) await accounts.saveBillingAddress(actor.id, billingAddress, { db }); // BR-48
     const deposit = await payments.startDeposit(
       { bookingId, amountPence: booking.depositPence, actor, requestId },
       { db },
@@ -317,7 +332,9 @@ export async function payDeposit(actor, bookingId, { billingAddress }, options =
     return booking.depositPence;
   });
 
-  const returnUrl = new URL(`book/hold/${bookingId}/return`, config.appBaseUrl).href;
+  const returnUrl = admin
+    ? new URL(`/admin/book/hold/${bookingId}/continue`, config.staffBaseUrl).href
+    : new URL(`book/hold/${bookingId}/return`, config.appBaseUrl).href;
   return payments.openDepositCheckout({ bookingId, amountPence, returnUrl }, { deps: paymentDeps });
 }
 
@@ -346,11 +363,17 @@ export async function payDeposit(actor, bookingId, { billingAddress }, options =
  * @throws {ForbiddenError} not the customer's booking, or a forged or mismatched return (403)
  */
 export async function completeDeposit(actor, bookingId, query, options = {}) {
-  if (actor?.role !== 'CUSTOMER') throw new ForbiddenError('wrong_role');
+  const admin = isStaffCheckout(actor);
   const { requestId, paymentDeps } = options;
   // Ownership first, without changing anything.
   const settings = await garage.getSettings();
-  const seen = await repo.findCustomerHold(bookingId, actor.id, settings.timeZone);
+  const seen = await repo.findCustomerHold(
+    bookingId,
+    actor.id,
+    settings.timeZone,
+    undefined,
+    admin,
+  );
   if (!seen) throw new ForbiddenError('not_owner');
 
   const result = await payments.readDepositReturn(
@@ -367,7 +390,13 @@ export async function completeDeposit(actor, bookingId, query, options = {}) {
   );
   if (result.outcome === 'INVALID') throw new ForbiddenError('bad_payment_return');
   if (result.outcome === 'UNKNOWN' || result.outcome === 'PENDING') return;
-  await applyDepositResult(seen, result, { customerId: actor.id, actor, requestId, paymentDeps });
+  await applyDepositResult(seen, result, {
+    customerId: actor.id,
+    admin,
+    actor,
+    requestId,
+    paymentDeps,
+  });
 }
 
 /** BR-44: who did it. No actor means the system did (reconciliation, F/C-8). */
@@ -387,7 +416,7 @@ const actorFields = (actor) =>
 export async function applyDepositResult(
   seen,
   result,
-  { customerId, actor, requestId, paymentDeps },
+  { customerId, admin = false, actor, requestId, paymentDeps },
 ) {
   const bookingId = seen.id;
 
@@ -395,7 +424,7 @@ export async function applyDepositResult(
     await withTransaction(async (db) => {
       await result.fail(db);
       // TR-03: the slot is released. Guarded: a booking already moved on stays as it is.
-      if (await repo.expireCustomerHold(bookingId, customerId, db)) {
+      if (await repo.expireCustomerHold(bookingId, customerId, db, admin)) {
         await audit.record(
           {
             ...actorFields(actor),
@@ -419,11 +448,10 @@ export async function applyDepositResult(
   // booked: the payment is refunded (settleLatePayment).
   const { day } = seen;
   const refund = await withTransaction(async (db) => {
-    const vehicleActive = Boolean(
-      await vehicles.lockForBooking(customerId, seen.vehicleId, { db }),
-    );
+    const vehicleActive =
+      admin || Boolean(await vehicles.lockForBooking(customerId, seen.vehicleId, { db }));
     await garage.lockDays([day], { db });
-    const booking = await repo.bookingForPayment(bookingId, customerId, db);
+    const booking = await repo.bookingForPayment(bookingId, customerId, db, admin);
     if (booking.status === 'CONFIRMED') {
       await result.settle(db); // a repeated return: already confirmed
       return null;
@@ -440,6 +468,7 @@ export async function applyDepositResult(
         actor,
         requestId,
         vehicleActive,
+        admin,
       });
     }
 
@@ -461,6 +490,15 @@ export async function applyDepositResult(
 
 /** ERD §5: the deposit invoice's snapshots, read under the caller's transaction. */
 async function invoiceFor(booking, customerId, db) {
+  if (booking.vehicleId === null) {
+    const settings = await garage.getSettings({ db });
+    return {
+      customerName: 'Garage',
+      billingAddress: settings.contactAddress || 'Garage address not configured',
+      registration: null,
+      serviceName: booking.serviceName,
+    };
+  }
   const billing = await accounts.getBillingDetails(customerId, { db });
   return {
     customerName: billing.fullName,
@@ -507,7 +545,7 @@ function confirmedEvent(bookingId, actor, requestId, reason) {
 async function settleLatePayment(
   booking,
   result,
-  { db, customerId, actor, requestId, vehicleActive },
+  { db, customerId, actor, requestId, vehicleActive, admin },
 ) {
   // T-43.2, BR-43: a vehicle archived after the hold lapsed is never booked.
   const slot =
@@ -545,7 +583,7 @@ async function settleLatePayment(
 
   await result.settle(db); // the money is recorded, so the refund can go against it
   // TR-03, guarded: a booking that had already expired stays as it is.
-  if (await repo.expireCustomerHold(booking.id, customerId, db)) {
+  if (await repo.expireCustomerHold(booking.id, customerId, db, admin)) {
     await audit.record(
       {
         ...actorFields(actor),
@@ -596,9 +634,10 @@ async function findLateSlot(booking, db, { random = Math.random } = {}) {
       repo.activeBookingsBetween(slot.startAt, slot.endAt, db),
       garage.listUnavailability(startIso, endIso, { db }),
       repo.technicianMinutesOnDay(slot.day, db),
-      repo.vehicleHasOverlap(booking.vehicleId, slot.startAt, slot.endAt, db, {
-        excludeBookingId: booking.id,
-      }),
+      booking.vehicleId &&
+        repo.vehicleHasOverlap(booking.vehicleId, slot.startAt, slot.endAt, db, {
+          excludeBookingId: booking.id,
+        }),
     ]);
   if (closed.length > 0 || clash) return undefined;
 
@@ -673,8 +712,15 @@ async function technicianStillFree(booking, db) {
  * @throws {ConflictError} no longer a hold, e.g. a second Cancel (409)
  */
 export async function abandonHold(actor, bookingId, { requestId } = {}) {
+  const admin = isStaffCheckout(actor);
   const settings = await garage.getSettings();
-  const hold = await repo.findCustomerHold(bookingId, actor.id, settings.timeZone);
+  const hold = await repo.findCustomerHold(
+    bookingId,
+    actor.id,
+    settings.timeZone,
+    undefined,
+    admin,
+  );
   if (!hold) throw new ForbiddenError('not_owner');
   // T-41: not while a payment is on its way or has been taken (F/C-6.1, F/C-6.2).
   const { status: depositStatus } = await payments.depositState(bookingId);
@@ -683,7 +729,7 @@ export async function abandonHold(actor, bookingId, { requestId } = {}) {
   }
 
   await withTransaction(async (db) => {
-    const changed = await repo.expireCustomerHold(bookingId, actor.id, db);
+    const changed = await repo.expireCustomerHold(bookingId, actor.id, db, admin);
     if (!changed) throw new ConflictError('not_a_hold');
     await audit.record(
       {
@@ -702,4 +748,10 @@ export async function abandonHold(actor, bookingId, { requestId } = {}) {
     );
   });
   return { vehicleId: hold.vehicleId, serviceId: hold.serviceId, day: hold.day };
+}
+
+function isStaffCheckout(actor) {
+  if (actor?.role === 'CUSTOMER') return false;
+  if (actor?.role === 'GARAGE_ADMIN' && actor.id) return true;
+  throw new ForbiddenError('wrong_role');
 }

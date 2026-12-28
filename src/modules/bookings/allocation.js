@@ -90,6 +90,7 @@ export async function allocateHold(db, input, { random = Math.random } = {}) {
       depositPence: input.money.depositPence,
       balancePence: input.money.balancePence,
       registration: input.registration,
+      adminNote: input.adminNote,
       day: slot.day,
       startAt: slot.startAt,
       endAt: slot.endAt,

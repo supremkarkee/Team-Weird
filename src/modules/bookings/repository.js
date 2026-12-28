@@ -213,9 +213,9 @@ export async function insertHold(hold, holdSeconds, db) {
     `INSERT INTO booking (customer_id, vehicle_id, created_by, service_type_id,
        service_name_snapshot, duration_minutes_snapshot, price_pence_snapshot,
        deposit_pence, balance_pence, registration_snapshot, day, start_at, end_at,
-       bay_number, technician_id, status, expires_at)
+       bay_number, technician_id, status, expires_at, admin_note)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-       'PENDING_PAYMENT', now() + make_interval(secs => $16::int))
+       'PENDING_PAYMENT', now() + make_interval(secs => $16::int), $17)
      RETURNING id, expires_at`,
     [
       hold.customerId,
@@ -234,6 +234,7 @@ export async function insertHold(hold, holdSeconds, db) {
       hold.bayNumber,
       hold.technicianId,
       holdSeconds,
+      hold.adminNote ?? null,
     ],
   );
   return { id: rows[0].id, expiresAt: rows[0].expires_at };
@@ -245,11 +246,11 @@ export async function insertHold(hold, holdSeconds, db) {
  * hold. Undefined if the booking is not this customer's, so the caller can refuse.
  * Bay and technician are never read (BR-09).
  */
-export async function findCustomerHold(bookingId, customerId, timeZone, db) {
+export async function findCustomerHold(bookingId, customerId, timeZone, db, admin = false) {
   db ??= (await import('../../shared/db.js')).pool;
   const { rows } = await db.query(
     `SELECT b.id, b.status, b.vehicle_id, b.service_type_id, b.service_name_snapshot,
-            b.registration_snapshot, b.price_pence_snapshot, b.deposit_pence, b.balance_pence,
+            b.admin_note, b.registration_snapshot, b.price_pence_snapshot, b.deposit_pence, b.balance_pence,
             to_char(b.day, 'YYYY-MM-DD') AS day,
             to_char(b.start_at AT TIME ZONE $3, 'HH24:MI') AS start_time,
             to_char(b.expires_at AT TIME ZONE $3, 'HH24:MI:SS') AS expires_time,
@@ -258,7 +259,7 @@ export async function findCustomerHold(bookingId, customerId, timeZone, db) {
                  THEN greatest(0, floor(extract(epoch FROM b.expires_at - now())))::int END
               AS seconds_left
      FROM booking b
-     WHERE b.id = $1 AND b.customer_id = $2`,
+     WHERE b.id = $1 AND ${admin ? '(b.customer_id IS NULL AND b.created_by = $2)' : 'b.customer_id = $2'}`,
     [bookingId, customerId, timeZone],
   );
   const r = rows[0];
@@ -266,6 +267,7 @@ export async function findCustomerHold(bookingId, customerId, timeZone, db) {
     r && {
       id: r.id,
       status: r.status,
+      ...(admin ? { adminNote: r.admin_note } : {}),
       vehicleId: r.vehicle_id,
       serviceId: r.service_type_id,
       serviceName: r.service_name_snapshot,
@@ -287,10 +289,10 @@ export async function findCustomerHold(bookingId, customerId, timeZone, db) {
  * booking of theirs changes, and expires_at is cleared (booking_expires_at_ck).
  * @returns {Promise<boolean>} whether a row changed
  */
-export async function expireCustomerHold(bookingId, customerId, db) {
+export async function expireCustomerHold(bookingId, customerId, db, admin = false) {
   const { rowCount } = await db.query(
     `UPDATE booking SET status = 'EXPIRED', expires_at = NULL, updated_at = now()
-     WHERE id = $1 AND customer_id = $2 AND status = 'PENDING_PAYMENT'`,
+     WHERE id = $1 AND ${admin ? '(customer_id IS NULL AND created_by = $2)' : 'customer_id = $2'} AND status = 'PENDING_PAYMENT'`,
     [bookingId, customerId],
   );
   return rowCount === 1;
@@ -517,14 +519,14 @@ export async function localDayAndTime(instant, timeZone, db) {
  * the same clock (BR-45), is for a late deposit (T-42.2, EC-42). Undefined if the booking
  * is not this customer's.
  */
-export async function bookingForPayment(bookingId, customerId, db) {
+export async function bookingForPayment(bookingId, customerId, db, admin = false) {
   const { rows } = await db.query(
     `SELECT b.id, b.status, b.deposit_pence, to_char(b.day, 'YYYY-MM-DD') AS day,
             b.start_at, b.end_at, b.bay_number, b.technician_id, b.service_name_snapshot,
             b.registration_snapshot, b.vehicle_id, b.duration_minutes_snapshot,
             (b.status = 'PENDING_PAYMENT' AND b.expires_at > now()) AS hold_valid,
             (b.start_at > now()) AS starts_in_future
-     FROM booking b WHERE b.id = $1 AND b.customer_id = $2
+     FROM booking b WHERE b.id = $1 AND ${admin ? '(b.customer_id IS NULL AND b.created_by = $2)' : 'b.customer_id = $2'}
      FOR UPDATE`,
     [bookingId, customerId],
   );
@@ -804,9 +806,11 @@ export async function customerBookingDetail(
   );
 }
 
-/** T-66: whose booking is it? Null for an admin booking (BR-46). */
-export async function findCustomerId(bookingId, db) {
+// T-66: recover the original checkout owner without inventing a user session.
+export async function checkoutOwner(bookingId, db) {
   db ??= (await import('../../shared/db.js')).pool;
-  const { rows } = await db.query('SELECT customer_id FROM booking WHERE id = $1', [bookingId]);
-  return rows[0]?.customer_id ?? null;
+  const {
+    rows: [row],
+  } = await db.query('SELECT customer_id, created_by FROM booking WHERE id = $1', [bookingId]);
+  return row && { id: row.customer_id ?? row.created_by, admin: row.customer_id === null };
 }

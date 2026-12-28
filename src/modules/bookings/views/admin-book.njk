@@ -1,0 +1,67 @@
+{% extends "layouts/staff.njk" %}
+{% block title %}Book for a customer{% endblock %}
+{% block content %}
+<h1>Book for a customer</h1>
+{% if notice %}<p class="field-error" role="alert">{{ notice }}</p>{% endif %}
+{% if services %}
+<h2>1. Choose a service</h2>
+{% if services.length %}
+<form method="get" action="/admin/book/date">
+<label for="service">Service</label>
+<select id="service" name="serviceId" required>
+{% for s in services %}<option value="{{ s.id }}">{{ s.name }} · {{ s.durationMinutes }} minutes · {{ s.pricePence | pence }}</option>{% endfor %}
+</select>
+<button type="submit">Show available times</button>
+</form>
+{% else %}<p>No services are available.</p>{% endif %}
+{% elif service %}
+<h2>2. Choose an appointment for {{ service.name }}</h2>
+<p>{{ service.durationMinutes }} minutes · {{ service.pricePence | pence }} · London time</p>
+{% if days.length %}
+<form method="post" action="/admin/book/hold">
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="serviceId" value="{{ service.id }}">
+<label for="slot">Available date and time</label>
+<select id="slot" name="slot" required>
+<option value="">Choose a slot</option>
+{% for item in days %}
+{% if item.times.length %}<optgroup label="{{ item.day }}">
+{% for time in item.times %}{% set key = item.day ~ 'T' ~ time %}
+<option value="{{ key }}"{% if values.slot == key %} selected{% endif %}>{{ item.day }} at {{ time }}</option>
+{% endfor %}</optgroup>{% endif %}
+{% endfor %}
+</select>
+<label for="note">Customer and vehicle note (required)</label>
+<p id="guide">Include the customer’s name, phone, registration, make, model and fuel type. Never enter card details.</p>
+<textarea id="note" name="adminNote" aria-describedby="guide" required maxlength="500" rows="5">{{ values.adminNote }}</textarea>
+<button type="submit">Hold slot and review</button>
+</form>
+{% else %}<p>No slots are available for this service.</p>{% endif %}
+<a href="/admin/book">Change service</a>
+{% elif hold %}
+<h2>3. Review booking</h2>
+<p>{{ hold.serviceName }} · {{ hold.day }} at {{ hold.startTime }}</p>
+<p>{{ hold.adminNote }}</p>
+<dl><dt>Total</dt><dd>{{ hold.pricePence | pence }}</dd>
+<dt>Deposit</dt><dd>{{ hold.depositPence | pence }}</dd>
+<dt>Balance</dt><dd>{{ hold.balancePence | pence }}</dd></dl>
+{% if hold.active %}
+<p>Time left <strong role="timer" data-countdown-seconds="{{ hold.timerSeconds }}">{{ hold.timerSeconds }} seconds</strong></p>
+<p>Use the garage card at checkout. The balance will be charged to the same card on completion.</p>
+<form method="post" action="/admin/book/hold/{{ hold.id }}/pay">
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<button type="submit">Pay deposit of {{ hold.depositPence | pence }}</button>
+</form>
+<form method="post" action="/admin/book/hold/{{ hold.id }}/cancel">
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<button type="submit">Release slot</button>
+</form>
+{% elif hold.view == 'confirming' or hold.view == 'late' %}
+<p role="status">Checking payment. Do not pay again.</p><a href="/admin/book/hold/{{ hold.id }}">Check status</a>
+{% else %}
+<p role="status">{% if hold.view == 'failed' %}Payment failed.{% elif hold.view == 'refunded' %}Payment arrived too late. A refund was requested.{% else %}This hold expired.{% endif %}</p>
+<a href="/admin/book">Start again</a>
+{% endif %}
+{% endif %}
+{% endblock %}
+{% block scripts %}{% if hold.active %}<script src="/static/countdown.js" defer></script>{% endif %}{% endblock %}
