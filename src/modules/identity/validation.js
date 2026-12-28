@@ -1,6 +1,7 @@
 // US-AUTH-01, ERD §1–2. The schemas are the allowlist: any other field in the
 // form (role, id, status, _csrf...) is dropped by validate() (US-AUTH-01 AC5).
 import { z } from 'zod';
+import { normaliseRecoveryCode } from './break-glass.js';
 import { isCommonPassword } from './common-passwords.js';
 import { EMAIL_PATTERN, toUkE164 } from '../../shared/validate.js';
 
@@ -62,6 +63,13 @@ export const signInCodeSchema = z.object({
     .string({ message: 'Enter the 6-digit code from the email' })
     .transform((value) => value.replace(/\s+/g, ''))
     .pipe(z.string().regex(/^\d{6}$/, 'Enter the 6-digit code from the email')),
+});
+
+// T-73.4, US-SA-01 (W-43 step 3): the offline recovery code. Never refused here: a missing or
+// malformed code becomes undefined and counts as a wrong one in break-glass.js (AC2), so
+// every failure gets the same generic answer and counts toward lockout.
+export const recoveryCodeSchema = z.object({
+  recoveryCode: z.unknown().transform(normaliseRecoveryCode),
 });
 
 // US-AUTH-08: W-05 asks only for the email; W-06 only for the new password.
