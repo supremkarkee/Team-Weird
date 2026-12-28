@@ -63,6 +63,7 @@ import { createRestoreAccessRouter } from './modules/staff/restore-access-routes
 // module's index (listActiveTechnicians) without loading identity and mail.
 import { createStaffAccountsRouter } from './modules/staff/routes.js';
 import { createLogsRouter } from './modules/staff/logs-routes.js';
+import { createPaymentsMonitorRouter } from './modules/staff/payments-monitor-routes.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -197,6 +198,7 @@ export function createApp({
             ? [
                 { href: '/staff-accounts', label: 'Staff accounts' },
                 { href: '/logs', label: 'Logs' },
+                { href: '/payments-monitor', label: 'Payments monitor' },
               ]
             : [];
     // T-73.4: the break-glass super admin only restores admin access (AD-08)
@@ -339,6 +341,14 @@ export function createApp({
 
   // T-71.4: W-41 logs (US-STF-05, ERD §7), tech admin only (NFR-SEC-01) and GET only
   app.use('/logs', requirePortal('STAFF'), requireRole('TECH_ADMIN'), createLogsRouter({ db }));
+
+  // T-72.4: W-42 payments monitor (US-STF-06, AD-06), tech admin only (NFR-SEC-01), GET only
+  app.use(
+    '/payments-monitor',
+    requirePortal('STAFF'),
+    requireRole('TECH_ADMIN'),
+    createPaymentsMonitorRouter({ db, paymentDeps }),
+  );
 
   // W-34: only the initiating garage administrator can access their checkout.
   app.use(

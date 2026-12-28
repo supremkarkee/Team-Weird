@@ -69,6 +69,21 @@ Implemented on T-71.4 (log viewer, US-STF-05, W-41, ERD §7, EC-50):
 - An email with no account shows "No account has the email …" and no results (EC-50).
 - The tech admin's staff navigation now links Staff accounts and Logs.
 
+Implemented on T-72.4 (payments monitor, US-STF-06, W-42, AD-06, EC-51):
+
+- `payments-monitor-routes.js`: `createPaymentsMonitorRouter({ db, paymentDeps })`, mounted by
+  app.js at `/payments-monitor` on the staff portal behind `requireRole('TECH_ADMIN')`. GET `/`
+  only: no route refunds, settles or changes anything (AC3). `paymentDeps` is the tests' fake
+  gateway, as for the other payment routes.
+- `payments-monitor-service.js`: `viewPaymentsMonitor(query, actor, options)` checks the tech
+  admin again, then runs `garage.getSettings`, `payments.listTransactions({ limit: 50, offset })`
+  and `payments.gatewayStatus` side by side. It passes only the shown fields to the template
+  (no booking ID or invoice); a missing gateway reference is a dash. A gateway that is down
+  still shows the transactions. No payment SQL and no gateway call here.
+- `payments-monitor-validation.js`: the page number only (strict), 1 to `MAX_PAGE` (9999); page
+  9999 never links to an older page. `payments-monitor-repository.js`: `databaseNow` for
+  "Checked at" (BR-45).
+- The tech admin's staff navigation links Payments monitor.
 Implemented on T-73.4 (restore access, US-SA-02, W-44, AD-08, EC-52):
 
 - `restore-access-routes.js`: `createRestoreAccessRouter({ sendMail })`, mounted by app.js at
