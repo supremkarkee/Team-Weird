@@ -745,15 +745,38 @@ export async function findCustomerBookings(customerId, filters, timeZone, db) {
       filters.search ?? null,
     ],
   );
-  return rows.map((r) => ({
-    id: r.id,
-    status: r.status,
-    day: r.day,
-    startTime: r.start_time,
-    serviceName: r.service_name_snapshot,
-    registration: r.registration_snapshot,
-  }));
+  return rows.map(toCustomerBooking);
 }
+
+/**
+ * T-100, W-07: this customer's bookings still to come, or under way now, soonest first. "Now" is
+ * the database clock (BR-45). Bay and technician are never read (BR-09).
+ * @returns {Promise<object[]>} the same shape as findCustomerBookings
+ */
+export async function findUpcomingBookings(customerId, timeZone, db) {
+  db ??= (await import('../../shared/db.js')).pool;
+  const { rows } = await db.query(
+    `SELECT b.id, b.status, b.service_name_snapshot, b.registration_snapshot,
+            to_char(b.day, 'YYYY-MM-DD') AS day,
+            to_char(b.start_at AT TIME ZONE $2, 'HH24:MI') AS start_time
+     FROM booking b
+     WHERE b.customer_id = $1
+       AND b.status IN ('CONFIRMED', 'REASSIGNMENT_REQUIRED')
+       AND b.end_at > now()
+     ORDER BY b.start_at, b.id`,
+    [customerId, timeZone],
+  );
+  return rows.map(toCustomerBooking);
+}
+
+const toCustomerBooking = (r) => ({
+  id: r.id,
+  status: r.status,
+  day: r.day,
+  startTime: r.start_time,
+  serviceName: r.service_name_snapshot,
+  registration: r.registration_snapshot,
+});
 
 // ---------------------------------------------------------------------------
 // T-55: the customer's booking detail (US-BK-08, W-16).

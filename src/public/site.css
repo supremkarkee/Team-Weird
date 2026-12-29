@@ -1172,3 +1172,15 @@ body {
 .ops-bookings {
   overflow-wrap: anywhere;
 }
+
+/* Text for screen readers only, such as what each "View" link opens. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

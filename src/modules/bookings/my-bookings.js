@@ -3,6 +3,7 @@ import { ForbiddenError } from '../../shared/errors.js';
 import * as garage from '../garage/index.js';
 
 import * as repo from './repository.js';
+import { longDate } from './route-helpers.js';
 
 /** What each status is called on the customer's pages, in the order the filter lists them. */
 export const STATUS_LABELS = Object.freeze({
@@ -32,6 +33,21 @@ export async function listMyBookings(actor, filters) {
   const { timeZone } = await garage.getSettings();
   const bookings = await repo.findCustomerBookings(actor.id, filters, timeZone); // SEC1
   return bookings.map((b) => ({ ...b, statusLabel: STATUS_LABELS[b.status], link: linkFor(b) }));
+}
+
+/**
+ * T-100, W-07: the customer's own upcoming bookings.
+ * @see index.js for the contract
+ */
+export async function listUpcoming(actor) {
+  if (actor?.role !== 'CUSTOMER') throw new ForbiddenError('wrong_role');
+  const { timeZone } = await garage.getSettings();
+  const bookings = await repo.findUpcomingBookings(actor.id, timeZone); // SEC1
+  return bookings.map((b) => ({
+    ...b,
+    statusLabel: STATUS_LABELS[b.status],
+    dateLabel: longDate.format(new Date(`${b.day}T00:00:00Z`)),
+  }));
 }
 
 /** Checkouts are shown by W-13, which says why one ended and any refund (BR-16); the rest by W-16. */
