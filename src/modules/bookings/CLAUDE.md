@@ -183,6 +183,9 @@ bookings (BR-46) use the creator for checkout ownership and the garage for billi
 The staff gateway return lands before session middleware. Continue opens the protected,
 signed return with the existing Strict cookie. Keep customer notes out of URLs and invoices.
 
+T-100 publishes `listUpcoming(actor)` for the customer dashboard (W-07): the customer's own
+CONFIRMED and REASSIGNMENT_REQUIRED bookings that have not ended, soonest first.
+
 ## Rules and testing
 
 Availability responses contain only permitted dates/times. Booking validation, allocation and

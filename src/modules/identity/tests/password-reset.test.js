@@ -221,13 +221,13 @@ describe('US-AUTH-08 reset a forgotten password', () => {
     assert.equal(res.status, 302);
     assert.equal(res.headers.location, '/reset-password/done');
 
-    assert.equal((await signIn(request.agent(app), NEW_PASSWORD)).headers.location, '/vehicles');
+    assert.equal((await signIn(request.agent(app), NEW_PASSWORD)).headers.location, '/dashboard');
     assert.equal((await signIn(request.agent(app), OLD_PASSWORD)).status, 401);
 
     const again = await setPassword(token, 'yet-another-long-passphrase');
     assert.equal(again.status, 400);
     assert.match(again.text, /expired or has already been used/);
-    assert.equal((await signIn(request.agent(app), NEW_PASSWORD)).headers.location, '/vehicles');
+    assert.equal((await signIn(request.agent(app), NEW_PASSWORD)).headers.location, '/dashboard');
   });
 
   test('US-AUTH-08 AC2: a reset ends all the customer’s sessions and is logged', async () => {
@@ -253,7 +253,7 @@ describe('US-AUTH-08 reset a forgotten password', () => {
     assert.equal(res.status, 400);
     assert.match(res.text, /at least 12 characters/);
     assert.equal(res.text.includes('too-short'), false); // never re-filled
-    assert.equal((await signIn(request.agent(app), OLD_PASSWORD)).headers.location, '/vehicles');
+    assert.equal((await signIn(request.agent(app), OLD_PASSWORD)).headers.location, '/dashboard');
 
     assert.equal((await setPassword(token)).status, 302); // the link still works
   });
@@ -273,7 +273,7 @@ describe('US-AUTH-08 reset a forgotten password', () => {
     }
     const badShape = await request(app).get('/reset-password?token=not-a-token').set('Host', APP);
     assert.equal(badShape.status, 400);
-    assert.equal((await signIn(request.agent(app), OLD_PASSWORD)).headers.location, '/vehicles');
+    assert.equal((await signIn(request.agent(app), OLD_PASSWORD)).headers.location, '/dashboard');
   });
 
   test('US-AUTH-08 AC3 [Sec]: reset links are random and stored only as a hash', async () => {
@@ -339,7 +339,7 @@ describe('US-AUTH-08 reset a forgotten password', () => {
     const afterReset = await userRow(ACCOUNTS.customer);
     assert.equal(afterReset.failed_login_count, 0);
     assert.equal(afterReset.locked_until, null);
-    assert.equal((await signIn(request.agent(app), NEW_PASSWORD)).headers.location, '/vehicles');
+    assert.equal((await signIn(request.agent(app), NEW_PASSWORD)).headers.location, '/dashboard');
   });
 
   test('US-AUTH-08 (EC-35): an unverified customer can reset, and the reset verifies their email', async () => {
@@ -348,7 +348,7 @@ describe('US-AUTH-08 reset a forgotten password', () => {
     assert.equal((await setPassword(token)).status, 302);
     assert.notEqual((await userRow(ACCOUNTS.unverified)).email_verified_at, null);
     const res = await signIn(request.agent(app), NEW_PASSWORD, ACCOUNTS.unverified);
-    assert.equal(res.headers.location, '/vehicles');
+    assert.equal(res.headers.location, '/dashboard');
   });
 
   test('NFR-SEC-08 [Sec]: a reset without the CSRF token is refused', async () => {
@@ -359,7 +359,7 @@ describe('US-AUTH-08 reset a forgotten password', () => {
       .type('form')
       .send({ token, password: NEW_PASSWORD })
       .expect(403);
-    assert.equal((await signIn(request.agent(app), OLD_PASSWORD)).headers.location, '/vehicles');
+    assert.equal((await signIn(request.agent(app), OLD_PASSWORD)).headers.location, '/dashboard');
     assert.equal((await setPassword(token)).status, 302); // the link was not used up
   });
 

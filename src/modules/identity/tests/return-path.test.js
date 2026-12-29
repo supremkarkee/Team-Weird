@@ -132,9 +132,9 @@ describe('US-PUB-02 be prompted to sign in, then return', () => {
     assert.equal(res.headers.location, '/vehicles/new');
   });
 
-  test('US-AUTH-02: signing in without a return path still goes to My vehicles', async () => {
+  test('US-AUTH-02: signing in without a return path goes to the dashboard (W-07)', async () => {
     const res = await signInFrom(request.agent(app), '/login');
-    assert.equal(res.headers.location, '/vehicles');
+    assert.equal(res.headers.location, '/dashboard');
   });
 
   test('US-PUB-02 AC3 [Sec], MS-APP-11: ?next=https://evil.example is ignored', async () => {
@@ -149,7 +149,7 @@ describe('US-PUB-02 be prompted to sign in, then return', () => {
     // Even if the hidden field is edited, the POST checks it again
     const res = await signInFrom(agent, '/login', { next: 'https://evil.example' });
     assert.equal(res.status, 302);
-    assert.equal(res.headers.location, '/vehicles');
+    assert.equal(res.headers.location, '/dashboard');
   });
 
   test('US-PUB-02 AC3 [Sec]: other ways to point at another website are ignored too', async () => {
@@ -160,7 +160,7 @@ describe('US-PUB-02 be prompted to sign in, then return', () => {
       'javascript:alert(1)',
     ]) {
       const res = await signInFrom(request.agent(app), '/login', { next });
-      assert.equal(res.headers.location, '/vehicles', next);
+      assert.equal(res.headers.location, '/dashboard', next);
     }
   });
 

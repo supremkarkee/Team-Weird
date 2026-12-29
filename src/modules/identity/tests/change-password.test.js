@@ -163,7 +163,7 @@ describe('US-AUTH-07 change my password', () => {
     await changeFrom(agent, APP);
 
     assert.equal((await customerDevice(ORIGINAL)).res.status, 401);
-    assert.equal((await customerDevice(REPLACEMENT)).res.headers.location, '/vehicles');
+    assert.equal((await customerDevice(REPLACEMENT)).res.headers.location, '/dashboard');
     const stored = await storedHash(ACCOUNTS.customer.id);
     assert.match(stored, /^\$argon2id\$/);
     assert.equal(stored.includes(REPLACEMENT), false);
