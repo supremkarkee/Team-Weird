@@ -3,7 +3,7 @@ import { config } from './config/index.js';
 import { startReconciliation } from './jobs/reconciliation.js';
 import { startScheduledSweep } from './jobs/scheduled-sweep.js';
 
-// 0.0.0.0 inside the container; docker-compose.yml publishes it to 127.0.0.1 only.
+// Listen on the container network; only Caddy publishes the portals to the host.
 const server = createApp().listen(config.port, '0.0.0.0', () => {
   console.log(`Customer portal: ${config.appBaseUrl.origin}`);
   console.log(`Staff portal:    ${config.staffBaseUrl.origin}`);

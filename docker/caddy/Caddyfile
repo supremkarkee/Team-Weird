@@ -1,0 +1,22 @@
+{
+	admin off
+	skip_install_trust
+	servers {
+		protocols h1 h2
+	}
+}
+
+(local_tls) {
+	tls internal
+	header >Strict-Transport-Security "max-age=31536000"
+}
+
+app.localhost, staff.localhost {
+	import local_tls
+	reverse_proxy app:3000
+}
+
+pay.localhost {
+	import local_tls
+	reverse_proxy gateway:4000
+}

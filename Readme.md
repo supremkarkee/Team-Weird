@@ -4,7 +4,7 @@
 
 1. **Copy the skeleton files into the root of the repository**, next to CONTRIBUTING.md, CLAUDE.md, AGENTS.md and `docs/reference-feature-vehicles.md`.
 
-2. **Put the mock payment gateway in `/gateway`.** It needs its own `Dockerfile` and must listen on port 4000 inside its container (or change `GATEWAY_URL` and the `expose` line in `docker-compose.yml` to match). It reads the shared `GATEWAY_SECRET` from `.env`.
+2. **The mock payment gateway runs as its own Compose service.** It listens on port 4000 inside Docker and reads the shared `GATEWAY_SECRET` from `.env`. Caddy serves its card page on `https://pay.localhost`.
 
 3. **Create your `.env`:**
 
@@ -12,7 +12,7 @@
    cp .env.example .env
    ```
 
-   Fill in `POSTGRES_PASSWORD`, put the same password in place of `CHANGE_ME` in both database URLs, and set `SESSION_SECRET` and `GATEWAY_SECRET` to long random strings. Every developer has their own `.env`; it is never committed.
+   Fill in the PostgreSQL user, database and password, and set both database URLs to use the `db` service. Set `SESSION_SECRET` and `GATEWAY_SECRET` to long random strings and `TOKEN_ENCRYPTION_KEY` to 32 random bytes encoded as 64 hex characters. Every developer has their own `.env`; it is never committed. Compose supplies the local HTTPS portal and mock gateway addresses.
 
 4. **Start everything:**
 
@@ -22,18 +22,13 @@
 
 5. **Open:**
 
-   | What                             | Address                     |
-   | -------------------------------- | --------------------------- |
-   | Customer portal                  | http://app.localhost:3000   |
-   | Staff portal                     | http://staff.localhost:3000 |
-   | Emails sent by the app (Mailpit) | http://localhost:8025       |
+   | What                             | Address                 |
+   | -------------------------------- | ----------------------- |
+   | Customer portal                  | https://app.localhost   |
+   | Staff portal                     | https://staff.localhost |
+   | Emails sent by the app (Mailpit) | http://localhost:8025   |
 
-   If your browser cannot open the `.localhost` addresses, add these two lines to your hosts file (`/etc/hosts` on macOS and Linux, `C:\Windows\System32\drivers\etc\hosts` on Windows):
-
-   ```
-   127.0.0.1 app.localhost
-   127.0.0.1 staff.localhost
-   ```
+   Follow [the local TLS setup guide](docs/SETUP.md#trust-the-local-tls-certificate-t-974) before opening the portals. It covers trusting Caddy's public root, hostname setup and Docker smoke checks.
 
 ## Everyday commands
 

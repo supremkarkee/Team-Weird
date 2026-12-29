@@ -35,7 +35,7 @@ Everything runs in Docker. From the repository root:
 
 `npm test` runs against `TEST_DATABASE_URL` (the `garage_test` database) with `NODE_ENV=test`, never the development database; see `docs/SETUP.md`.
 
-Customer portal: http://app.localhost:3000. Staff portal: http://staff.localhost:3000. Emails: http://localhost:8025.
+Customer portal: https://app.localhost. Staff portal: https://staff.localhost. Mock card pages: https://pay.localhost. Emails: http://localhost:8025. Follow [local TLS setup](docs/SETUP.md#trust-the-local-tls-certificate-t-974) for Caddy certificate trust.
 
 ## Where code goes
 

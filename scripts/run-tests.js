@@ -11,7 +11,14 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
-const env = { ...process.env, NODE_ENV: 'test' };
+// HTTP integration tests talk directly to Express, not to the Compose TLS proxy.
+const env = {
+  ...process.env,
+  NODE_ENV: 'test',
+  APP_BASE_URL: 'http://app.localhost:3000',
+  STAFF_BASE_URL: 'http://staff.localhost:3000',
+};
+delete env.TRUSTED_PROXY_IP;
 
 if (env.TEST_DATABASE_URL) {
   env.DATABASE_URL = env.TEST_DATABASE_URL;
