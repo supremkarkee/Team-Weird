@@ -345,10 +345,22 @@ describe('US-AUTH-03 staff sign-in with an emailed code', () => {
   });
 
   test('US-SA-01 [Sec]: the super admin cannot sign in with password and code alone', async () => {
-    const res = await passwordStep(request.agent(app), ACCOUNTS.superAdmin);
-    assert.equal(res.status, 401);
-    assert.match(res.text, new RegExp(GENERIC));
-    assert.equal(sent.length, 0);
+    // T-73.4: the code goes to the break-glass mailbox, and an accepted code only leads to the
+    // recovery code step (break-glass.test.js covers the rest)
+    const MAILBOX = 't33-break-glass@test.invalid';
+    app = createApp({ sendMail: async (email) => void sent.push(email), breakGlassEmail: MAILBOX });
+    const agent = request.agent(app);
+    const res = await passwordStep(agent, ACCOUNTS.superAdmin);
+    assert.equal(res.headers.location, '/login/code');
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].to, MAILBOX, 'never the account email');
+    const code = sent[0].text.match(/sign-in code is (\d{6})/)[1];
+
+    const accepted = await codeStep(agent, code);
+    assert.equal(accepted.headers.location, '/login/recovery-code');
+    const home = await agent.get('/').set('Host', STAFF);
+    assert.equal(home.headers.location, '/login/recovery-code', 'no session yet');
+    assert.equal((await userRow(ACCOUNTS.superAdmin.id)).last_login_at, null);
   });
 
   test('US-AUTH-03 AC5 [Sec], MS-APP-12: before the code, every other staff page goes to the code page', async () => {

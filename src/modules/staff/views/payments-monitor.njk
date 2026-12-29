@@ -1,0 +1,39 @@
+{# W-42 Payments monitor (US-STF-06, AD-06, EC-51). Tech admin only. Read-only: no action buttons, no money actions. #}
+{% extends "layouts/staff.njk" %}
+{% from "partials/errors.njk" import errorSummary %}
+{% block title %}Payments monitor{% endblock %}
+{% block content %}
+  <h1>Payments monitor</h1>
+
+  {{ errorSummary(errors) }}
+
+  {% if not errors %}
+    {# US-STF-06 AC1: the gateway's reachability, checked on every page load #}
+    {% if gateway.reachable %}
+      <p class="gateway-status" role="status">Gateway reachable. Checked at {{ gateway.checkedAt }} ({{ timeZone }}).</p>
+    {% else %}
+      <p class="gateway-status gateway-down" role="alert">Gateway unreachable: payments may fail. Checked at {{ gateway.checkedAt }} ({{ timeZone }}).</p>
+    {% endif %}
+
+    {% if rows | length %}
+      <div class="dashboard-table" role="region" aria-label="Payment transactions" tabindex="0">
+        <table>
+          <caption>Transactions, newest first · times in {{ timeZone }} · page {{ page }}</caption>
+          <thead><tr>{% for label in ['Created', 'Type', 'Status', 'Amount', 'Gateway reference', 'Error code'] %}<th scope="col">{{ label }}</th>{% endfor %}</tr></thead>
+          <tbody>{% for row in rows %}
+            <tr><td>{{ row.created }}</td><td>{{ row.type }}</td><td>{{ row.status }}</td><td>{{ row.amount }}</td><td>{{ row.reference }}</td><td>{{ row.error }}</td></tr>
+          {% endfor %}</tbody>
+        </table>
+      </div>
+    {% else %}
+      <p>No transactions yet.</p>
+    {% endif %}
+
+    {% if newerLink or olderLink %}
+      <nav aria-label="Pages">
+        {% if newerLink %}<a href="{{ newerLink }}">Newer</a>{% endif %}
+        {% if olderLink %}<a href="{{ olderLink }}">Older</a>{% endif %}
+      </nav>
+    {% endif %}
+  {% endif %}
+{% endblock %}

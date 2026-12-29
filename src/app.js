@@ -50,13 +50,20 @@ import {
 import { sendMail as defaultSendMail } from './shared/mail.js';
 // Imported from routes.js, not index.js, so importing bookings' public interface stays
 // free of configuration and database setup for other modules (see bookings/index.js).
+import {
+  createAdminBookingRouter,
+  continueCheckout,
+} from './modules/bookings/admin-booking-routes.js';
 import { createBookingRouter } from './modules/bookings/routes.js';
 import { createTechnicianJobsRouter } from './modules/bookings/technician-routes.js';
 import { createMyBookingsRouter } from './modules/bookings/my-bookings-routes.js';
+// T-73.4: W-44 restore access, from its own file like the staff-accounts router
+import { createRestoreAccessRouter } from './modules/staff/restore-access-routes.js';
 // T-51.3: from routes.js, not index.js, so bookings and garage can import the staff
 // module's index (listActiveTechnicians) without loading identity and mail.
 import { createStaffAccountsRouter } from './modules/staff/routes.js';
 import { createLogsRouter } from './modules/staff/logs-routes.js';
+import { createPaymentsMonitorRouter } from './modules/staff/payments-monitor-routes.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -65,6 +72,7 @@ export function createApp({
   sessionNow = () => new Date(),
   sendMail = defaultSendMail,
   paymentDeps, // tests only: a fake gateway ({ gateway, tokenCrypto }); the app leaves it out
+  breakGlassEmail = config.breakGlassEmail, // AD-14; tests pass their own mailbox
 } = {}) {
   const app = express();
   const securityLog = createSecurityLog({ db });
@@ -98,7 +106,7 @@ export function createApp({
   // Browsers check form-action on that redirect too, so the checkout pages, and only they,
   // also allow the gateway's origin. Every other directive is the same as above.
   app.use(
-    '/book/hold',
+    ['/book/hold', '/admin/book/hold/:id', '/admin/book/hold/:id/pay'],
     helmet.contentSecurityPolicy({
       directives: { ...noFraming, formAction: ["'self'", config.gatewayPublicUrl.origin] },
     }),
@@ -121,6 +129,8 @@ export function createApp({
 
   // 4. Which portal is this request for? Unknown hosts are refused.
   app.use(resolvePortal);
+  // The cross-site GET has no Strict staff cookie. Do not create a replacement session.
+  app.get('/admin/book/hold/:id/continue', requirePortal('STAFF'), continueCheckout);
 
   // 5. Form bodies: flat fields only, small size limit
   app.use(express.urlencoded({ extended: false, limit: '20kb' }));
@@ -188,6 +198,7 @@ export function createApp({
         ? [
             { href: '/schedule', label: 'Day schedule' },
             { href: '/admin/bookings', label: 'Booking search' },
+            { href: '/admin/book', label: 'Book for a customer' },
           ]
         : req.user?.role === 'TECHNICIAN'
           ? [{ href: '/jobs', label: 'My jobs' }]
@@ -195,8 +206,13 @@ export function createApp({
             ? [
                 { href: '/staff-accounts', label: 'Staff accounts' },
                 { href: '/logs', label: 'Logs' },
+                { href: '/payments-monitor', label: 'Payments monitor' },
               ]
             : [];
+    // T-73.4: the break-glass super admin only restores admin access (AD-08)
+    if (req.user?.role === 'SUPER_ADMIN') {
+      res.locals.staffNavigation = [{ href: '/restore-access', label: 'Restore access' }];
+    }
     next();
   });
 
@@ -239,7 +255,7 @@ export function createApp({
   // US-AUTH-02, US-AUTH-05: customer sign-in and sign-out (W-04) on the customer portal;
   // US-AUTH-03, US-AUTH-05: staff sign-in with an emailed code (W-22, W-23) on the staff portal.
   const customerSignIn = createSignInRouter({ securityLog });
-  const staffSignIn = createStaffSignInRouter({ securityLog, sendMail });
+  const staffSignIn = createStaffSignInRouter({ securityLog, sendMail, breakGlassEmail });
   app.use((req, res, next) =>
     (req.portal === 'STAFF' ? staffSignIn : customerSignIn)(req, res, next),
   );
@@ -315,6 +331,14 @@ export function createApp({
   // US-AUTH-04: new staff set their own password from the emailed link (W-24), staff portal only
   app.use('/activate', requirePortal('STAFF'), createActivationRouter({ securityLog }));
 
+  // T-73.4: W-44 restore access (US-SA-02, AD-08), break-glass super admin only (NFR-SEC-01)
+  app.use(
+    '/restore-access',
+    requirePortal('STAFF'),
+    requireRole('SUPER_ADMIN'),
+    createRestoreAccessRouter({ sendMail }),
+  );
+
   // T-51.3: W-39, W-40 staff accounts (US-STF-01 to US-STF-04), tech admin only (NFR-SEC-01)
   app.use(
     '/staff-accounts',
@@ -326,6 +350,21 @@ export function createApp({
   // T-71.4: W-41 logs (US-STF-05, ERD §7), tech admin only (NFR-SEC-01) and GET only
   app.use('/logs', requirePortal('STAFF'), requireRole('TECH_ADMIN'), createLogsRouter({ db }));
 
+  // T-72.4: W-42 payments monitor (US-STF-06, AD-06), tech admin only (NFR-SEC-01), GET only
+  app.use(
+    '/payments-monitor',
+    requirePortal('STAFF'),
+    requireRole('TECH_ADMIN'),
+    createPaymentsMonitorRouter({ db, paymentDeps }),
+  );
+
+  // W-34: only the initiating garage administrator can access their checkout.
+  app.use(
+    '/admin/book',
+    requirePortal('STAFF'),
+    requireRole('GARAGE_ADMIN'),
+    createAdminBookingRouter({ securityLog, paymentDeps }),
+  );
   // US-BK-17: Garage settings are restricted to garage administrators on the staff portal.
   app.use('/settings', requirePortal('STAFF'), requireRole('GARAGE_ADMIN'), garageRouter);
 
