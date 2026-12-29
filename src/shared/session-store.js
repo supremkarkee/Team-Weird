@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHmac } from 'node:crypto';
 import session from 'express-session';
 import { pool } from './db.js';
@@ -182,6 +183,17 @@ export async function revokeAllSessionsForUser(userId, { db = pool, now = () => 
   );
 }
 
+const currentRequest = new AsyncLocalStorage();
+
+/**
+ * US-AUTH-06, W-46: mount just before express-session. The store is not given the request, so this
+ * lets it set `req.sessionExpired = true` when the request's session belonged to a signed-in user
+ * and ran out of time. Such a session is still refused; the flag only chooses the page shown.
+ */
+export function noteExpiredSession(req, res, next) {
+  currentRequest.run(req, next);
+}
+
 /**
  * PostgreSQL-backed express-session store for the ERD SESSION table.
  */
@@ -213,16 +225,20 @@ export class PostgresSessionStore extends Store {
     callbackPromise(callback, async () => {
       const checkedAt = getNow(this.now);
       const { rows } = await this.db.query(
-        `SELECT s.data, s.portal
+        `SELECT s.data, s.portal, s.user_id, s.expires_at <= $2::timestamptz AS expired
          FROM session s
          LEFT JOIN app_user u ON u.id = s.user_id
          WHERE s.token_hash = $1
            AND s.revoked_at IS NULL
-           AND s.expires_at > $2::timestamptz
            AND (s.user_id IS NULL OR u.status = 'ACTIVE')`,
         [sessionHash(sessionId, this.secret), checkedAt.toISOString()],
       );
       const row = rows[0];
+      if (row?.expired) {
+        const req = currentRequest.getStore();
+        if (req && row.user_id) req.sessionExpired = true;
+        return null;
+      }
       if (!row || !row.data || typeof row.data !== 'object') return null;
 
       const portal = sessionPortal(row.data);
