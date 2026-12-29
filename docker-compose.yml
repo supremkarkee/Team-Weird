@@ -1,9 +1,33 @@
-# Local dev only
-# port is bound to 127.0.0.1
+# Local development only. All published ports bind to 127.0.0.1.
+
+x-browser-origins: &browser-origins
+  APP_BASE_URL: https://app.localhost
+  STAFF_BASE_URL: https://staff.localhost
+  GATEWAY_PUBLIC_URL: https://pay.localhost
 
 services:
+  caddy:
+    image: caddy:2.11.9-alpine
+    ports:
+      - '127.0.0.1:80:80'
+      - '127.0.0.1:443:443'
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      tls:
+        ipv4_address: 172.30.97.2 # Must match the app's TRUSTED_PROXY_IP.
+    depends_on:
+      - app
+      - gateway
+
   app:
     environment:
+      <<: *browser-origins
+      PORT: '3000'
+      TRUSTED_PROXY_IP: '172.30.97.2'
+      GATEWAY_URL: http://gateway:4000
       SMTP_HOST: mail
       SMTP_PORT: '1025'
       MAIL_FROM: 'Garage <no-reply@garage.localhost>'
@@ -11,8 +35,9 @@ services:
       context: .
       target: dev
     env_file: .env
-    ports:
-      - '127.0.0.1:3000:3000'
+    networks:
+      - default
+      - tls
     volumes:
       - .:/usr/src/app
       - /usr/src/app/node_modules # keep containers own node modules
@@ -44,8 +69,11 @@ services:
   gateway:
     build: ./gateway # mock payment gateway (T-20, gateway/README.md)
     env_file: .env
-    ports:
-      - '127.0.0.1:4000:4000' # the card page opens in the browser at http://pay.localhost:4000
+    environment:
+      <<: *browser-origins
+      GATEWAY_PORT: '4000'
+    networks:
+      - tls
 
   mail:
     image: axllent/mailpit # catches every email the app sends
@@ -56,3 +84,11 @@ services:
 
 volumes:
   db-data:
+  caddy-data:
+  caddy-config:
+
+networks:
+  tls:
+    ipam:
+      config:
+        - subnet: 172.30.97.0/29
