@@ -6,9 +6,10 @@
 // Express 5 cannot list its own routes reliably, so the routes are listed below.
 // WHEN YOU ADD A ROUTE, ADD IT HERE: GET pages to the page lists, state changes to POSTS.
 //
-// Waiting for T-97.4 (local HTTPS): the HTTP-to-HTTPS redirect (NFR-SEC-09) and the Secure
-// cookie flag, which the session library sends only over HTTPS. They are test.todo below.
+// Transport-specific checks are in local-tls.test.js (Secure cookies) and
+// caddy-redirect.test.js (real HTTP-to-HTTPS redirects in CI).
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { hash, argon2id } from 'argon2';
 import request from 'supertest';
@@ -52,6 +53,7 @@ const accounts = {
   garageAdmin: { id: '00000000-0000-4000-8000-000000000742', role: 'GARAGE_ADMIN' },
   techAdmin: { id: '00000000-0000-4000-8000-000000000743', role: 'TECH_ADMIN' },
   technician: { id: '00000000-0000-4000-8000-000000000744', role: 'TECHNICIAN' },
+  superAdmin: { id: '00000000-0000-4000-8000-000000000745', role: 'SUPER_ADMIN' },
 };
 const emailOf = ({ id }) => `${id}@test.invalid`;
 
@@ -73,6 +75,10 @@ const PAGES = {
     '/confirm-email',
     '/confirm-email/done',
     '/static/site.css',
+    '/static/countdown.js',
+    '/static/copy-code.js',
+    '/static/goodwill.css',
+    '/static/manual-settlement.css',
     '/no-such-page',
   ],
   customer: [
@@ -94,8 +100,12 @@ const PAGES = {
     '/change-password/done',
   ],
   staffPublic: [
+    '/',
     '/login',
     '/login/code',
+    '/login/recovery-code',
+    '/static/site.css',
+    `/admin/book/hold/${ID}/continue?session=test-only&status=cancelled&ts=1&sig=${'a'.repeat(64)}`,
     '/activate',
     '/activate/done',
     '/reset-password',
@@ -106,6 +116,11 @@ const PAGES = {
     '/',
     '/schedule',
     '/admin/bookings',
+    '/admin/payments',
+    '/admin/book',
+    '/admin/book/date',
+    `/admin/book/hold/${ID}`,
+    `/admin/book/hold/${ID}/return`,
     `/admin/bookings/${ID}`,
     `/admin/bookings/${ID}/cancel`,
     `/admin/bookings/${ID}/goodwill-refund`,
@@ -114,9 +129,17 @@ const PAGES = {
     '/settings',
     '/settings/unavailability',
     '/change-password',
+    '/change-password/done',
   ],
-  techAdmin: ['/staff-accounts', '/staff-accounts/new', '/logs', '/logs?tab=audit'],
+  techAdmin: [
+    '/staff-accounts',
+    '/staff-accounts/new',
+    '/logs',
+    '/logs?tab=audit',
+    '/payments-monitor',
+  ],
   technician: ['/jobs', `/jobs/${ID}`],
+  superAdmin: ['/restore-access'],
 };
 
 // Every state-changing route (NFR-SEC-08), with who would normally send it
@@ -149,12 +172,17 @@ const POSTS = {
     '/logout',
     '/login/code',
     '/login/code/resend',
+    '/login/recovery-code',
     '/activate',
     '/reset-password',
   ],
   garageAdmin: [
     '/settings',
     '/settings/unavailability',
+    '/admin/book/hold',
+    `/admin/book/hold/${ID}/pay`,
+    `/admin/book/hold/${ID}/cancel`,
+    `/admin/payments/${ID}/external-refund`,
     `/admin/bookings/${ID}/no-show`,
     `/admin/bookings/${ID}/cancel`,
     `/admin/bookings/${ID}/goodwill-refund`,
@@ -171,6 +199,12 @@ const POSTS = {
     `/staff-accounts/${ID}/password-reset`,
   ],
   technician: [`/jobs/${ID}/complete`],
+  superAdmin: [
+    `/restore-access/${accounts.garageAdmin.id}/disable`,
+    `/restore-access/${accounts.garageAdmin.id}/enable`,
+    `/restore-access/${accounts.garageAdmin.id}/password-reset`,
+    '/logout',
+  ],
 };
 
 const HOST_OF = {
@@ -180,9 +214,21 @@ const HOST_OF = {
   garageAdmin: STAFF,
   techAdmin: STAFF,
   technician: STAFF,
+  superAdmin: STAFF,
 };
 
-const app = createApp({ sendMail: async () => {} });
+const sent = [];
+const app = createApp({
+  sendMail: async (email) => void sent.push(email),
+  breakGlassEmail: 't74-break-glass@test.invalid',
+  paymentDeps: {
+    gateway: {
+      async health() {
+        return { status: 'ok' };
+      },
+    },
+  },
+});
 const agents = {};
 
 before(async () => {
@@ -240,6 +286,51 @@ async function everyPage() {
       responses.push({ who, path, res });
     }
   }
+  // The half-signed-in routes redirect without a pending session; visit the actual forms too.
+  const visitor = request.agent(app);
+  const login = await visitor.get('/login').set('Host', STAFF).expect(200);
+  const signedPassword = await visitor
+    .post('/login')
+    .set('Host', STAFF)
+    .type('form')
+    .send({
+      _csrf: login.text.match(/name="_csrf"\s+value="([^"]+)"/)[1],
+      email: emailOf(accounts.superAdmin),
+      password: CHOSEN,
+    })
+    .expect(302)
+    .expect('Location', '/login/code');
+  assertSecurityHeaders(signedPassword, 'POST /login (staff password accepted)');
+  const codePage = await visitor.get('/login/code').set('Host', STAFF).expect(200);
+  const code = sent.at(-1)?.text.match(/sign-in code is (\d{6})/)?.[1];
+  assert.ok(code, 'the fake mailbox received a sign-in code');
+  const missingCodeToken = await visitor
+    .post('/login/code')
+    .set('Host', STAFF)
+    .type('form')
+    .send({ code })
+    .expect(403);
+  assertSecurityHeaders(missingCodeToken, 'POST /login/code without CSRF in pending session');
+  const acceptedCode = await visitor
+    .post('/login/code')
+    .set('Host', STAFF)
+    .type('form')
+    .send({ _csrf: codePage.text.match(/name="_csrf"\s+value="([^"]+)"/)[1], code })
+    .expect(302)
+    .expect('Location', '/login/recovery-code');
+  assertSecurityHeaders(acceptedCode, 'POST /login/code (code accepted)');
+  const recoveryPage = await visitor.get('/login/recovery-code').set('Host', STAFF).expect(200);
+  const missingRecoveryToken = await visitor
+    .post('/login/recovery-code')
+    .set('Host', STAFF)
+    .type('form')
+    .send({})
+    .expect(403);
+  assertSecurityHeaders(missingRecoveryToken, 'POST /login/recovery-code without CSRF in pending session');
+  responses.push(
+    { who: 'staffPending', path: '/login/code', res: codePage },
+    { who: 'staffPending', path: '/login/recovery-code', res: recoveryPage },
+  );
   return responses;
 }
 
@@ -276,48 +367,50 @@ function sessionCookie(res) {
   };
 }
 
-test('T-74.4: no listed page crashes, so every check below sees a real response', async () => {
+test('T-74.4: no listed page crashes, and the new screens and assets actually render', async () => {
+  const mustRender = new Set([
+    '/admin/book',
+    '/admin/payments',
+    '/payments-monitor',
+    '/restore-access',
+  ]);
   for (const { who, path, res } of await pages()) {
     assert.ok(res.status < 500, `${who} GET ${path} gave ${res.status}`);
+    if (mustRender.has(path) || path.startsWith('/static/') || path.includes('/continue?')) {
+      assert.equal(res.status, 200, `${who} GET ${path}`);
+    }
+    if (path === '/no-such-page') assert.equal(res.status, 404, `${who} GET ${path}`);
   }
 });
 
-test('NFR-SEC-10: every response has a Content-Security-Policy, nosniff and a strict Referrer-Policy', async () => {
+/** Header contract applies to errors and POST responses as well as successful GETs. */
+function assertSecurityHeaders(res, where) {
+  assert.ok(res.headers['content-security-policy'], `CSP on ${where}`);
+  assert.equal(res.headers['x-content-type-options'], 'nosniff', where);
+  assert.ok(
+    ['no-referrer', 'same-origin', 'strict-origin', 'strict-origin-when-cross-origin'].includes(
+      res.headers['referrer-policy'],
+    ),
+    `Referrer-Policy on ${where}`,
+  );
+  assert.equal(res.headers['x-powered-by'], undefined, `no X-Powered-By on ${where}`);
+  assert.equal(directive(res, 'frame-ancestors'), "frame-ancestors 'none'", where);
+  assert.equal(res.headers['x-frame-options'], 'DENY', where);
+  assert.equal(directive(res, 'script-src'), "script-src 'self'", where);
+  assert.equal(directive(res, 'script-src-attr'), "script-src-attr 'none'", where);
+  assert.equal(directive(res, 'object-src'), "object-src 'none'", where);
+  assert.equal(directive(res, 'base-uri'), "base-uri 'self'", where);
+  const maxAge = Number(res.headers['strict-transport-security']?.match(/max-age=(\d+)/)?.[1]);
+  assert.ok(maxAge >= 15_552_000, `HSTS of at least 180 days on ${where}`);
+}
+
+test('NFR-SEC-03, NFR-SEC-09, NFR-SEC-10, MS-APP-14: security headers on GETs and errors', async () => {
   const extra = [
-    await request(app).get('/').set('Host', 'unknown.example.test'), // refused host (400)
-    await (await disposableCustomer()).get('/admin/bookings').set('Host', STAFF), // 403
+    await request(app).get('/').set('Host', 'unknown.example.test').expect(400),
+    await (await disposableCustomer()).get('/admin/bookings').set('Host', STAFF).expect(403),
   ];
   for (const res of [...(await pages()).map((p) => p.res), ...extra]) {
-    const where = `${res.req.path} (${res.status})`;
-    assert.ok(res.headers['content-security-policy'], `CSP on ${where}`);
-    assert.equal(res.headers['x-content-type-options'], 'nosniff', where);
-    assert.ok(
-      ['no-referrer', 'same-origin', 'strict-origin', 'strict-origin-when-cross-origin'].includes(
-        res.headers['referrer-policy'],
-      ),
-      `Referrer-Policy on ${where}`,
-    );
-    assert.equal(res.headers['x-powered-by'], undefined, `no X-Powered-By on ${where}`);
-  }
-});
-
-test("NFR-SEC-10, MS-APP-14: no page can be framed (frame-ancestors 'none', X-Frame-Options DENY)", async () => {
-  const checkout = await agents.customer.get(`/book/hold/${ID}`).set('Host', APP);
-  for (const res of [...(await pages()).map((p) => p.res), checkout]) {
-    const where = `${res.req.path} (${res.status})`;
-    assert.equal(directive(res, 'frame-ancestors'), "frame-ancestors 'none'", where);
-    assert.equal(res.headers['x-frame-options'], 'DENY', where);
-  }
-});
-
-test('NFR-SEC-03: the CSP blocks inline script and plugins on every response', async () => {
-  for (const { path, res } of await pages()) {
-    const scriptSrc = directive(res, 'script-src') ?? directive(res, 'default-src');
-    assert.ok(scriptSrc, `script-src on ${path}`);
-    assert.doesNotMatch(scriptSrc, /'unsafe-inline'|'unsafe-eval'|\*/, path);
-    assert.equal(directive(res, 'script-src-attr'), "script-src-attr 'none'", path);
-    assert.equal(directive(res, 'object-src'), "object-src 'none'", path);
-    assert.equal(directive(res, 'base-uri'), "base-uri 'self'", path);
+    assertSecurityHeaders(res, `${res.req.path} (${res.status})`);
   }
 });
 
@@ -339,7 +432,8 @@ test('NFR-SEC-03, MS-APP-08: user text shows as text, on both portals', async ()
   // The customer's own name (customer portal) and staff names (staff portal, W-39)
   const profile = await agents.customer.get('/profile').set('Host', APP).expect(200);
   const staffList = await agents.techAdmin.get('/staff-accounts').set('Host', STAFF).expect(200);
-  for (const res of [profile, staffList]) {
+  const restoreAccess = await agents.superAdmin.get('/restore-access').set('Host', STAFF).expect(200);
+  for (const res of [profile, staffList, restoreAccess]) {
     assert.match(res.text, escaped);
     assert.ok(!res.text.includes(SCRIPT), 'never the raw script');
   }
@@ -366,24 +460,29 @@ test('NFR-SEC-08, MS-APP-07: every state change without a CSRF token is refused 
     for (const path of paths) {
       const res = await agents[who].post(path).set('Host', HOST_OF[who]).type('form').send({});
       assert.equal(res.status, 403, `${who} POST ${path} without a token gave ${res.status}`);
+      assertSecurityHeaders(res, `${who} POST ${path} (${res.status})`);
     }
   }
 });
 
 test("NFR-SEC-08, MS-APP-07: another session's token is refused, and the session's own is accepted", async () => {
   const theirs = await csrfFor('garageAdmin'); // another user's token
+  assert.ok(theirs, 'the other session has a token');
   const forged = await agents.customer
     .post('/vehicles')
     .set('Host', APP)
     .type('form')
     .send({ _csrf: theirs, registration: 'AB12CDE' });
   assert.equal(forged.status, 403);
+  assertSecurityHeaders(forged, 'POST /vehicles with a different session token');
 
   const own = await csrfFor('customer');
+  assert.ok(own, 'the customer has a token');
   const real = await agents.customer.post('/vehicles').set('Host', APP).type('form').send({
     _csrf: own,
   });
-  assert.notEqual(real.status, 403, 'with its own token the request reaches the route');
+  assert.equal(real.status, 400, 'with its own token the request reaches vehicle form validation');
+  assertSecurityHeaders(real, 'POST /vehicles with valid CSRF and invalid form fields');
   const { rows } = await pool.query('SELECT count(*)::int AS n FROM vehicle');
   assert.equal(rows[0].n, 0, 'the forged request changed nothing');
 });
@@ -403,16 +502,21 @@ test('NFR-SEC-04: the session cookie is HttpOnly, host-only and SameSite (Lax cu
   }
 });
 
-test('NFR-SEC-04: session IDs are random (at least 128 bits) and stored only as a hash', async () => {
-  const cookie = sessionCookie(await request(app).get('/login').set('Host', APP));
-  const id = cookie.value.match(/^s:([^.]+)\./)?.[1];
-  assert.ok(id && id.length >= 22, 'at least 128 bits of base64url');
+test('NFR-SEC-04: independent sessions have distinct IDs stored only as hashes', async () => {
+  const ids = [];
+  for (let i = 0; i < 2; i += 1) {
+    const cookie = sessionCookie(await request(app).get('/login').set('Host', APP).expect(200));
+    const id = cookie?.value.match(/^s:([A-Za-z0-9_-]+)\./)?.[1];
+    assert.ok(id && Buffer.from(id, 'base64url').length >= 16, 'at least 128 bits of ID data');
+    ids.push(id);
+  }
+  assert.ok(ids[0] !== ids[1], 'separate sessions have distinct IDs');
   const { rows } = await pool.query('SELECT token_hash, data::text AS data FROM session');
-  assert.ok(rows.length > 0);
-  assert.ok(
-    rows.every((r) => r.token_hash !== id && !r.data.includes(id)),
-    'never the raw ID',
-  );
+  for (const id of ids) {
+    const expectedHash = createHmac('sha256', process.env.SESSION_SECRET).update(id).digest('hex');
+    assert.ok(rows.some((r) => r.token_hash === expectedHash), 'the matching hash is persisted');
+    assert.ok(rows.every((r) => r.token_hash !== id && !r.data.includes(id)), 'never the raw ID');
+  }
 });
 
 test('NFR-SEC-04, MS-APP-04: signing in replaces the session ID, and the old one no longer works', async () => {
@@ -430,7 +534,8 @@ test('NFR-SEC-04, MS-APP-04: signing in replaces the session ID, and the old one
     });
   assert.ok([302, 303].includes(signIn.status), `signed in (${signIn.status})`);
   const signedInId = sessionCookie(signIn).value;
-  assert.notEqual(signedInId, before, 'a new session ID at sign-in');
+  assert.ok(signedInId !== before, 'a new session ID at sign-in');
+  await visitor.get('/vehicles').set('Host', APP).expect(200);
 
   // The ID from before sign-in is not signed in (session fixation)
   const planted = await request(app)
@@ -439,24 +544,17 @@ test('NFR-SEC-04, MS-APP-04: signing in replaces the session ID, and the old one
     .set('Cookie', `sid=${encodeURIComponent(before)}`);
   assert.ok([302, 303].includes(planted.status), `sent to sign in (${planted.status})`);
   assert.match(planted.headers.location, /\/login/);
+  assertSecurityHeaders(signIn, 'successful sign-in redirect');
 });
 
 test('NFR-SEC-04, MS-APP-06: a customer session cookie does not work on the staff portal', async () => {
   const copied = await disposableCustomer();
   const res = await copied.get('/').set('Host', STAFF);
   assert.equal(res.status, 403);
+  assertSecurityHeaders(res, 'customer session copied to staff portal');
   assert.doesNotMatch(res.text, /Day schedule|Staff accounts/);
   // The app also ends that session, so the copied cookie stops working on its own portal too
   const back = await copied.get('/vehicles').set('Host', APP);
   assert.match(back.headers.location ?? '', /\/login/);
+  assertSecurityHeaders(back, 'revoked session on customer portal');
 });
-
-test('NFR-SEC-09: HSTS is sent on every response', async () => {
-  for (const { path, res } of await pages()) {
-    const maxAge = Number(res.headers['strict-transport-security']?.match(/max-age=(\d+)/)?.[1]);
-    assert.ok(maxAge >= 15_552_000, `HSTS of at least 180 days on ${path}`);
-  }
-});
-
-test.todo('NFR-SEC-09: plain HTTP redirects to HTTPS (after T-97.4, local HTTPS)');
-test.todo('NFR-SEC-04: the session cookie is Secure (after T-97.4: sent only over HTTPS)');
