@@ -10,14 +10,20 @@ import { config } from './config/index.js';
 import {
   attachUser,
   promptCustomerSignIn,
+  refuseExpiredPost,
   requireCustomer,
   requireRole,
   requireStaff,
+  showSessionExpired,
 } from './shared/auth.js';
 import { resolvePortal, requirePortal } from './shared/portal.js';
 import { createSecurityLog } from './shared/securityLog.js';
 import { pool } from './shared/db.js';
-import { PostgresSessionStore } from './shared/session-store.js';
+import {
+  noteExpiredSession,
+  PostgresSessionStore,
+  SESSION_ABSOLUTE_TIMEOUTS_MS,
+} from './shared/session-store.js';
 import { ForbiddenError } from './shared/errors.js';
 import { notFound, createErrorHandler } from './shared/errorHandler.js';
 // import { securityLog } from "./shared/securityLog.js";                // Do not remove
@@ -151,6 +157,7 @@ export function createApp({
 
   const secureCookie = !localHttpDevelopment;
 
+  app.use(noteExpiredSession);
   app.use(
     session({
       store: sessionStore,
@@ -163,7 +170,10 @@ export function createApp({
         httpOnly: true,
         sameSite: req.portal === 'STAFF' ? 'strict' : 'lax',
         secure: secureCookie,
-        maxAge: req.portal === 'STAFF' ? 15 * 60 * 1000 : 30 * 60 * 1000,
+        // The server ends the session (US-AUTH-06): idle and absolute limits are in the session
+        // store. The cookie lasts the absolute limit, so that a browser coming back after an idle
+        // timeout still says which session it had and gets W-46.
+        maxAge: SESSION_ABSOLUTE_TIMEOUTS_MS[req.portal],
       }),
     }),
   );
@@ -233,6 +243,7 @@ export function createApp({
     next();
   });
 
+  app.use(refuseExpiredPost);
   app.use(csrfSynchronisedProtection);
 
   // US-AUTH-03 AC5, MS-APP-12: half-signed-in staff (password right, code not yet)
@@ -246,7 +257,10 @@ export function createApp({
   // passes on only the fields the page shows, so no customer, booking, staff or
   // availability data can reach it (AC3). Contact details are garage settings (T-23.2).
   app.get('/', async (req, res) => {
-    if (req.portal === 'STAFF') return res.render('staff-home.njk');
+    if (req.portal === 'STAFF') {
+      if (req.sessionExpired) return showSessionExpired(req, res); // W-46
+      return res.render('staff-home.njk');
+    }
     const [services, settings] = await Promise.all([
       listActiveServices({ db }),
       getSettings({ db }),

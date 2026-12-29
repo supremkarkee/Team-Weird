@@ -169,3 +169,12 @@ exported for the accounts module:
   password hash is removed, status DELETED, verification and lockout cleared, every open email
   link cancelled and any pending new email forgotten, and every session ended. Only an ACTIVE
   customer is changed; it returns false otherwise.
+
+Session expired (US-AUTH-06, W-46):
+
+- The server ends sessions: `shared/session-store.js` holds the idle and absolute limits. The cookie
+  lasts the absolute limit only so the browser can still say which session it had.
+- `noteExpiredSession` (mounted before express-session) sets `req.sessionExpired` when a signed-in
+  session ran out of time. The session is still refused. `requireRole`, `promptCustomerSignIn`, the
+  staff home page and `refuseExpiredPost` (before the CSRF check) then show W-46 with 401. Public
+  pages open as usual, and sessions ended for another reason are not called inactive.
