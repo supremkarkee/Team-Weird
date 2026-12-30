@@ -18,7 +18,7 @@ services:
     networks:
       default:
       tls:
-        ipv4_address: 172.30.97.3
+        ipv4_address: 172.30.97.2
     depends_on:
       - app
       - gateway
@@ -37,8 +37,9 @@ services:
       target: dev
     env_file: .env
     networks:
-      - default
-      - tls
+      default:
+      tls:
+        ipv4_address: 172.30.97.3
     volumes:
       - .:/usr/src/app
       - /usr/src/app/node_modules # keep containers own node modules
