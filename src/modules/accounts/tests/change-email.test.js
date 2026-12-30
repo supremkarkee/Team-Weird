@@ -164,7 +164,7 @@ describe('US-ACC-02 change my email address', () => {
     assert.equal(token.token_hash, createHash('sha256').update(tokenFrom(sent[0])).digest('hex'));
 
     assert.equal((await emailOf(ME)).email, MY_EMAIL);
-    assert.equal((await signInWith(MY_EMAIL)).headers.location, '/vehicles');
+    assert.equal((await signInWith(MY_EMAIL)).headers.location, '/dashboard');
     const page = await (await signedIn()).get('/profile/email/sent').set('Host', APP);
     assert.match(page.text, /Check your new inbox to confirm/);
   });
@@ -181,7 +181,7 @@ describe('US-ACC-02 change my email address', () => {
     assert.match(done.text, /Your email has been changed. Sign in with your new address./);
 
     assert.equal((await emailOf(ME)).email, NEW_EMAIL);
-    assert.equal((await signInWith(NEW_EMAIL)).headers.location, '/vehicles');
+    assert.equal((await signInWith(NEW_EMAIL)).headers.location, '/dashboard');
     assert.equal((await signInWith(MY_EMAIL)).status, 401);
     assert.equal((await confirm(token)).status, 400); // single use
   });

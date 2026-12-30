@@ -82,6 +82,7 @@ const PAGES = {
     '/no-such-page',
   ],
   customer: [
+    '/dashboard',
     '/vehicles',
     '/vehicles/new',
     `/vehicles/${ID}/edit`,

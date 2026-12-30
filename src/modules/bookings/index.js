@@ -295,6 +295,18 @@ export async function hasActiveBookingsAffecting(change, { db }) {
 }
 
 /**
+ * T-100, W-07 (US-BK-07): the customer's own bookings still to come or under way now, CONFIRMED
+ * or REASSIGNMENT_REQUIRED, soonest first. Never a bay or technician (BR-09).
+ * @param {{ id: string, role: string }} actor req.user, CUSTOMER
+ * @returns {Promise<{ id: string, status: string, statusLabel: string, day: string,
+ *   dateLabel: string, startTime: string, serviceName: string, registration: string }[]>}
+ * @throws ForbiddenError (403) for another role
+ */
+export async function listUpcoming(actor) {
+  return (await import('./my-bookings.js')).listUpcoming(actor);
+}
+
+/**
  * BR-41 account-deletion guard (US-ACC-03). Active uses BR-04/45; balance owed
  * means a booking with balance_status OUTSTANDING, regardless of booking state.
  * Both booleans must be false before deletion; errors must abort deletion.

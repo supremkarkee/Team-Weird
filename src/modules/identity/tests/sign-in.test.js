@@ -137,7 +137,7 @@ describe('US-AUTH-02 and US-AUTH-05 customer sign-in and sign-out', () => {
     const agent = request.agent(app);
     const res = await signIn(agent, ACCOUNTS.customer.email);
     assert.equal(res.status, 302);
-    assert.equal(res.headers.location, '/vehicles');
+    assert.equal(res.headers.location, '/dashboard');
 
     await agent.get('/vehicles').set('Host', APP).expect(200); // a customer-only page
     assert.notEqual((await userRow(ACCOUNTS.customer.id)).last_login_at, null);
@@ -146,7 +146,7 @@ describe('US-AUTH-02 and US-AUTH-05 customer sign-in and sign-out', () => {
 
   test('US-AUTH-02 AC1: the email is matched in any letter case', async () => {
     const res = await signIn(request.agent(app), '  T29-Customer@Test.Invalid ');
-    assert.equal(res.headers.location, '/vehicles');
+    assert.equal(res.headers.location, '/dashboard');
   });
 
   test('US-AUTH-02 AC2: an unverified email is asked to verify, with a way to resend the link', async () => {
@@ -209,7 +209,7 @@ describe('US-AUTH-02 and US-AUTH-05 customer sign-in and sign-out', () => {
       ACCOUNTS.customer.id,
     ]);
     const res = await signIn(request.agent(app), ACCOUNTS.customer.email);
-    assert.equal(res.headers.location, '/vehicles');
+    assert.equal(res.headers.location, '/dashboard');
   });
 
   test('US-AUTH-02 AC4: a successful sign-in resets the count of failures in a row', async () => {
