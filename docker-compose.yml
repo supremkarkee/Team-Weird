@@ -16,9 +16,8 @@ services:
       - caddy-data:/data
       - caddy-config:/config
     networks:
-      default:
       tls:
-        ipv4_address: 172.30.97.3
+        ipv4_address: 172.30.97.3 # Must match the app's TRUSTED_PROXY_IP.
     depends_on:
       - app
       - gateway
@@ -27,7 +26,7 @@ services:
     environment:
       <<: *browser-origins
       PORT: '3000'
-      TRUSTED_PROXY_IP: '172.30.97.2'
+      TRUSTED_PROXY_IP: '172.30.97.3'
       GATEWAY_URL: http://gateway:4000
       SMTP_HOST: mail
       SMTP_PORT: '1025'
@@ -37,8 +36,9 @@ services:
       target: dev
     env_file: .env
     networks:
-      - default
-      - tls
+      default:
+      tls:
+        ipv4_address: 172.30.97.2
     volumes:
       - .:/usr/src/app
       - /usr/src/app/node_modules # keep containers own node modules
