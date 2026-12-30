@@ -1,0 +1,57 @@
+{# W-07 Dashboard (US-BK-07, US-VEH-02). States: no vehicles yet, no upcoming bookings, bookings. #}
+{% extends "layouts/customer.njk" %}
+
+{% block title %}Dashboard{% endblock %}
+
+{% block content %}
+<h1>Dashboard</h1>
+
+{% if vehicles | length %}
+  <p><a href="/book">Book a service</a></p>
+{% else %}
+  <p>Add a vehicle first. Then you can book a service.</p>
+  <p><a href="/vehicles/new">Add a vehicle</a></p>
+{% endif %}
+
+<h2>Upcoming bookings</h2>
+{% if upcoming | length %}
+  {# Not the dataTable partial: each row needs a link, which it cannot hold. BR-09: no bay or technician. #}
+  <table>
+    <caption>Your upcoming bookings, soonest first</caption>
+    <thead>
+      <tr>
+        <th scope="col">Date</th>
+        <th scope="col">Time</th>
+        <th scope="col">Vehicle</th>
+        <th scope="col">Service</th>
+        <th scope="col">Status</th>
+        <th scope="col"><span class="visually-hidden">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for booking in upcoming %}
+        <tr>
+          <td>{{ booking.dateLabel }}</td>
+          <td>{{ booking.startTime }}</td>
+          <td>{{ booking.registration }}</td>
+          <td>{{ booking.serviceName }}</td>
+          <td>{{ booking.statusLabel }}</td>
+          <td><a href="/bookings/{{ booking.id }}">View<span class="visually-hidden">: {{ booking.serviceName }}, {{ booking.dateLabel }}</span></a></td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% else %}
+  <p>You have no upcoming bookings.</p>
+{% endif %}
+
+{% if vehicles | length %}
+  <h2>Your vehicles</h2>
+  <ul>
+    {% for vehicle in vehicles %}
+      <li>{{ vehicle.registrationNumber }}: {{ vehicle.make }} {{ vehicle.model }}, {{ vehicle.manufactureYear }}</li>
+    {% endfor %}
+  </ul>
+  <p><a href="/vehicles">Manage my vehicles</a></p>
+{% endif %}
+{% endblock %}

@@ -81,3 +81,12 @@ Implemented on T-50.3 (US-ACC-03, W-21, BR-41, EC-46):
 - Profile after deletion: name "Deleted customer", phone empty, billing address NULL,
   `anonymised_at` set. Bookings, transactions and invoices stay (AC3). No audit event: ERD §7
   has no action for it.
+
+Implemented on T-100 (W-07, US-BK-07, US-VEH-02):
+
+- `dashboard-routes.js`: `createCustomerDashboardRouter()`, mounted by app.js at `/dashboard` behind
+  `requirePortal('APP')` and `promptCustomerSignIn`; the router requires CUSTOMER. Read only: it
+  shows `bookings.listUpcoming(req.user)` and `vehicles.listMyVehicles(req.user.id)`. app.js
+  imports this file directly, for the same reason as `delete-routes.js`.
+- Customers land here after signing in, unless they came from another page (US-PUB-02). app.js
+  sets `customerNavigation`, which `layouts/customer.njk` shows on every customer page.

@@ -12,9 +12,9 @@ import { signIn, SIGN_IN } from './sign-in-service.js';
 
 const LOGIN = 'identity/views/login.njk';
 
-// Until the dashboard (W-07) exists, customers land on My vehicles (W-08), unless
-// they came from another page (US-PUB-02, T-31.1).
-const AFTER_SIGN_IN = '/vehicles';
+// Customers land on their dashboard (W-07), unless they came from another page (US-PUB-02,
+// T-31.1).
+const AFTER_SIGN_IN = '/dashboard';
 
 const MESSAGES = Object.freeze({
   [SIGN_IN.INVALID]: 'Your email or password is incorrect',

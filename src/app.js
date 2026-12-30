@@ -62,6 +62,8 @@ import {
 } from './modules/bookings/admin-booking-routes.js';
 import { createBookingRouter } from './modules/bookings/routes.js';
 import { createTechnicianJobsRouter } from './modules/bookings/technician-routes.js';
+// T-100: from its own file, like delete-routes.js
+import { createCustomerDashboardRouter } from './modules/accounts/dashboard-routes.js';
 import { createMyBookingsRouter } from './modules/bookings/my-bookings-routes.js';
 // T-73.4: W-44 restore access, from its own file like the staff-accounts router
 import { createRestoreAccessRouter } from './modules/staff/restore-access-routes.js';
@@ -214,6 +216,7 @@ export function createApp({
             { href: '/schedule', label: 'Day schedule' },
             { href: '/admin/bookings', label: 'Booking search' },
             { href: '/admin/book', label: 'Book for a customer' },
+            { href: '/settings', label: 'Garage settings' },
           ]
         : req.user?.role === 'TECHNICIAN'
           ? [{ href: '/jobs', label: 'My jobs' }]
@@ -224,6 +227,15 @@ export function createApp({
                 { href: '/payments-monitor', label: 'Payments monitor' },
               ]
             : [];
+    // T-100: the navigation on every customer page (W-07)
+    if (req.user?.role === 'CUSTOMER') {
+      res.locals.customerNavigation = [
+        { href: '/dashboard', label: 'Dashboard' },
+        { href: '/bookings', label: 'Bookings' },
+        { href: '/vehicles', label: 'Vehicles' },
+        { href: '/profile', label: 'Profile' },
+      ];
+    }
     // T-73.4: the break-glass super admin only restores admin access (AD-08)
     if (req.user?.role === 'SUPER_ADMIN') {
       res.locals.staffNavigation = [{ href: '/restore-access', label: 'Restore access' }];
@@ -296,6 +308,14 @@ export function createApp({
       ? requireStaff(req, res, next)
       : promptCustomerSignIn(req, res, () => requireCustomer(req, res, next));
   app.use('/change-password', signedInOnThisPortal, createChangePasswordRouter({ securityLog }));
+
+  // T-100: the customer's home after signing in (W-07). The router itself requires CUSTOMER.
+  app.use(
+    '/dashboard',
+    requirePortal('APP'),
+    promptCustomerSignIn,
+    createCustomerDashboardRouter(),
+  );
 
   // US-VEH-01 to 03: customer portal only (NFR-SEC-01); the router itself requires CUSTOMER
   // US-PUB-02: a signed-out visitor is sent to sign in and comes back afterwards. Put
