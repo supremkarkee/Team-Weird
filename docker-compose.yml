@@ -16,8 +16,9 @@ services:
       - caddy-data:/data
       - caddy-config:/config
     networks:
+      default:
       tls:
-        ipv4_address: 172.30.97.2 # Must match the app's TRUSTED_PROXY_IP.
+        ipv4_address: 172.30.97.3
     depends_on:
       - app
       - gateway
@@ -73,7 +74,8 @@ services:
       <<: *browser-origins
       GATEWAY_PORT: '4000'
     networks:
-      - tls
+      tls:
+        ipv4_address: 172.30.97.4
 
   mail:
     image: axllent/mailpit # catches every email the app sends
