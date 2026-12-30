@@ -48,6 +48,26 @@ export function attachUser(req, res, next) {
 }
 
 /**
+ * US-AUTH-06, W-46: the session timed out, so say so and offer to sign in again. For a customer's
+ * GET, the sign-in link carries the page they asked for (US-PUB-02); the sign-in page checks it.
+ */
+export function showSessionExpired(req, res) {
+  const canReturn = req.portal === CUSTOMER_PORTAL && ['GET', 'HEAD'].includes(req.method);
+  const signInUrl = canReturn ? `/login?next=${encodeURIComponent(req.originalUrl)}` : '/login';
+  res.set('Cache-Control', 'no-store');
+  return res.status(401).render('errors/session-expired.njk', { signInUrl });
+}
+
+/**
+ * W-46 for a form posted after the session timed out. Mount before the CSRF check, which would
+ * refuse it with a 403: the token went with the session. Nothing posted is processed.
+ */
+export function refuseExpiredPost(req, res, next) {
+  if (!req.sessionExpired || ['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  return showSessionExpired(req, res);
+}
+
+/**
  * Middleware signature for protected routes: requireRole('TECH_ADMIN')
  * or requireRole('CUSTOMER', 'TECHNICIAN').
  */
@@ -62,6 +82,7 @@ export function requireRole(...roles) {
   const allowedRoles = new Set(roles);
 
   return (req, res, next) => {
+    if (!req.user && req.sessionExpired) return showSessionExpired(req, res);
     if (!req.user || !allowedRoles.has(req.user.role)) {
       return next(forbidden());
     }
@@ -88,6 +109,7 @@ function requirePortalRole(portal, ...roles) {
  */
 export function promptCustomerSignIn(req, res, next) {
   if (req.user || req.portal !== CUSTOMER_PORTAL) return next();
+  if (req.sessionExpired) return showSessionExpired(req, res); // W-46, US-AUTH-06
   if (req.method === 'GET' || req.method === 'HEAD') {
     return res.redirect(`/login?next=${encodeURIComponent(req.originalUrl)}`);
   }
